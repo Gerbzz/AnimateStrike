@@ -3,7 +3,7 @@
 
 use super::*;
 use anicraft_doc::Property;
-use anicraft_geom::Vec2;
+use anicraft_geom::{Affine, Vec2};
 use serde_json::json;
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -203,6 +203,97 @@ fn motion_paths_round_trip_through_the_file_format() {
     let back = format::from_json(&text).expect("load");
     assert_eq!(back, plain.doc);
     assert!(pos(&mut plain, 12).distance(Vec2::new(5.0 + 100.0 * 12.0 / 23.0, 5.0)) < 1e-3);
+}
+
+fn sheared_symbol() -> Session {
+    let mut s = Session::default();
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 28, "h": 8, "fill": "#237aac", "stroke": null}));
+    run(&mut s, "modify.convert_to_symbol", json!({"name": "Sheared symbol"}));
+    run(&mut s, "modify.transform", json!({"a": 1, "b": 0, "c": 60, "d": 1, "e": 110, "f": 95}));
+    s
+}
+
+fn pose(s: &mut Session, frame: u32) -> Affine {
+    s.set_frame(frame);
+    s.visible_elements()[0].transform
+}
+
+#[test]
+fn ordinary_motion_path_keeps_its_limited_shear_through_edit_and_reopen() {
+    let mut s = sheared_symbol();
+    let source = pose(&mut s, 0);
+    let reg = source.translation();
+    let pivot = reg + Vec2::new(17.0, -5.0);
+    run(&mut s, "modify.transformation_point", json!({"x": pivot.x, "y": pivot.y}));
+    let local_pivot = s.visible_elements()[0].pivot().unwrap();
+    run(&mut s, "timeline.create_motion_tween", json!({}));
+    let end = reg + Vec2::new(215.0, 12.0);
+    let set_curve = |s: &mut Session, bend: f32| {
+        s.set_frame(0);
+        let (x, y) = (reg.x, reg.y);
+        let d = format!("M{x} {y} C{} {} {} {} {} {}", x + 35.0, y - 25.0, x + 175.0, y + bend, end.x, end.y);
+        run(s, "motion.set_path", json!({"d": d}));
+    };
+    let poses = |s: &mut Session| (0..24).map(|frame| pose(s, frame)).collect::<Vec<_>>();
+    // The pre-Array pose clamps the shear to 89° and keeps the world pivot on its route.
+    // Translating the source matrix directly would keep its 60:1 shear and shift the artwork.
+    let legacy_shear = 89.0_f32.to_radians().tan();
+    assert!(source.m[2] > legacy_shear, "the source exceeds the Motion Tween skew limit");
+    set_curve(&mut s, -10.0);
+    let before = poses(&mut s);
+    set_curve(&mut s, 90.0);
+    let edited = poses(&mut s);
+    assert!(before[12].translation().distance(edited[12].translation()) > 10.0);
+    assert!(edited[0].apply(local_pivot).distance(pivot) < 0.002);
+    assert!(edited[23].apply(local_pivot).distance(pivot + (end - reg)) < 0.002);
+    for transform in before.iter().chain(&edited) {
+        assert!((transform.m[2] - legacy_shear).abs() < 0.002, "{transform:?}");
+    }
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(poses(&mut s), before);
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(poses(&mut s), edited);
+
+    let file = std::env::temp_dir().join(format!("anicraft-motion-affine-{}.anicraft", vfs::random_suffix()));
+    let path = json!({"path": file});
+    run(&mut s, "file.save", path.clone());
+    let mut reopened = Session::default();
+    run(&mut reopened, "file.open", path);
+    let wire: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    std::fs::remove_file(file).unwrap();
+
+    assert_eq!(wire["version"], 3, "ordinary motion paths remain readable by version 3 builds");
+    let saved = &wire["document"]["scenes"][0]["timeline"]["layers"][0]["keyframes"][0]["motion"];
+    assert!(saved.get("path").is_some());
+    assert!(saved.get("path_timing").is_none() && saved.get("exact_path_affine").is_none());
+    assert_eq!(poses(&mut reopened), edited);
+
+    run(&mut reopened, "timeline.resize_span", json!({"frame": 0, "frames": 47}));
+    run(&mut reopened, "motion.split", json!({"frame": 24}));
+    run(&mut reopened, "timeline.copy_frames", json!({"frame": 24, "count": 23}));
+    run(&mut reopened, "timeline.paste_frames", json!({"frame": 47}));
+    for frame in [0, 16, 24, 40, 47, 63] {
+        let transform = pose(&mut reopened, frame);
+        assert!((transform.m[2] - legacy_shear).abs() < 0.002, "frame {frame}: {transform:?}");
+    }
+}
+
+#[test]
+fn ordinary_motion_path_recomposes_shear_during_multiple_keyed_turns() {
+    let mut s = sheared_symbol();
+    run(&mut s, "timeline.create_motion_tween", json!({}));
+    run(&mut s, "timeline.resize_span", json!({"frame": 0, "frames": 25}));
+    run(&mut s, "motion.set_path", json!({"d": HUMP}));
+    run(&mut s, "motion.set_key", json!({"property": "rotation", "frame": 24, "value": 720.0}));
+    let unturned_y = Vec2::new(89.0_f32.to_radians().tan(), 1.0);
+    for frame in 0..=24 {
+        let turn = Affine::rotate((30.0 * frame as f32).to_radians());
+        let at = pose(&mut s, frame);
+        let x_axis = Vec2::new(at.m[0], at.m[1]);
+        let y_axis = Vec2::new(at.m[2], at.m[3]);
+        assert!(x_axis.distance(turn.apply(Vec2::new(1.0, 0.0))) < 0.002, "frame {frame}: {x_axis:?}");
+        assert!(y_axis.distance(turn.apply(unturned_y)) < 0.002, "frame {frame}: {y_axis:?}");
+    }
 }
 
 // ----- point editing and moving the whole path (ADR 0038) ---------------------------------
