@@ -170,9 +170,6 @@ cpal = { git = "https://github.com/storytold/cpal", rev = "a75dc0d8110096ce65e92
 # open-documents and quit handlers with AppKit and hands us plain paths, so our code stays free of
 # `unsafe`. Pinned exactly: it is young, and a new version is read again before it comes in. Its
 # objc2 / objc2-app-kit / objc2-foundation are the versions wgpu already brings on macOS.
-[target.'cfg(target_os = "linux")'.dependencies]
-raw-window-handle = "0.6"
-
 [target.'cfg(target_os = "macos")'.dependencies]
 fmv-macos-events = "=0.1.0"
 # Waits for the answer of a file dialog shown as a sheet (`platform::start_file_dialog`).

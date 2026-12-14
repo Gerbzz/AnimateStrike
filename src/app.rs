@@ -847,13 +847,13 @@ impl App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // The Wayland tablet reader supplies pointer events only to the main surface.
-            // Keep secondary views pen-accessible through egui's existing embedded fallback.
-            #[cfg(target_os = "linux")]
-            if crate::platform::native_wayland(cc) {
+            let tablet = craft_tablet::egui::Tablet::start(&cc.egui_ctx, cc.winit_window().cloned(), craft_tablet::egui::Options::new("anicraft"));
+            // The native Wayland tablet reader supplies pen pointer events only on the
+            // main surface. Embed floating panels and Test Movie while it owns input.
+            if tablet.wayland_reader_started() {
                 cc.egui_ctx.set_embed_viewports(true);
             }
-            app.tablet = Some(craft_tablet::egui::Tablet::start(&cc.egui_ctx, cc.winit_window().cloned(), craft_tablet::egui::Options::new("anicraft")));
+            app.tablet = Some(tablet);
         }
         app
     }
