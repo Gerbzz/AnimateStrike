@@ -847,6 +847,12 @@ impl App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
+            // The Wayland tablet reader supplies pointer events only to the main surface.
+            // Keep secondary views pen-accessible through egui's existing embedded fallback.
+            #[cfg(target_os = "linux")]
+            if crate::platform::native_wayland(cc) {
+                cc.egui_ctx.set_embed_viewports(true);
+            }
             app.tablet = Some(craft_tablet::egui::Tablet::start(&cc.egui_ctx, cc.winit_window().cloned(), craft_tablet::egui::Options::new("anicraft")));
         }
         app
@@ -5192,7 +5198,7 @@ impl eframe::App for App {
     /// pressed and released over two frames before they begin, as a person's would be, then a
     /// scroll to the end of what it opened.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        // The pen first: its pressure joins this frame's input as a touch force.
+        // Let the adapter publish pen pressure separately from actual touch input.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(tablet) = &mut self.tablet {
             tablet.raw_input_hook(ctx, raw);

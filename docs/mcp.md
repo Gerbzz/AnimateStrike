@@ -4,48 +4,106 @@
 MCP client (an AI assistant, an editor, a script) can then open a document, draw, animate,
 look at frames and export through the same commands the app uses.
 
+## Setting it up
+
+You don't run `anicraft-cli mcp` in a terminal: your MCP client starts it as a stdio server, with
+the command and arguments in its server entry. Give that entry the absolute path to the program
+and absolute paths to folders that already exist.
+
+Get the program from an AniCraft checkout. In the checkout's root folder,
+
 ```sh
-anicraft-cli mcp                                    # the AniCraft window you have open, while AI agents are on (below)
-ROOTS="--automation-read-root /work/project --automation-write-root /work/project/renders"
-anicraft-cli mcp --headless $ROOTS                  # a new, empty document
-anicraft-cli mcp scene.anicraft $ROOTS              # open a document
-anicraft-cli mcp --sample $ROOTS                    # the sample animation
+cargo install --path crates/cli --locked
 ```
+
+installs `anicraft-cli` into Cargo's bin folder (`~/.cargo/bin`, `anicraft-cli.exe` on Windows).
+Or build it there with `cargo build --release -p anicraft-cli` and use
+`target/release/anicraft-cli` by its absolute path.
+
+### A document of its own (headless)
+
+The server edits a document of its own, with no window: good for pipelines and batch work. It
+needs both automation roots ([below](#the-two-folders-an-assistant-may-use)), and the assistant
+saves (`file.save`) inside the write root to keep the result. Most clients take a server entry
+like this one:
+
+```json
+{
+  "mcpServers": {
+    "anicraft": {
+      "command": "/path/to/anicraft-cli",
+      "args": ["mcp", "--headless",
+               "--automation-read-root", "/path/to/project",
+               "--automation-write-root", "/path/to/project/renders"]
+    }
+  }
+}
+```
+
+Put a document's path in place of `--headless` to open it at the start, or `--sample` for the
+sample animation; `--plugins <folder>` loads plug-ins.
+
+### The window you have open
+
+1. In AniCraft, open Preferences (Settings on macOS) › Agents and turn on **Let AI agents use this window**.
+   With the suite's `AI-MCP` flag on, that page points to the ArtCraft Launcher instead: turn on
+   **Settings › AI agents › Let AI agents use Craft apps** there ([below](#ai-agents-in-the-open-window)).
+2. Register plain `anicraft-cli mcp`, by its absolute path, with no arguments after `mcp`:
+
+```json
+{
+  "mcpServers": {
+    "anicraft": {
+      "command": "/path/to/anicraft-cli",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+The server finds the open window by itself before every call, with no port, token or folder in the
+entry; every edit appears in the window at once and undoes with Ctrl+Z, like your own (next
+section). Turn agents on before the client starts the server: without them, plain `mcp` needs both
+roots and refuses to start (restart the server in the client after turning them on).
+
+Start AniCraft without `--control` and without `ANICRAFT_CONTROL_PORT` set: a window started with
+a control port serves only that port, so plain `mcp` can't find it. That older way still works for now, but is deprecated: start
+AniCraft with `--control 9878` and let the client start `anicraft-cli mcp --bridge 9878` with both
+roots ([below](#headless-or-the-older---bridge)).
 
 ## AI agents in the open window
 
-The ArtCraft Launcher has one switch for every Craft app: **Settings › AI agents › Let AI agents
-use Craft apps**. With it on (and the suite's `AI-MCP` flag, under which the apps follow that
-switch), the launcher adds one `ArtCraft` entry to Claude Desktop, Claude Code, Cursor and LM
-Studio, and the gateway behind it runs plain `anicraft-cli mcp`. AniCraft writes no client configuration of
-its own.
+Agents may use the open AniCraft window while you let them: **Let AI agents use this window** in Preferences ›
+Agents. With the suite's `AI-MCP` flag on, the ArtCraft Launcher's switch decides instead
+(**Settings › AI agents › Let AI agents use Craft apps**), and Preferences › Agents says so.
 
-* **While the switch names AniCraft**, the open AniCraft window lets agents in: every edit appears
-  there at once and undoes with Ctrl+Z, like your own. The status bar says "AI agents on". The
-  window listens on `127.0.0.1` only, with a token kept in the settings folder (`agent-control.token`,
-  readable only by you) and a challenge handshake, and writes `agent-connection.json` there so
+* **While agents are on**, the open AniCraft window lets them in: every edit appears there at once
+  and undoes with Ctrl+Z, like your own. The status bar says "AI agents on". The window listens on
+  `127.0.0.1` only, with a token kept in the settings folder (`agent-control.token`, readable only
+  by you) and a challenge handshake, and writes `agent-connection.json` there so
   `anicraft-cli mcp` finds it before every call: no port or token in any client's settings. Turn
-  the switch off and the window stops listening at once, with no restart.
+  agents off and the window stops listening at once, with no restart.
 * **Agents open and save files only in the agent folders**: `Documents/ArtCraft/Agents/AniCraft`
   unless the settings name others. The `agent_folders` tool tells an agent which they are. Your
   own work in the window is not limited.
 * **While AniCraft is closed**, `mcp` starts it and waits for its window (the default), works on a
   document of its own inside the agent folders, or says AniCraft isn't running: the settings'
   `whenAppClosed` (`launch`, `headless` or `error`), or `--when-closed` for one client.
-* **With the switch off**, `mcp` works on a document of its own inside the automation roots given
-  on its command line, and with none it may open and save no file.
+* **With agents off**, `mcp` works on a document of its own inside the automation roots given on
+  its command line.
 
 The settings are `agents.json` in AniCraft's settings folder (the same folder as `control.json`,
-below), in the shared Craft format:
+below), in the shared Craft format, with AniCraft's `connectAgents` beside them:
 
 ```json
-{"controlPort": 0, "readRoot": "", "writeRoot": "", "whenAppClosed": "launch", "allowAgentControl": true}
+{"connectAgents": false, "controlPort": 0, "readRoot": "", "writeRoot": "", "whenAppClosed": "launch", "allowAgentControl": true}
 ```
 
+**Let AI agents use this window** saves `connectAgents` (turning it on also clears an `allowAgentControl`
+veto) and applies at once.
 `controlPort` 0 picks a free port; `readRoot` and `writeRoot` empty use the default agent folder;
-`allowAgentControl` false keeps agents out even with the switch on. They apply when AniCraft
-starts. A file that can't be read keeps agents out, and the status bar says why. AniCraft has no
-page for them in Preferences yet.
+`allowAgentControl` (a separate setting, not on that page) false keeps agents out either way. The other settings apply when AniCraft
+starts. A file that can't be read keeps agents out, and the status bar says why.
 
 `--headless` always works on a document of its own, as do a document, `--sample` and
 `--plugins` on the command line: both roots are then required, as below.
@@ -53,9 +111,8 @@ page for them in Preferences yet.
 ## The two folders an assistant may use
 
 `mcp` does not start without both of these (it prints why and exits with code 2), except plain
-`mcp` with the suite's `AI-MCP` flag on (above): it then keeps to the agent folders while AI agents
-are on, and without roots touches no file otherwise. Roots given to it are used for a session of its
-own:
+`mcp` while agents may be on (above): it then keeps to the agent folders while they are on, and
+without roots touches no file otherwise. Roots given to it are used for a session of its own:
 
 | Flag | The assistant's commands may |
 |---|---|
@@ -90,8 +147,8 @@ The design is ADR 0124.
 `--headless` (or a document, `--sample` or `--plugins`) edits a document of its own, with no
 window: good for pipelines and batch work. Save it (`file.save`) to keep the result.
 
-`--bridge <port>` is the older way to reach a window, and goes in a later release: it prints a
-notice on stderr, and plain `mcp` with AI agents on replaces it. With it the same tools act on the
+`--bridge <port>` is the older way to reach a window: it still works for now, but is deprecated
+and prints a notice on stderr; plain `mcp` with agents on replaces it. With it the same tools act on the
 AniCraft window you have open, started with
 `anicraft --control <port>`: every edit appears there at once, and Ctrl+Z undoes it
 (`docs/control-protocol.md`, ADR 0104). The server starts even when AniCraft isn't open (an
@@ -107,41 +164,6 @@ older one, which would ignore them.
 
 The server talks MCP's stdio transport: JSON-RPC 2.0, one message per line on stdin and stdout.
 It speaks protocol revisions 2025-06-18, 2025-03-26 and 2024-11-05.
-
-## Connecting a client
-
-With AI agents on in the ArtCraft Launcher there is nothing to set up: the launcher's `ArtCraft`
-entry reaches AniCraft. For a client of your own, or without the launcher, most clients take a
-server entry like this one (use the full path to `anicraft-cli`):
-
-```json
-{
-  "mcpServers": {
-    "anicraft": {
-      "command": "/path/to/anicraft-cli",
-      "args": ["mcp", "/path/to/project/scene.anicraft",
-               "--automation-read-root", "/path/to/project",
-               "--automation-write-root", "/path/to/project"]
-    }
-  }
-}
-```
-
-Without the launcher's switch, the older way to edit live (deprecated): start AniCraft with
-`--control 9878` and use:
-
-```json
-{
-  "mcpServers": {
-    "anicraft": {
-      "command": "C:\\path\\to\\anicraft-cli.exe",
-      "args": ["mcp", "--bridge", "9878",
-               "--automation-read-root", "C:\\path\\to\\project",
-               "--automation-write-root", "C:\\path\\to\\project"]
-    }
-  }
-}
-```
 
 ## Tools
 

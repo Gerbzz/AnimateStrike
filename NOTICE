@@ -28,7 +28,7 @@ Official builds also embed, from the shared craft-fonts build input (CRAFT_FONTS
   with the package as OFL-Inter.txt and OFL-JetBrainsMono.txt.
 
 Rust crates (about 420 across all platforms) are permissively licensed (MIT, Apache-2.0, BSD,
-ISC, Zlib, BSL-1.0, Unicode-3.0, Unlicense, 0BSD), with two exceptions that come in through
+ISC, Zlib, BSL-1.0, Unicode-3.0, Unlicense, 0BSD, CC0-1.0), with two exceptions that come in through
 the shared Craft libraries:
   symphonia and its sub-crates (sound decoding): Mozilla Public License 2.0, used unmodified.
   Their source code is at https://github.com/pdeljanov/Symphonia (see ATTRIBUTION.md).

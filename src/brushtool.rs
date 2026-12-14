@@ -233,8 +233,8 @@ pub fn resize(app: &mut App, larger: bool) {
     }
 }
 
-/// The pen's pressure this frame, when a tablet reports it: a touch force (winit's Windows Ink pen), else
-/// craft-tablet's adapter's pen force.
+/// Prefer pressure from a touch event; otherwise read the native tablet adapter's pen force.
+/// When the adapter supplies Windows Ink force, it removes the pen's synthetic touch events.
 pub fn frame_pressure(ctx: &egui::Context) -> Option<f32> {
     let touch = ctx.input(|i| {
         i.raw.events.iter().rev().find_map(|e| match e {

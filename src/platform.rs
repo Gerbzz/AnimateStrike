@@ -918,6 +918,13 @@ pub fn window_positions() -> bool {
     window_positions_for(OS, env("WAYLAND_DISPLAY").is_some(), env("WINIT_UNIX_BACKEND").as_deref())
 }
 
+/// Detect the actual window backend, including Xwayland in a Wayland session.
+#[cfg(target_os = "linux")]
+pub(crate) fn native_wayland(context: &eframe::CreationContext<'_>) -> bool {
+    use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+    context.display_handle().is_ok_and(|handle| matches!(handle.as_raw(), RawDisplayHandle::Wayland(_)))
+}
+
 /// winit picks Wayland when `WAYLAND_DISPLAY` is set, unless `WINIT_UNIX_BACKEND=x11`.
 pub fn window_positions_for(os: Os, wayland_display: bool, winit_backend: Option<&str>) -> bool {
     match os {

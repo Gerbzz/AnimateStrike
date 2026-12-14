@@ -490,8 +490,9 @@ pub fn status_bar(app: &mut App, ui: &mut egui::Ui) {
                     .on_hover_text(tr!("An assistant can edit this document through a control port on this computer. Its edits appear here at once and undo like your own. Started with --control; close AniCraft to turn it off."));
                 ui.add_space(12.0);
             }
-            // Agents in the open window (the ArtCraft Launcher's switch): in view while they can
-            // edit it, and when they can't although the switch lets them, with why.
+            // Agents in the open window (Let AI agents use this window, or the launcher's switch with the
+            // AI-MCP flag): in view while they can edit it, and when they can't although they are
+            // allowed, with why.
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(status) = crate::remote::agents_status(app) {
                 if let Some(problem) = status.problem.as_ref().filter(|p| !matches!(p, craft_automation::agents::LinkProblem::NotAllowed)) {
@@ -499,7 +500,7 @@ pub fn status_bar(app: &mut App, ui: &mut egui::Ui) {
                     ui.add_space(12.0);
                 } else if status.port.is_some() {
                     ui.label(text(Type::Label, tr!("AI agents on")).color(T.text_faint))
-                        .on_hover_text(tr!("AI apps such as Claude can edit this document while ArtCraft Launcher › Settings › AI agents is on. Their edits appear here at once and undo like your own. Only programs on this computer can connect."));
+                        .on_hover_text(tr!("AI agents can edit this document while you let them (Preferences › Agents, or the ArtCraft Launcher's Settings › AI agents with the suite's AI-MCP flag). Their edits appear here at once and undo like your own. Only programs on this computer can connect."));
                     ui.add_space(12.0);
                 }
             }

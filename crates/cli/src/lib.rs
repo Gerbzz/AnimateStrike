@@ -536,7 +536,7 @@ fn mcp_command(a: &McpArgs, out: &mut &mut dyn Write, err: &mut dyn Write) -> Re
             // stdout carries the protocol; the notice goes to stderr.
             let _ = writeln!(
                 err,
-                "anicraft-cli: mcp --bridge is deprecated and goes in a later release. With AI agents on in the ArtCraft Launcher (Settings › AI agents), plain `anicraft-cli mcp` finds the open AniCraft window by itself, with no --control port (docs/mcp.md)."
+                "anicraft-cli: mcp --bridge is deprecated and goes in a later release. With agents on (in AniCraft, Preferences › Agents › Let AI agents use this window; with the suite's AI-MCP flag, the ArtCraft Launcher's Settings › AI agents), plain `anicraft-cli mcp` finds the open AniCraft window by itself, with no --control port (docs/mcp.md)."
             );
             return mcp::serve(&mut b, std::io::stdin().lock(), out).map_err(CliError::Stdio);
         }

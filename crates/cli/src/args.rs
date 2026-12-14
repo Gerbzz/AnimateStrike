@@ -89,13 +89,14 @@ pub(crate) enum Command {
     Serve(ServeArgs),
     /// Serve the Model Context Protocol on stdin and stdout, for AI assistants (docs/mcp.md)
     ///
-    /// While AI agents are on in the ArtCraft Launcher (Settings › AI agents, with the suite's
-    /// AI-MCP flag), the tools act on the AniCraft window you have open and keep to its agent
-    /// folders; while AniCraft is closed, --when-closed (or its agent settings) decides. Otherwise,
-    /// and with --headless, a document, --sample or --plugins, they act on a document of their own:
-    /// both roots are then required, and an assistant's commands read files only inside the read
-    /// roots and write only inside the write root. --bridge is the older way to reach a window
-    /// started with `anicraft --control <port>` and goes in a later release.
+    /// While you let AI agents use AniCraft (Preferences › Agents › Let AI agents use this window;
+    /// with the suite's AI-MCP flag, the ArtCraft Launcher's Settings › AI agents), the tools act on
+    /// the AniCraft window you have open and keep to its agent folders; while AniCraft is closed,
+    /// --when-closed (or its agent settings) decides. Otherwise, and with --headless, a
+    /// document, --sample or --plugins, they act on a document of their own: both roots are then
+    /// required, and an assistant's commands read files only inside the read roots and write only
+    /// inside the write root. --bridge is the older way to reach a window started with
+    /// `anicraft --control <port>`; it still works for now.
     #[command(after_help = format!("{DOCUMENT_NOTE}\n{ROOTS_NOTE}"))]
     Mcp(McpArgs),
 }
@@ -442,26 +443,31 @@ pub(crate) struct McpArgs {
     /// (default: the agent settings, else launch)
     #[arg(long, value_name = "WHEN", value_parser = ["launch", "headless", "error"], conflicts_with = "bridge")]
     pub(crate) when_closed: Option<String>,
-    /// A folder the assistant's commands may read from (repeatable); required without the
-    /// launcher's switch
+    /// A folder the assistant's commands may read from (repeatable); required unless agents are
+    /// on in AniCraft
     #[arg(long = "automation-read-root", value_name = "FOLDER", value_parser = non_empty_path)]
     pub(crate) read_root: Vec<PathBuf>,
     /// The one folder the assistant's commands may write to (it may be a read root too); required
-    /// without the launcher's switch
+    /// unless agents are on in AniCraft
     #[arg(long = "automation-write-root", value_name = "FOLDER", value_parser = non_empty_path)]
     pub(crate) write_root: Option<PathBuf>,
     /// --plugins was given on the command line (not only ANICRAFT_PLUGINS): set by `parse`.
     #[arg(skip)]
     pub(crate) plugins_given: bool,
+    /// Agents may be on for AniCraft when this run started (the AI-MCP flag, or "Let AI
+    /// agents use this window" saved on): set by `parse`.
+    #[arg(skip)]
+    pub(crate) agents_on: bool,
 }
 
 impl McpArgs {
     /// Whether this run serves the open window while agents may use AniCraft (the shared live
-    /// client): the suite's AI-MCP flag is on and nothing asks for a document of its own.
+    /// client): agents may be on (the suite's AI-MCP flag, or Let AI agents use this window saved on in
+    /// AniCraft) and nothing asks for a document of its own.
     pub(crate) fn live(&self) -> bool {
         let own_document = self.headless || self.bridge.is_some() || self.document.file.is_some() || self.document.sample || self.plugins_given;
         #[cfg(not(target_arch = "wasm32"))]
-        return !own_document && craft_control::agents::mcp_flag();
+        return !own_document && self.agents_on;
         // A page has no sockets and no launcher.
         #[cfg(target_arch = "wasm32")]
         return {
@@ -561,6 +567,10 @@ pub(crate) fn parse(args: &[OsString]) -> Result<Cli, clap::Error> {
             let sub = matches.subcommand_matches("mcp");
             let plugins_given = sub.and_then(|m| m.value_source("plugins")) == Some(clap::parser::ValueSource::CommandLine);
             mcp.plugins_given = plugins_given;
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                mcp.agents_on = crate::agents::agents_may_be_on(crate::control::settings_dir().as_deref());
+            }
             // An agent's entry point refuses to start without both roots (AGENTS.md rule 18),
             // before any file is opened or any connection made. Live, the window's agent folders
             // stand in for them, and the roots given replace those folders for a headless session.
@@ -568,11 +578,14 @@ pub(crate) fn parse(args: &[OsString]) -> Result<Cli, clap::Error> {
             if roots != (true, true) && (roots != (false, false) || !mcp.live()) {
                 return Err(usage_error(
                     "mcp",
-                    "mcp needs both --automation-read-root and --automation-write-root (they are required unless AI agents are on in the ArtCraft Launcher and mcp serves the open window)",
+                    "mcp needs both --automation-read-root and --automation-write-root (they are required unless agents are on and mcp serves the open window: in AniCraft, Preferences › Agents › Let AI agents use this window; with the suite's AI-MCP flag, the ArtCraft Launcher's Settings › AI agents)",
                 ));
             }
             if mcp.when_closed.is_some() && !mcp.live() {
-                return Err(usage_error("mcp", "--when-closed is for the open window: it takes no --headless, document, --sample or --plugins, and needs AI agents on in the ArtCraft Launcher"));
+                return Err(usage_error(
+                    "mcp",
+                    "--when-closed is for the open window: it takes no --headless, document, --sample or --plugins, and needs agents on (in AniCraft, Preferences › Agents › Let AI agents use this window; with the suite's AI-MCP flag, the ArtCraft Launcher's Settings › AI agents)",
+                ));
             }
             if let Some(target) = &mcp.bridge {
                 // The variable alone doesn't conflict: only the flag says this run wants plug-ins.

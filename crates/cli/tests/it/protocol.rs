@@ -189,3 +189,43 @@ fn plain_mcp_with_ai_agents_on_starts_without_roots_and_touches_no_file() {
     let got = isolated(&dir, true).args(["mcp", "--headless"]).stdin(Stdio::null()).output().unwrap();
     assert_eq!(got.status.code(), Some(2), "{}", String::from_utf8_lossy(&got.stderr));
 }
+
+/// AniCraft's settings folder for a binary run with [`isolated`] in `dir`.
+fn settings_dir(dir: &std::path::Path) -> std::path::PathBuf {
+    if cfg!(windows) {
+        dir.join("AniCraft")
+    } else if cfg!(target_os = "macos") {
+        dir.join("Library").join("Application Support").join("AniCraft")
+    } else {
+        dir.join("anicraft")
+    }
+}
+
+/// Without the AI-MCP flag, Let AI agents use this window saved on in AniCraft lets plain `mcp` start
+/// without roots and serve the open window: with AniCraft closed (and the closed-app choice
+/// "say so") a call says AniCraft isn't running, rather than the start being refused.
+#[test]
+fn plain_mcp_without_the_flag_serves_the_window_once_agents_are_on_in_anicraft() {
+    let dir = workdir("mcp-own-consent");
+    let settings = settings_dir(&dir);
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("agents.json"), r#"{"connectAgents": true, "whenAppClosed": "error"}"#).unwrap();
+    let requests = [
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+        serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "anicraft_document", "arguments": {}}}),
+    ];
+    let input: String = requests.iter().map(|r| format!("{r}\n")).collect();
+    let mut child = isolated(&dir, false).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let got = child.wait_with_output().unwrap();
+    let out = String::from_utf8(got.stdout).unwrap();
+    assert_eq!(got.status.code(), Some(0), "{}", String::from_utf8_lossy(&got.stderr));
+    let replies: Vec<Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let call = replies.iter().find(|r| r["id"] == 2).cloned().unwrap_or_default();
+    assert_eq!(call["result"]["isError"], true, "{out}");
+    assert!(call["result"]["content"][0]["text"].as_str().is_some_and(|t| t.contains("isn't running")), "{out}");
+    // Turned off again, plain `mcp` needs both roots as before.
+    std::fs::write(settings.join("agents.json"), r#"{"connectAgents": false}"#).unwrap();
+    let got = isolated(&dir, false).arg("mcp").stdin(Stdio::null()).output().unwrap();
+    assert_eq!(got.status.code(), Some(2), "{}", String::from_utf8_lossy(&got.stderr));
+}

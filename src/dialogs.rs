@@ -434,6 +434,12 @@ fn preferences(app: &mut App, ctx: &egui::Context) {
     // too; the command runs once the window is drawn.
     let mut touching = app.s.aids.select_touching;
     let to_about = std::mem::take(&mut app.prefs_to_about);
+    // Agents in the open window: Let AI agents use this window without the AI-MCP flag (the launcher's
+    // switch decides with it), saved in the agent settings once the window is drawn.
+    #[cfg(not(target_arch = "wasm32"))]
+    let agents_view = crate::remote::agents(app).map(|a| (a.mcp_flag(), a.connect_agents_on(), a.status().port));
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut allow_agents: Option<bool> = None;
     let title = if crate::platform::OS == crate::platform::Os::Mac { tr!("Settings") } else { tr!("Preferences") };
     let shown = crate::windows::new(ctx, title)
         // An id of its own: the window keeps its place when the language changes.
@@ -731,6 +737,29 @@ fn preferences(app: &mut App, ctx: &egui::Context) {
                     });
                 });
 
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some((mcp_flag, allowed, port)) = agents_view {
+                    section(ui, "prefs_agents", Section::Rule, tr!("Agents"), None, |ui| {
+                        form_row(ui, LW, tr!("AI agents"), |ui| {
+                            ui.vertical(|ui| {
+                                if mcp_flag {
+                                    ui.add(egui::Label::new(text(Type::Body, tr!("The ArtCraft Launcher's switch decides whether AI agents may use AniCraft (Settings › AI agents)."))).wrap());
+                                } else {
+                                    let mut on = allowed;
+                                    crate::theme::checkbox(ui, &mut on, text(Type::Body, tr!("Let AI agents use this window")));
+                                    if on != allowed {
+                                        allow_agents = Some(on);
+                                    }
+                                    form_note(ui, toggle_indent, text(Type::Caption, tr!("AI agents on this computer can edit the window you have open: add anicraft-cli mcp to your MCP client. Their edits appear here at once and undo like your own, and they open and save files only in the agent folders.")));
+                                }
+                                if let Some(port) = port {
+                                    form_note(ui, if mcp_flag { 0.0 } else { toggle_indent }, text(Type::Caption, tr!("On: agents connect on port {port}.", port = port)));
+                                }
+                            });
+                        });
+                    });
+                }
+
                 section(ui, "prefs_files", Section::Rule, tr!("Files"), None, |ui| {
                     form_row(ui, LW, tr!("File dialogs"), |ui| {
                         ui.vertical(|ui| {
@@ -795,6 +824,13 @@ fn preferences(app: &mut App, ctx: &egui::Context) {
     a11y::name_title_bar(&shown, title);
     if reset_confirms {
         app.skip_confirm.clear();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(on) = allow_agents {
+        let saved = crate::remote::agents_mut(app).map(|a| a.set_connect_agents(on));
+        if let Some(Err(e)) = saved {
+            app.status_err(tr!("Let AI agents use this window could not be saved: {reason}", reason = e));
+        }
     }
     if let Some(a) = about_act {
         crate::desktop_ui::apply(app, a);

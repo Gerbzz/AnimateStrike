@@ -1,5 +1,6 @@
-//! Agents in the open window (docs/mcp.md): while the ArtCraft Launcher's switch names AniCraft
-//! (Settings › AI agents, with the suite's `AI-MCP` flag), agents such as Claude edit this window.
+//! Agents in the open window (docs/mcp.md): while the person lets them, agents edit this window.
+//! Without the suite's `AI-MCP` flag that is AniCraft's own consent (Preferences › Agents › Let AI
+//! agents use this window); with the flag, the ArtCraft Launcher's switch (Settings › AI agents).
 //!
 //! The switch, the control server with its token and challenge sign-in, and the connection file
 //! `anicraft-cli mcp` finds the window by are craft-libs' (`AgentSwitch`, `AgentLink`). AniCraft
@@ -25,6 +26,10 @@ pub struct Agents {
     link: AgentLink,
     switch: AgentSwitch,
     settings: AgentSettings,
+    /// AniCraft's own consent (Let AI agents use this window), which counts without the `AI-MCP` flag.
+    connect_agents: bool,
+    /// The settings folder, where Let AI agents use this window is saved.
+    settings_dir: Option<PathBuf>,
     channel: Option<ControlChannel>,
     /// What agent calls may touch now; `None` while the link doesn't run.
     roots: Option<Arc<Roots>>,
@@ -41,9 +46,11 @@ impl Agents {
         // i18n-exempt: the version string in the connection file, read by programs
         let app = format!("AniCraft {}", env!("CARGO_PKG_VERSION"));
         Self {
-            link: AgentLink::new(settings_dir, app),
+            link: AgentLink::new(settings_dir.clone(), app),
             switch,
             settings,
+            connect_agents: false,
+            settings_dir,
             channel: None,
             roots: None,
             default_folder: craft_control::agents::default_folder(cli_agents::APP_NAME),
@@ -60,9 +67,10 @@ impl Agents {
         }
         let wake = ctx.clone();
         let switch = AgentSwitch::watch(cli_agents::APP_ID, move || wake.request_repaint());
-        let (settings, problem) = settings_dir.as_deref().map(cli_agents::read_settings).unwrap_or_default();
-        let mut agents = Self::new(settings_dir, switch, settings);
-        agents.settings_problem = problem;
+        let saved = settings_dir.as_deref().map(cli_agents::read_saved).unwrap_or_default();
+        let mut agents = Self::new(settings_dir, switch, saved.settings);
+        agents.connect_agents = saved.connect_agents;
+        agents.settings_problem = saved.problem;
         agents
     }
 
@@ -73,6 +81,29 @@ impl Agents {
         self
     }
 
+    /// The suite's `AI-MCP` flag is on: the launcher's switch decides, not Let AI agents use this window.
+    pub fn mcp_flag(&self) -> bool {
+        self.switch.mcp_flag()
+    }
+
+    /// Let AI agents use this window, as the Preferences show it without the `AI-MCP` flag.
+    pub fn connect_agents_on(&self) -> bool {
+        self.connect_agents && self.settings.allow_agent_control
+    }
+
+    /// Turns Let AI agents use this window on or off and saves it in the settings folder, where
+    /// `anicraft-cli mcp` reads it; the link follows at the next frame. Nothing changes when it
+    /// can't be saved, and the error says why.
+    pub fn set_connect_agents(&mut self, on: bool) -> Result<(), String> {
+        let Some(dir) = self.settings_dir.as_deref() else { return Err(tr!("AniCraft has no settings folder.").to_string()) };
+        cli_agents::save_connect_agents(dir, on)?;
+        let saved = cli_agents::read_saved(dir);
+        self.settings = saved.settings;
+        self.connect_agents = saved.connect_agents;
+        self.settings_problem = saved.problem;
+        Ok(())
+    }
+
     /// Where the link stands (the port agents connect on, or why they can't).
     pub fn status(&self) -> &AgentLinkStatus {
         self.link.status()
@@ -81,8 +112,8 @@ impl Agents {
     /// Brings the link in line with the switch and the settings: the control server starts, moves
     /// or stops, and the agent folders are opened again when something changed.
     pub fn sync(&mut self, ctx: &egui::Context) {
-        // AniCraft had no agent consent of its own before the switch.
-        let allowed = self.switch.allows(false);
+        // Without the AI-MCP flag, AniCraft's own consent (Let AI agents use this window) lets agents in.
+        let allowed = self.switch.allows(self.connect_agents);
         let update = self.link.sync(allowed.then_some(&self.settings), &WindowHost::of(ctx));
         if update.stopped {
             self.channel = None;

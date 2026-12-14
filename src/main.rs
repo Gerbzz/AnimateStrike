@@ -270,8 +270,9 @@ fn run(attempt: startup::Attempt, file: Option<&Path>, shot: Option<PathBuf>, op
             if let Some(port) = control {
                 remote::start(&mut a, &cc.egui_ctx, port);
             } else if agents_allowed_here {
-                // Otherwise agents reach the window while the ArtCraft Launcher's switch names
-                // AniCraft (src/agents.rs); `--control` manages the connection itself, as before.
+                // Otherwise agents reach the window while the person lets them ("Let AI agents
+                // use this window", or the launcher's switch with the AI-MCP flag; src/agents.rs);
+                // `--control` manages the connection itself, as before.
                 remote::start_agents(&mut a, &cc.egui_ctx);
             }
             a.open_panel(open.as_deref());
@@ -780,7 +781,7 @@ mod parenting_ui_tests;
 mod tilt_ui_tests;
 #[cfg(test)]
 mod long_stroke_tests;
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod pen_ui_tests;
 mod ink;
 #[cfg(test)]
