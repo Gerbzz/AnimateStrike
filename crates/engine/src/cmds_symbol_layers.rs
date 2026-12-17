@@ -77,6 +77,9 @@ fn break_apart_to_layers(s: &mut Session, _: &Value) -> Result<Value> {
     if sym.timeline.layers.iter().any(|l| l.kind == LayerKind::Armature) {
         return Err(EngineError::State(format!("“{}” holds an armature, which can't be placed by an instance's transform yet: edit the symbol instead", sym.name)));
     }
+    if sym.timeline.layers.iter().any(|l| l.rig_parent.is_some()) {
+        return Err(EngineError::State(format!("“{}” has layers linked by layer parenting, which the copies can't keep: remove the links, or edit the symbol instead", sym.name)));
+    }
     if tl.layers.len() + sym.timeline.layers.len() + 1 > MAX_LAYERS {
         return Err(EngineError::State(format!("too many layers (limit {MAX_LAYERS})")));
     }
