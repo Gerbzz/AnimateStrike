@@ -515,6 +515,8 @@ pub struct App {
     pub pencil: Vec<anicraft_engine::geom::Vec2>,
     /// Lasso loop points in progress (stage space).
     pub lasso: Vec<anicraft_engine::geom::Vec2>,
+    /// Where the pending polygon started; a selection or fill never crosses edit targets.
+    pub(crate) lasso_target: Option<crate::lasso::PolygonTarget>,
     /// A Selection-tool point drag's points (`raw.move_point`'s `points`), and the raw shapes a
     /// bend or point drag changed (merged again when it ends; ADR 0041).
     pub raw_points: serde_json::Value,
@@ -944,6 +946,7 @@ impl App {
             pen: None,
             pencil: Vec::new(),
             lasso: Vec::new(),
+            lasso_target: None,
             raw_points: serde_json::Value::Null,
             raw_touched: Vec::new(),
             raw_with: Vec::new(),

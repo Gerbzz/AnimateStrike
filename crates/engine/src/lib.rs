@@ -1594,6 +1594,8 @@ mod erase_tests;
 #[cfg(test)]
 mod eyedropper_tests;
 #[cfg(test)]
+mod lasso_fill_tests;
+#[cfg(test)]
 mod gradient_tests;
 #[cfg(test)]
 mod selection_tests;

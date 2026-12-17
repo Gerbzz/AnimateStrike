@@ -104,6 +104,11 @@ pub(crate) fn merge_in(s: &mut Session, new: Vec<Element>) -> Result<Vec<Element
 
 /// `merge_in`, with the new shapes placed by `order` among the ones they touch.
 pub(crate) fn merge_in_order(s: &mut Session, new: Vec<Element>, order: Order) -> Result<Vec<ElementId>> {
+    merge_in_order_with_status(s, new, order).map(|(ids, _)| ids)
+}
+
+/// Also reports whether the returned pieces are merged shapes, rather than standalone objects.
+pub(crate) fn merge_in_order_with_status(s: &mut Session, new: Vec<Element>, order: Order) -> Result<(Vec<ElementId>, bool)> {
     // Anything that can't merge goes on whole.
     let (new, whole): (Vec<Element>, Vec<Element>) = new.into_iter().partition(|e| mergeable(e).is_some());
     let mut kept: Vec<ElementId> = whole.iter().map(|e| e.id).collect();
@@ -137,11 +142,12 @@ pub(crate) fn merge_in_order(s: &mut Session, new: Vec<Element>, order: Order) -
             })
             .collect();
         add_whole(s.editable_keyframe()?, objects, order);
-        return Ok(kept);
+        return Ok((kept, false));
     };
     replace(s, &touching, out, order == Order::Behind)?;
+    let merged = kept.is_empty() && !picked.is_empty();
     kept.extend(picked);
-    Ok(kept)
+    Ok((kept, merged))
 }
 
 /// One entry of a merge, bottom to top.

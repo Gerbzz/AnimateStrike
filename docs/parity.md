@@ -32,7 +32,7 @@ AniCraft is an independent, open-source project, and is not affiliated with or e
 | Area | Done (ours included) | Partial | Missing | Won't do |
 |---|---|---|---|---|
 | Workspace and panels | 24 | 5 | 3 | 2 |
-| Tools | 22 | 8 | 3 | 1 |
+| Tools | 23 | 8 | 3 | 1 |
 | Drawing model | 19 | 3 | 1 | 0 |
 | Colour | 9 | 1 | 1 | 2 |
 | Text | 9 | 4 | 5 | 2 |
@@ -52,12 +52,12 @@ AniCraft is an independent, open-source project, and is not affiliated with or e
 | Accessibility | 4 | 2 | 1 | 0 |
 | Preferences and shortcuts | 6 | 2 | 0 | 1 |
 | Automation | 4 | 2 | 1 | 1 |
-| **All** | **217** | **57** | **48** | **27** |
+| **All** | **218** | **57** | **48** | **27** |
 
 The counts are of the rows below, so they weigh a small feature like a large one. The backlog,
 not this table, says what matters most.
 
-**Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): 18 yes, 1 no (window 1, os 0, engine-gap 0), 0 partial, 330 unknown.**
+**Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): 19 yes, 1 no (window 1, os 0, engine-gap 0), 0 partial, 330 unknown.**
 The **Headless** column at the end of each table says whether `anicraft-cli` and its MCP server (`anicraft-cli mcp`) can do the feature without the desktop window. An empty cell is `unknown`, the starting value. A row can be `yes` only when it cites a command id from the registry the CLI and the MCP server load (see the [command reference](guide/reference/commands.md)); the first rows are marked (a few more already cite ids, such as `align.match_width`, and can be checked next), and `yes` is never written without one. A checked row that isn't reachable says `no (<reach>)` or `partial (<reach>)`, where the reach is `window` (needs the desktop window, a dialog or the pointer), `os` (needs an OS or online service the engine doesn't wrap) or `engine-gap` (could be a command, isn't one yet). A `partial` row's notes also say which part a headless client can do. Update the counts here when you mark rows.
 
 ## Workspace and panels
@@ -110,6 +110,7 @@ The **Headless** column at the end of each table says whether `anicraft-cli` and
 | Lasso | **done** | Freehand loop selection ([#515](https://github.com/storytold/anicraft/issues/515)); cuts raw shapes and selects objects wholly inside (`raw.select_area`, [ADR 0136](adr/0136-the-third-issue-batch-what-merged-what-is-held.md)). |
 | Polygon (lasso) | **done** | A mode of the Lasso (its options): click corners, double-click, Enter or the first corner closes ([#531](https://github.com/storytold/anicraft/issues/531), [ADR 0142](adr/0142-distort-primitives-and-the-magic-wand.md)). The corners go to the Lasso's command, `raw.select_area`. | yes |
 | Magic Wand | **done** | A mode of the Lasso: a click selects the joined area of near colour in a broken-apart bitmap, cut along its edge, with Threshold and Smoothing (`raw.select_wand`, [#538](https://github.com/storytold/anicraft/issues/538), [ADR 0142](adr/0142-distort-primitives-and-the-magic-wand.md)). Bitmaps up to 4096 × 4096; a very ragged edge is evened out and says so, or is refused. | yes |
+| Lasso Fill | **done** | Two more modes of the Lasso: a freehand loop, or straight sides between clicked corners (Polygon Fill), fills the area it encloses with the fill colour on release or close, in the Brush's paint mode (Paint Selection and Paint Inside clip it), as one undo step (`paint.lasso_fill`, [#930](https://github.com/storytold/anicraft/issues/930)). Fills are vector, so their edges are always anti-aliased; there is no separate switch. | yes |
 | Pen, with Add, Delete and Convert Anchor Point | **done** | [ADR 0115](adr/0115-pen-parity-and-keep-area-tweens.md). Add, delete and convert are gestures of the Pen and Subselection, not tools of their own. |
 | Text | **partial** | See Text. Typing happens in a field beside the stage, not in the block itself (P-019; [#303](https://github.com/storytold/anicraft/issues/303)). |
 | Line | **done** | |

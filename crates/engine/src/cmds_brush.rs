@@ -80,7 +80,7 @@ impl PaintMode {
             PaintMode::Inside => "Paints only inside the fill where the stroke starts, leaving lines alone. Started on empty stage, it paints only the empty area there.",
         }
     }
-    fn order(self) -> Order {
+    pub(crate) fn order(self) -> Order {
         match self {
             PaintMode::Normal => Order::Top,
             // Clipped paint never covers a line either (ADR 0080).
@@ -94,7 +94,7 @@ impl PaintMode {
 }
 
 /// Where Paint Selection and Paint Inside may paint (ADR 0080).
-enum Region {
+pub(crate) enum Region {
     /// Inside this outline (keyframe space, even-odd).
     Clip(Path),
     /// Only empty areas: Paint Inside started on open, empty stage (as Paint Behind).
@@ -103,13 +103,13 @@ enum Region {
     Nowhere(&'static str),
 }
 
-const TOO_MUCH: &str = "there is too much artwork there to paint inside at once; paint a smaller area";
+pub(crate) const TOO_MUCH: &str = "there is too much artwork there to paint inside at once; paint a smaller area";
 
 /// The region a clipped paint mode paints in: the union of the selected shapes' fills on the
 /// active layer (Paint Selection), or the topmost fill under `start` there, else the empty area
 /// the lines and fills close off around it (Paint Inside). Merged paint lies under drawing
 /// objects, so off Object Drawing only raw fills count (an object is edited inside it).
-fn paint_region(s: &mut Session, mode: PaintMode, start: Vec2, object: bool) -> Result<Region> {
+pub(crate) fn paint_region(s: &mut Session, mode: PaintMode, start: Vec2, object: bool) -> Result<Region> {
     let els = s.editable_keyframe()?.elements.clone();
     let filled = |e: &Element| match &e.kind {
         ElementKind::Shape(sh) if sh.fill.is_some() && (object || sh.merge) => Some((sh.path.transformed(&e.transform), sh.fill_rule)),
@@ -229,7 +229,7 @@ pub fn pressure_opacity(b: &BrushPreset, pts: &[Sample]) -> f32 {
 /// A fill that is not fully opaque has to stay its own shape. Merge drawing replaces what the
 /// new shape covers, so a wash would hide the colour behind it, and two washes of one colour
 /// would join instead of darkening where they cross (ADR 0102).
-fn paint_stacks(p: &Paint) -> bool {
+pub(crate) fn paint_stacks(p: &Paint) -> bool {
     match p {
         Paint::Solid(c) => c.a < 1.0,
         Paint::Linear { stops, .. } | Paint::Radial { stops, .. } => stops.iter().any(|s| s.color.a < 1.0),

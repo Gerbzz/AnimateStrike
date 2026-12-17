@@ -664,11 +664,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
                 Tool::Subselect => crate::pathtools::subselect_drag_start(app, press, shift, alt, xf),
-                Tool::Lasso if app.lasso_mode == crate::lasso::Mode::Freehand => {
+                Tool::Lasso if app.lasso_mode.freehand() => {
                     app.lasso = vec![to_v(sp)];
                     Drag::Lasso
                 }
-                // Polygon and the Magic Wand work by clicks (ADR 0142).
+                // Polygon, Polygon Fill and the Magic Wand work by clicks (ADR 0142).
                 Tool::Lasso => Drag::None,
                 Tool::Bone => crate::bone_tool::drag_start(app, xf, press),
                 Tool::Bind => crate::bind_tool::drag_start(app, xf, press),
@@ -945,12 +945,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 let pts = std::mem::take(&mut app.lasso);
                 let pts = anicraft_engine::geom::edit::simplify(&pts, (0.5 / zoom.max(1e-3)).max(anicraft_engine::geom::planar::SNAP));
                 let points: Vec<[f32; 2]> = pts.iter().map(|p| [p.x, p.y]).collect();
-                if multi {
-                    app.onion_ui.sel.clear();
-                }
-                if let Some(v) = app.run("raw.select_area", json!({"points": points, "add": shift})) {
-                    crate::lasso::report(app, &v);
-                }
+                // Selects what the loop encloses, or fills it in a Lasso Fill mode.
+                crate::lasso::finish(app, points, shift, multi);
             }
             Drag::Shape { start, cur } => create_shape(app, start, cur, shift, alt),
             Drag::Pan | Drag::None | Drag::CameraWheel { .. } => {}
@@ -1088,6 +1084,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 None => {}
             }
         }
+    }
+    // Double-clicking closes a polygon in progress, as Enter does (its second click placed no corner).
+    if app.tool == Tool::Lasso && !preview && !panning && resp.double_clicked() {
+        crate::lasso::double_click(app, shift, multi);
     }
     // Double-clicking the transformation point puts it back at the centre (ADR 0111).
     if app.tool == Tool::Transform
