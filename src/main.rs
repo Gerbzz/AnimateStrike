@@ -91,6 +91,7 @@ mod macros_ui_tests;
 mod macros_ui;
 mod plugins_ui;
 mod prefs;
+mod tool_flyouts;
 #[cfg(not(target_arch = "wasm32"))]
 mod process_identity;
 #[cfg(not(target_arch = "wasm32"))]

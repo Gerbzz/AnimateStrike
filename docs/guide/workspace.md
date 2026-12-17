@@ -41,6 +41,21 @@ Some things open in windows of their own, which stay open while you work:
 **Window › Actions** (**F9**) opens the Actions panel floating in a window of its own (see
 [Interactivity](interactivity.md)); you can dock it like any other panel.
 
+## Choosing tools from a group
+
+A corner triangle marks a button that holds several tools. Click the face to select
+the displayed tool. Click the triangle, right-click, or hold the button to open its
+choices. While holding, drag over a choice and release to select it. Releasing on the
+original button or outside the menu dismisses it. A triangle click or right-click
+keeps the menu open for a separate selection. With the button focused, the Menu key or
+Shift+F10 opens its choices. Use Up and Down to move between tools, Enter to choose,
+and Escape to close the menu.
+
+Each group remembers the last tool you chose, including tools chosen by shortcut.
+Its choice stays when you restart AniCraft. The active group always shows the tool
+you are using. Snap to Objects and the fill and stroke
+swatches stay available while the tool buttons scroll.
+
 ## Arranging panels and workspaces
 
 Every panel can go anywhere: Tools, Properties, Align, Colour, Swatches, Library, Movie

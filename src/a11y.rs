@@ -49,12 +49,17 @@ pub fn focus_ring(ui: &egui::Ui, resp: &Response) {
 /// A control allocated with `Sense::hover()` because it can't act now (Align with nothing
 /// selected) reads as unavailable.
 pub fn control(ui: &egui::Ui, resp: &Response, typ: Role, name: &str, on: Option<bool>) {
+    control_info(resp, typ, name, on);
+    focus_ring(ui, resp);
+}
+
+/// Publishes a custom control's semantics when its caller paints the focus ring.
+pub(crate) fn control_info(resp: &Response, typ: Role, name: &str, on: Option<bool>) {
     let enabled = resp.enabled() && (resp.sense.senses_click() || resp.sense.senses_drag());
     resp.widget_info(|| match on {
         Some(v) => WidgetInfo::selected(typ, enabled, v, name),
         None => WidgetInfo::labeled(typ, enabled, name),
     });
-    focus_ring(ui, resp);
 }
 
 /// A drawing surface (the stage, the Motion Editor's graph): a canvas with a name, and its focus

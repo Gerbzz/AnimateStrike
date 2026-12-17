@@ -76,11 +76,7 @@ pub fn sync(app: &mut App) {
         return;
     }
     app.prefs.recent = app.s.recent.clone();
-    if app.shot.is_none()
-        && let Err(e) = app.prefs.save()
-    {
-        app.status_err(tr!("Could not save preferences: {e}", e = e));
-    }
+    app.save_prefs();
 }
 
 /// The file's name, as the menu and the start screen show it.

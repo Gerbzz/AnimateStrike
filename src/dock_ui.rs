@@ -282,6 +282,11 @@ impl App {
 
     /// Keeps the arrangement as the current workspace's, to be saved.
     pub fn dock_changed(&mut self) {
+        self.tool_flyout.cancel();
+        self.keep_dock_layout();
+    }
+
+    fn keep_dock_layout(&mut self) {
         self.prefs.workspaces.keep(&self.dock);
         self.dock_view.save = true;
     }
@@ -361,11 +366,7 @@ pub fn save_when_settled(app: &mut App, ctx: &egui::Context) {
         return;
     }
     app.dock_view.save = false;
-    if app.shot.is_none()
-        && let Err(e) = app.prefs.save()
-    {
-        app.status_err(tr!("Could not save preferences: {e}", e = e));
-    }
+    app.save_prefs();
 }
 
 /// When AniCraft quits: where the windows of their own are, into the preferences.
@@ -483,13 +484,15 @@ fn tools_bar(app: &mut App, ui: &mut egui::Ui, side: Side, layout: &Layout, acts
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), GRIP), Sense::hover());
             grip(ui, r, true, Where::Bar(side), layout, acts);
             ui.add_space(4.0);
-            crate::panels::tools(app, ui, crate::panels::ToolFlow::Column);
+            let align = if side == Side::Left { egui::RectAlign::RIGHT_START } else { egui::RectAlign::LEFT_START };
+            crate::panels::tools_aligned(app, ui, crate::panels::ToolFlow::Column, align);
         } else {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(GRIP, ui.available_height()), Sense::hover());
                 grip(ui, r, false, Where::Bar(side), layout, acts);
                 ui.add_space(4.0);
-                crate::panels::tools(app, ui, crate::panels::ToolFlow::Row);
+                let align = if side == Side::Top { egui::RectAlign::BOTTOM_START } else { egui::RectAlign::TOP_START };
+                crate::panels::tools_aligned(app, ui, crate::panels::ToolFlow::Row, align);
             });
         }
     });
@@ -1156,7 +1159,7 @@ fn flyout(app: &mut App, ctx: &egui::Context, auto: (f32, f32), layout: &Layout,
         ui.allocate_rect(rect, Sense::hover());
     });
     // Esc closes it (after a drag's own Esc), focus going back to its icon.
-    let popup = egui::Popup::is_any_open(ctx);
+    let popup = egui::Popup::is_any_open(ctx) || app.tool_flyout.dismissed_here(ctx);
     let text_escape = app.s.array_preview_active() && crate::array_panel::text_had_escape(ctx);
     if app.dock_view.drag.is_none() && !popup && !text_escape && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         acts.push(Act::Flyout(None));
@@ -1320,6 +1323,7 @@ pub(crate) fn apply(app: &mut App, acts: Vec<Act>) {
         return;
     }
     let mut changed = false;
+    let mut placed = false;
     for act in acts {
         match act {
             Act::Show(p) => {
@@ -1389,7 +1393,7 @@ pub(crate) fn apply(app: &mut App, acts: Vec<Act>) {
                 if let Some(f) = app.dock.window(id).and_then(|i| app.dock.floating.get_mut(i)) {
                     f.at = Some(at);
                     f.size = size;
-                    changed = true;
+                    placed = true;
                 }
             }
             Act::Collapse(side, on) => {
@@ -1417,6 +1421,8 @@ pub(crate) fn apply(app: &mut App, acts: Vec<Act>) {
     }
     if changed {
         app.dock_changed();
+    } else if placed {
+        app.keep_dock_layout();
     }
 }
 

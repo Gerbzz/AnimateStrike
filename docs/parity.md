@@ -69,7 +69,7 @@ The **Headless** column at the end of each table says whether `anicraft-cli` and
 | Workspace presets, saved workspaces, reset | **done** | Essentials, Animator, Designer and your own. |
 | Several documents open as tabs | **partial** | [ADR 0112](adr/0112-several-documents-open-at-once.md). Missing: a tab pulled into its own window, reopening the last session (P-050). |
 | Start screen with presets, recent files and templates | **done** | [ADR 0059](adr/0059-files-from-the-desktop-recent-files-and-start-screen.md), [ADR 0065](adr/0065-templates-svg-into-the-library-and-drops-on-the-timeline.md). |
-| Tools panel | **partial** | Fixed on the left, one button per tool. Missing: tools grouped under one button with a flyout, a panel that reflows as it widens or moves, a custom tool set (P-024; [#198](https://github.com/storytold/anicraft/issues/198), [#246](https://github.com/storytold/anicraft/issues/246)). |
+| Tools panel | **partial** | The panel docks or floats, related tools share flyouts with remembered choices, and the colour swatches stay visible while tools scroll ([#887](https://github.com/storytold/anicraft/issues/887)). Left under P-024: resize the standalone docked rail so its tools reflow ([#198](https://github.com/storytold/anicraft/issues/198), [#885](https://github.com/storytold/anicraft/issues/885)), and customize the tool set. |
 | Properties panel that follows the selection (document, tool, frame, object) | **done** | Mixed values shown for several objects. |
 | Timeline panel | **done** | See Timeline. |
 | Library panel | **done** | See Symbols and Library. |

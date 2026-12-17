@@ -637,11 +637,7 @@ fn presets_row(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn save_presets(app: &mut App) {
-    if app.shot.is_none()
-        && let Err(e) = app.prefs.save()
-    {
-        app.status_err(tr!("Could not save preferences: {e}", e = e));
-    }
+    app.save_prefs();
 }
 
 /// Keeps the document's settings as the preset named in the field (replacing one of that name).

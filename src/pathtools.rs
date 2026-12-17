@@ -435,18 +435,18 @@ pub fn pen_release(app: &mut App) {
 
 /// Pointer handling for the Pen. Runs on raw press/release (not egui's drag threshold), so a
 /// quick click places a point exactly where it was pressed.
-pub fn pen_input(app: &mut App, ui: &egui::Ui, resp: &egui::Response, xf: Xf) {
+pub fn pen_input(app: &mut App, ui: &egui::Ui, resp: &egui::Response, xf: Xf, pointer_blocked: bool) {
     let (pressed, down, m) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.modifiers));
     let mods = PenMods { alt: m.alt, shift: m.shift, command: m.command };
     // Off the stage there is nothing to do: a button let go out there is seen when the
     // pointer comes back.
     let Some(pos) = resp.interact_pointer_pos().or_else(|| resp.hover_pos()) else { return };
-    if pressed && resp.hovered() {
+    if pressed && !pointer_blocked && resp.hovered() {
         pen_press(app, pos, xf, mods);
-    } else if down {
-        pen_drag(app, pos, xf, mods);
-    } else {
+    } else if !down {
         pen_release(app);
+    } else if !pointer_blocked {
+        pen_drag(app, pos, xf, mods);
     }
 }
 

@@ -341,7 +341,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // While a colour picker popup is open the stage is its eyedropper (ADR 0109): a click
     // picks the colour there instead of using the tool, so the tools get no presses.
     let picker = crate::colour::picking(ui.ctx());
-    let resp = ui.allocate_rect(canvas, if array_active || picker.is_some() { Sense::hover() } else { Sense::click_and_drag() });
+    let tool_menu = app.tool_flyout.blocks_stage(ui.ctx());
+    let resp = ui.allocate_rect(canvas, if array_active || picker.is_some() || tool_menu { Sense::hover() } else { Sense::click_and_drag() });
     // The drawing surface: Ctrl+F6 lands here, and screen readers hear the tool in hand.
     crate::a11y::anchor(ui, crate::a11y::Region::Stage, canvas, &resp);
     let show_edges = !app.s.aids.hide_edges;
@@ -578,7 +579,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             rotate_cursor(&ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("stage_cursor"))), p, p - centre);
         }
     }
-    if let Some(picker) = picker {
+    if !tool_menu && let Some(picker) = picker {
         crate::erasertool::picker_dropper(app, ui, &resp, picker, pointer.map(|p| (p, to_v(to_stage(p)))), zoom);
     }
 
@@ -587,7 +588,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.timeline_focus = false;
     }
     if !array_active && app.tool == Tool::Pen && !panning && !paused {
-        crate::pathtools::pen_input(app, ui, &resp, xf);
+        crate::pathtools::pen_input(app, ui, &resp, xf, tool_menu || picker.is_some());
     }
 
     if resp.drag_started() {

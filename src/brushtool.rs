@@ -93,11 +93,8 @@ pub fn sync(app: &mut App, pointer_down: bool) -> bool {
             changed = true;
         }
     }
-    if changed
-        && app.shot.is_none()
-        && let Err(e) = app.prefs.save()
-    {
-        app.status_err(tr!("Could not save preferences: {e}", e = e));
+    if changed {
+        app.save_prefs();
     }
     changed
 }

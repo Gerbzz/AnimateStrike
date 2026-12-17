@@ -10,9 +10,10 @@ Shortcuts are written the Windows and Linux way. On macOS, use ⌘ (Command) for
 
 ## The tools
 
-The Tools panel on the left holds every tool, in four groups. Hover a tool to see its name,
-key and a short explanation. The status bar repeats the explanation while the tool is in
-your hand.
+The Tools panel holds every tool. A corner triangle marks a button with
+[more tools in a flyout](workspace.md#choosing-tools-from-a-group). Hover a tool to
+see its name, key and a short explanation. The status bar repeats the explanation
+while the tool is in your hand.
 
 | Tool | Key | What it does |
 |---|---|---|
