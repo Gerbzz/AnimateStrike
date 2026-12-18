@@ -323,8 +323,9 @@ use Access::{Read, Write};
 
 /// Every parameter that names a file or folder, by command, and what the command does there.
 /// `engine::tests` checks that no command with such a parameter is missing.
-/// `ffmpeg` is a program: a path is checked as a file; a bare name is looked up on PATH and is
-/// not a file in the roots ([`check_params`]).
+/// `ffmpeg` is a program: a path is checked as a file; the default name (`ffmpeg`, and
+/// `ffmpeg.exe` on Windows) is looked up on PATH and is not a file in the roots. Any other
+/// bare name is refused ([`check_params`]).
 pub const PATH_PARAMS: &[(&str, &[(&str, Access)])] = &[
     ("file.new_from_template", &[("path", Read)]),
     ("file.open", &[("path", Read)]),
@@ -425,15 +426,41 @@ pub const NOT_FILES: &[&str] = &[
     "data.list",
 ];
 
-/// Whether `name` is looked up on PATH, not opened as a file. `Command::new` searches PATH when
-/// the program has no directory; empty is treated as omitted (`video::program` then uses
-/// `ANICRAFT_FFMPEG` or `ffmpeg`).
-fn program_name_is_looked_up_on_path(name: &str) -> bool {
-    if name.trim().is_empty() {
-        return true;
-    }
+/// Whether `name` has no directory: `Command::new` then searches PATH. The untrimmed spelling
+/// is what spawn uses (`video::program` does not trim a non-empty value).
+fn is_bare_program_name(name: &str) -> bool {
     let mut parts = Path::new(name).components();
     matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none()
+}
+
+/// The default ffmpeg looked up on PATH. Compared to the untrimmed param, as `video::program`
+/// passes it to `Command::new`. On Windows the lookup is case-insensitive and `.exe` is usual.
+fn is_default_ffmpeg_on_path(name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        name.eq_ignore_ascii_case("ffmpeg") || name.eq_ignore_ascii_case("ffmpeg.exe")
+    }
+    #[cfg(not(windows))]
+    {
+        name == "ffmpeg"
+    }
+}
+
+/// `ffmpeg` param under a policy: empty is omitted (`ANICRAFT_FFMPEG` or PATH); the default
+/// name is looked up on PATH; any other bare name is refused; a path is checked as a file.
+fn check_ffmpeg_param(text: &str) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+    if is_bare_program_name(text) {
+        if is_default_ffmpeg_on_path(text) {
+            return Ok(());
+        }
+        return Err(
+            "param 'ffmpeg': under automation roots only the default ffmpeg on PATH or a path inside the read roots may be used".into(),
+        );
+    }
+    check(Path::new(text), Read).map_err(|e| format!("param 'ffmpeg': {e}"))
 }
 
 /// Checks the paths `params` gives command `id` against the policy in force (none: allowed).
@@ -447,10 +474,8 @@ pub fn check_params(id: &str, params: &Value) -> Result<(), String> {
         let one = |v: &Value| -> Result<(), String> {
             // Not text: the command's own validation says so.
             let Some(text) = v.as_str() else { return Ok(()) };
-            // ffmpeg may be a bare program name (`ffmpeg` on PATH). That is not a file in the
-            // roots. A path (absolute, relative, or with a directory) is a file and is checked.
-            if *key == "ffmpeg" && program_name_is_looked_up_on_path(text) {
-                return Ok(());
+            if *key == "ffmpeg" {
+                return check_ffmpeg_param(text);
             }
             check(Path::new(text), *access).map_err(|e| format!("param '{key}': {e}"))
         };
@@ -639,5 +664,9 @@ mod tests {
         assert!(check_params("file.drop", &serde_json::json!({"paths": [inside, outside]})).is_err());
         assert!(check_params("draw.rect", &serde_json::json!({"path": outside})).is_ok(), "not a file parameter");
         assert!(check_params("file.open", &serde_json::json!({"path": 7})).is_ok(), "the command refuses that itself");
+        let dest = s.0.join("out").join("a.webm").display().to_string();
+        assert!(check_params("file.export_video", &serde_json::json!({"path": dest, "ffmpeg": "ffmpeg"})).is_ok());
+        let e = check_params("file.export_video", &serde_json::json!({"path": dest, "ffmpeg": "bash"})).unwrap_err();
+        assert!(e.starts_with("param 'ffmpeg':") && e.contains("default ffmpeg"), "{e}");
     }
 }
