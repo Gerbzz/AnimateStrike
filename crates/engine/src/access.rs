@@ -323,6 +323,8 @@ use Access::{Read, Write};
 
 /// Every parameter that names a file or folder, by command, and what the command does there.
 /// `engine::tests` checks that no command with such a parameter is missing.
+/// `ffmpeg` is a program: a path is checked as a file; a bare name is looked up on PATH and is
+/// not a file in the roots ([`check_params`]).
 pub const PATH_PARAMS: &[(&str, &[(&str, Access)])] = &[
     ("file.new_from_template", &[("path", Read)]),
     ("file.open", &[("path", Read)]),
@@ -334,13 +336,13 @@ pub const PATH_PARAMS: &[(&str, &[(&str, Access)])] = &[
     ("file.templates", &[("folder", Read)]),
     ("file.import", &[("path", Read)]),
     ("file.import_to_library", &[("path", Read)]),
-    ("file.import_video", &[("path", Read)]),
-    ("file.video_info", &[("path", Read)]),
-    ("layer.set_video", &[("path", Read)]),
+    ("file.import_video", &[("path", Read), ("ffmpeg", Read)]),
+    ("file.video_info", &[("path", Read), ("ffmpeg", Read)]),
+    ("layer.set_video", &[("path", Read), ("ffmpeg", Read)]),
     ("file.drop", &[("path", Read), ("paths", Read)]),
     ("file.export_png", &[("path", Write)]),
     ("file.export_svg", &[("path", Write)]),
-    ("file.export_video", &[("path", Write)]),
+    ("file.export_video", &[("path", Write), ("ffmpeg", Read)]),
     ("file.export_sprite_sheet", &[("path", Write)]),
     ("file.export_png_sequence", &[("dir", Write)]),
     ("file.export_svg_sequence", &[("dir", Write)]),
@@ -423,6 +425,17 @@ pub const NOT_FILES: &[&str] = &[
     "data.list",
 ];
 
+/// Whether `name` is looked up on PATH, not opened as a file. `Command::new` searches PATH when
+/// the program has no directory; empty is treated as omitted (`video::program` then uses
+/// `ANICRAFT_FFMPEG` or `ffmpeg`).
+fn program_name_is_looked_up_on_path(name: &str) -> bool {
+    if name.trim().is_empty() {
+        return true;
+    }
+    let mut parts = Path::new(name).components();
+    matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none()
+}
+
 /// Checks the paths `params` gives command `id` against the policy in force (none: allowed).
 /// The error names the parameter and the roots.
 pub fn check_params(id: &str, params: &Value) -> Result<(), String> {
@@ -434,6 +447,11 @@ pub fn check_params(id: &str, params: &Value) -> Result<(), String> {
         let one = |v: &Value| -> Result<(), String> {
             // Not text: the command's own validation says so.
             let Some(text) = v.as_str() else { return Ok(()) };
+            // ffmpeg may be a bare program name (`ffmpeg` on PATH). That is not a file in the
+            // roots. A path (absolute, relative, or with a directory) is a file and is checked.
+            if *key == "ffmpeg" && program_name_is_looked_up_on_path(text) {
+                return Ok(());
+            }
             check(Path::new(text), *access).map_err(|e| format!("param '{key}': {e}"))
         };
         match params.get(key) {

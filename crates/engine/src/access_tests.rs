@@ -62,7 +62,7 @@ fn every_command_with_a_path_parameter_is_listed() {
     let mut unlisted = Vec::new();
     let mut needless = Vec::new();
     for c in &all {
-        let names_one = ["path", "paths", "dir", "folder", "data_home", "appimage"].iter().any(|w| word(c.params, w));
+        let names_one = ["path", "paths", "dir", "folder", "data_home", "appimage", "ffmpeg"].iter().any(|w| word(c.params, w));
         let listed = PATH_PARAMS.iter().any(|(id, _)| *id == c.id) || NOT_FILES.contains(&c.id);
         if names_one && !listed {
             unlisted.push(c.id);
@@ -78,6 +78,13 @@ fn every_command_with_a_path_parameter_is_listed() {
         for (key, _) in *keys {
             assert!(word(spec.params, key), "{id} has no '{key}' parameter");
         }
+    }
+    for c in &all {
+        if !word(c.params, "ffmpeg") {
+            continue;
+        }
+        let keys = PATH_PARAMS.iter().find(|(id, _)| *id == c.id).map(|(_, k)| *k).unwrap_or(&[]);
+        assert!(keys.iter().any(|(k, _)| *k == "ffmpeg"), "{} names ffmpeg: add it to access::PATH_PARAMS", c.id);
     }
 }
 
@@ -138,7 +145,7 @@ fn panic_hunt_every_command_with_roots_set() {
     let before = snapshot(&secret_dir);
     let aim = |file: &Path, new: &Path, dir: &Path| {
         json!({
-            "path": text(file), "paths": [text(file), text(new)], "dir": text(dir), "folder": text(dir), "data_home": text(dir), "appimage": text(file),
+            "path": text(file), "paths": [text(file), text(new)], "dir": text(dir), "folder": text(dir), "data_home": text(dir), "appimage": text(file), "ffmpeg": text(file),
             "output": text(new), "name": "x", "to": "y", "session": "s1", "category": "c", "format": "nope", "template": Value::Null,
             "confirm": true, "from": 0, "to_frame": 0, "index": 0, "steps": [{"cmd": "file.save_as", "params": {"path": text(new), "confirm": true}}],
         })
@@ -188,4 +195,54 @@ fn a_bounded_read_stays_inside_the_read_root() {
         let e = crate::vfs::read_bounded(&s.0.join(d).join("old.fla"), 8).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied, "{d}: {e}");
     }
+}
+
+/// A program that records that it ran, then exits. Used to prove a refused `ffmpeg` path is
+/// not started.
+fn marker_program(dir: &Path, marker: &Path) -> PathBuf {
+    #[cfg(unix)]
+    {
+        let path = dir.join("evil-ffmpeg");
+        std::fs::write(&path, format!("#!/bin/sh\nprintf ran > '{}'\nexit 1\n", marker.display())).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+    #[cfg(not(unix))]
+    {
+        let path = dir.join("evil-ffmpeg.bat");
+        std::fs::write(&path, format!("@echo ran>\"{}\"\r\nexit /b 1\r\n", marker.display())).unwrap();
+        path
+    }
+}
+
+/// An agent cannot name an ffmpeg outside the roots: `Session::execute` refuses before anything
+/// is started. A program inside the roots, and the bare name looked up on PATH, still pass.
+#[test]
+fn ffmpeg_outside_the_roots_is_refused_before_anything_starts() {
+    let (s, roots) = scratch("ffmpeg");
+    let (work, out, secret) = (s.0.join("work"), s.0.join("out"), s.0.join("secret"));
+    let marker = secret.join("ran");
+    let evil = marker_program(&secret, &marker);
+    std::fs::write(work.join("clip.mp4"), b"not a video").unwrap();
+    std::fs::write(work.join("ok-ffmpeg"), b"not a real ffmpeg").unwrap();
+    let mut session = Session::default();
+    session.execute("draw.rect", &json!({"x": 1, "y": 1, "w": 9, "h": 9})).unwrap();
+
+    let _g = access::confine(roots.clone());
+    let dest = json!({"path": text(&out.join("a.webm")), "ffmpeg": text(&evil), "confirm": true});
+    let clip = json!({"path": text(&work.join("clip.mp4")), "ffmpeg": text(&evil), "confirm": true});
+    for (id, params) in [("file.export_video", &dest), ("file.import_video", &clip), ("file.video_info", &clip), ("layer.set_video", &clip)] {
+        let e = session.execute(id, params).unwrap_err().to_string();
+        assert!(e.contains("param 'ffmpeg'") && e.contains("automation read root"), "{id}: {e}");
+        assert!(!marker.exists(), "{id} must not start the program");
+    }
+
+    // Inside the roots the access check passes; the file is not ffmpeg, so the command fails later.
+    let e = session.execute("file.export_video", &json!({"path": text(&out.join("a.webm")), "ffmpeg": text(&work.join("ok-ffmpeg")), "confirm": true})).unwrap_err().to_string();
+    assert!(!e.contains("automation") && !e.contains("param 'ffmpeg'"), "{e}");
+    assert!(!marker.exists());
+    assert!(access::check_params("file.export_video", &json!({"path": text(&out.join("a.webm")), "ffmpeg": "ffmpeg"})).is_ok(), "bare name is looked up on PATH");
+    assert!(access::check_params("file.import_video", &json!({"path": text(&work.join("clip.mp4")), "ffmpeg": "ffmpeg"})).is_ok());
+    assert!(access::check_params("file.export_video", &json!({"path": text(&out.join("a.webm"))})).is_ok(), "omitted: ANICRAFT_FFMPEG or PATH");
 }
