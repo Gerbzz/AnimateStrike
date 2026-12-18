@@ -506,13 +506,16 @@ impl<'a> Builder<'a> {
         }).collect();
         self.report.skip_many("outline parts AniCraft couldn't read (left out)", unread);
         let drawn = |e: &&Edge| !e.segs.is_empty();
-        let stray_strokes: BTreeSet<u32> = edges.iter().filter(drawn).map(|e| e.stroke).filter(|i| *i > 0 && !strokes.iter().any(|(index, _)| index == i)).collect();
+        let defined_fills: HashSet<u32> = fills.iter().map(|(index, _)| *index).filter(|i| *i > 0).collect();
+        let defined_strokes: HashSet<u32> = strokes.iter().map(|(index, _)| *index).filter(|i| *i > 0).collect();
+        let stray_strokes: BTreeSet<u32> = edges.iter().filter(drawn).map(|e| e.stroke).filter(|i| *i > 0 && !defined_strokes.contains(i)).collect();
         self.report.skip_many("strokes in a style their shape doesn't have (left out)", stray_strokes.len());
-        let stray_fills: BTreeSet<u32> = edges.iter().filter(drawn).flat_map(|e| [e.fill_left, e.fill_right]).filter(|i| *i > 0 && !fills.iter().any(|(index, _)| index == i)).collect();
+        let stray_fills: BTreeSet<u32> = edges.iter().filter(drawn).flat_map(|e| [e.fill_left, e.fill_right]).filter(|i| *i > 0 && !defined_fills.contains(i)).collect();
         self.report.skip_many("fills in a style their shape doesn't have (left out)", stray_fills.len());
+        let (fill_segs, _) = edges::collect_fill_segs(&edges);
         for (index, p) in fills {
             let (Some(p), true) = (p, index > 0) else { continue };
-            let (path, gaps) = edges::fill_region(&edges, index);
+            let (path, gaps) = edges::region_from_segs(fill_segs.get(&index).map(Vec::as_slice).unwrap_or(&[]));
             // A fill's outline always closes in Animate's files; one that doesn't here has lost
             // a part. It is closed straight across, which can cover more than the fill did.
             self.report.skip_many("fills with a gap in their outline (closed straight across)", gaps);

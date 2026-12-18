@@ -269,6 +269,56 @@ fn shapes_become_fills_and_strokes() {
     assert!(st.fill.is_none());
 }
 
+/// A DOMShape whose fill styles and edges both scale with the file: the old importer walked
+/// every edge once per fill style. Grouping once has to keep the same regions, including a
+/// style with no edges, a style an edge names that the shape doesn't define, a left-side fill
+/// (reversed segments), and a fill whose outline doesn't close.
+#[test]
+fn a_shape_with_many_fill_styles_imports_each_region_in_one_pass() {
+    let n = 80usize;
+    let mut fills = String::new();
+    let mut edge_xml = String::new();
+    for i in 1..=n {
+        fills.push_str(&format!(r##"<FillStyle index="{i}"><SolidColor color="#FF0000"/></FillStyle>"##));
+        let x = (i as i32 - 1) * 240;
+        edge_xml.push_str(&format!(r#"<Edge fillStyle1="{i}" edges="!{x} 0|{} 0|{} 200|{x} 200|{x} 0"/>"#, x + 200, x + 200));
+    }
+    fills.push_str(r##"<FillStyle index="200"><SolidColor color="#00FF00"/></FillStyle>"##);
+    fills.push_str(r#"<FillStyle index="201"><PatternFill tile="dots"/></FillStyle>"#);
+    fills.push_str(r##"<FillStyle index="202"><SolidColor color="#0000FF"/></FillStyle>"##);
+    fills.push_str(r##"<FillStyle index="203"><SolidColor color="#FFFF00"/></FillStyle>"##);
+    edge_xml.push_str(r#"<Edge fillStyle1="99" edges="!0 4000|200 4000|200 4200|0 4200|0 4000"/>"#);
+    edge_xml.push_str(r#"<Edge fillStyle1="202" edges="!0 5000|200 5000|200 5200|0 5200"/>"#);
+    edge_xml.push_str(r#"<Edge fillStyle0="203" edges="!400 5000|400 5200|600 5200|600 5000|400 5000"/>"#);
+    let xml = format!(
+        r#"<DOMDocument width="400" height="200"><timelines><DOMTimeline name="Scene 1"><layers><DOMLayer name="S"><frames><DOMFrame index="0"><elements>
+          <DOMShape><fills>{fills}</fills><edges>{edge_xml}</edges></DOMShape>
+        </elements></DOMFrame></frames></DOMLayer></layers></DOMTimeline></timelines></DOMDocument>"#
+    );
+    let n_edges = n + 3;
+    crate::edges::take_fill_edge_visits();
+    let document: &'static str = Box::leak(xml.into_boxed_str());
+    let files = HashMap::from([("DOMDocument.xml", document)]);
+    let (doc, report) = import(&files).unwrap();
+    let visits = crate::edges::take_fill_edge_visits();
+    assert_eq!(visits, n_edges, "grouping walks each <Edge> once, not once per fill style");
+    let els = &doc.timeline(0).layers[0].keyframes[0].elements;
+    let shapes: Vec<&anicraft_doc::Shape> = els.iter().filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s) } else { None }).collect();
+    assert_eq!(shapes.len(), n + 2, "80 squares, the gapped fill, the left-side fill; unused and unknown styles add nothing");
+    assert!(shapes.iter().take(n).all(|s| s.fill == Some(Paint::Solid(Rgba::hex(0xff0000)))));
+    let first = shapes[0].path.bounds();
+    assert!((first.min.x - 0.0).abs() < 0.01 && (first.max.x - 10.0).abs() < 0.01 && (first.max.y - 10.0).abs() < 0.01, "{first:?}");
+    let last = shapes[n - 1].path.bounds();
+    assert!((last.min.x - ((n as f32 - 1.0) * 12.0)).abs() < 0.01 && (last.max.x - last.min.x - 10.0).abs() < 0.01, "{last:?}");
+    assert_eq!(shapes[n].fill, Some(Paint::Solid(Rgba::hex(0x0000ff))));
+    assert_eq!(shapes[n + 1].fill, Some(Paint::Solid(Rgba::hex(0xffff00))));
+    let left = shapes[n + 1].path.bounds();
+    assert!((left.min.x - 20.0).abs() < 0.01 && (left.max.x - 30.0).abs() < 0.01, "{left:?}");
+    assert_eq!(report.skipped.get("fills in a style their shape doesn't have (left out)"), Some(&1));
+    assert_eq!(report.skipped.get("fills with a gap in their outline (closed straight across)"), Some(&1));
+    assert_eq!(report.skipped.get("fills of a kind AniCraft doesn't know (left out)"), Some(&1));
+}
+
 #[test]
 fn a_fla_archive_imports_the_same() {
     let z = crate::zip::pack::write(&[crate::zip::pack::Raw::new("DOMDocument.xml", DOC.as_bytes(), true), crate::zip::pack::Raw::new("LIBRARY/Characters/Ball.xml", BALL.as_bytes(), true)], false);

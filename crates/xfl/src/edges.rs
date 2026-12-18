@@ -10,12 +10,16 @@
 //! its own run only: the runs after it are read as usual and the damaged one is counted, so the
 //! import can say that part of an outline is missing (ADR 0133).
 //!
-//! Fill regions are rebuilt per fill style: its right-side edges as drawn, its left-side edges
-//! reversed, then chained end to start into closed loops. Strokes are the stroked edges in
-//! drawing order. Written from the public description of the format; no Animate code involved.
+//! Fill regions are grouped by fill style in one pass over the edges: each style's right-side
+//! edges as drawn, its left-side edges reversed, then chained end to start into closed loops.
+//! Strokes are the stroked edges in drawing order. Written from the public description of the
+//! format; no Animate code involved.
 
 use anicraft_geom::{Path, Vec2};
 use std::collections::HashMap;
+
+#[cfg(test)]
+use std::cell::Cell;
 
 /// One segment in pixels: a line (`ctrl` = None) or a quadratic curve.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,18 +103,62 @@ pub fn fill_path(edges: &[Edge], style: u32) -> Path {
     fill_region(edges, style).0
 }
 
-/// [`fill_path`], and how many of its loops don't come back to their start: part of the outline
-/// is missing there, and the loop is closed straight across the gap.
-pub fn fill_region(edges: &[Edge], style: u32) -> (Path, usize) {
-    let mut segs: Vec<Seg> = Vec::new();
+#[cfg(test)]
+thread_local! {
+    static FILL_EDGE_VISITS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Segments of fill style `style`, in the order [`fill_region`] gathers them: each edge's
+/// right-side segments as drawn, then its left-side segments reversed.
+fn segs_for_fill(edges: &[Edge], style: u32) -> Vec<Seg> {
+    let mut segs = Vec::new();
     for e in edges {
-        if e.fill_right == style {
-            segs.extend(e.segs.iter().copied());
+        #[cfg(test)]
+        FILL_EDGE_VISITS.with(|c| c.set(c.get().saturating_add(1)));
+        append_edge_fill(&mut segs, e, style);
+    }
+    segs
+}
+
+fn append_edge_fill(segs: &mut Vec<Seg>, e: &Edge, style: u32) {
+    if e.fill_right == style {
+        segs.extend(e.segs.iter().copied());
+    }
+    if e.fill_left == style {
+        segs.extend(e.segs.iter().rev().map(|s| s.reversed()));
+    }
+}
+
+/// Edges walked while grouping fill segments on this thread since the last take.
+/// [`collect_fill_segs`] counts each edge once; [`fill_region`] counts each edge per call.
+#[cfg(test)]
+pub(crate) fn take_fill_edge_visits() -> usize {
+    FILL_EDGE_VISITS.with(|c| c.replace(0))
+}
+
+/// One pass over `edges`: each fill index's segments in the same order [`fill_region`] would
+/// gather them. Style 0 (no fill) is omitted. The second value is how many edges were examined.
+pub(crate) fn collect_fill_segs(edges: &[Edge]) -> (HashMap<u32, Vec<Seg>>, usize) {
+    let mut buckets: HashMap<u32, Vec<Seg>> = HashMap::new();
+    let mut visits = 0usize;
+    for e in edges {
+        visits = visits.saturating_add(1);
+        if e.fill_right > 0 {
+            buckets.entry(e.fill_right).or_default().extend(e.segs.iter().copied());
         }
-        if e.fill_left == style {
-            segs.extend(e.segs.iter().rev().map(|s| s.reversed()));
+        if e.fill_left > 0 {
+            buckets.entry(e.fill_left).or_default().extend(e.segs.iter().rev().map(|s| s.reversed()));
         }
     }
+    #[cfg(test)]
+    FILL_EDGE_VISITS.with(|c| c.set(c.get().saturating_add(visits)));
+    (buckets, visits)
+}
+
+/// Closed loops from already-gathered fill segments, and how many loops don't come back to
+/// their start: part of the outline is missing there, and the loop is closed straight across
+/// the gap.
+pub(crate) fn region_from_segs(segs: &[Seg]) -> (Path, usize) {
     let mut by_start: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (i, s) in segs.iter().enumerate() {
         // Zero-length segments carry no area and would confuse the chaining.
@@ -150,6 +198,12 @@ pub fn fill_region(edges: &[Edge], style: u32) -> (Path, usize) {
         path.close();
     }
     (path, gaps)
+}
+
+/// [`fill_path`], and how many of its loops don't come back to their start: part of the outline
+/// is missing there, and the loop is closed straight across the gap.
+pub fn fill_region(edges: &[Edge], style: u32) -> (Path, usize) {
+    region_from_segs(&segs_for_fill(edges, style))
 }
 
 /// The stroked edges of stroke style `style`, in drawing order.
@@ -215,5 +269,110 @@ mod tests {
         let st = stroke_path(&edges, 1);
         assert_eq!(st.anchors().len(), 6, "two runs of two segments each, plus their starts");
         assert!(fill_path(&edges, 7).is_empty());
+    }
+
+    /// The per-style scan issue #920 replaced: every edge is walked once per fill index.
+    /// Kept here so the one-pass grouping has to match it, including edge order within a
+    /// region, reversed left-side segments, style 0, unused styles, and styles an edge names
+    /// that no fill list would define.
+    fn fill_region_scan(edges: &[Edge], style: u32) -> (Path, usize) {
+        let mut segs: Vec<Seg> = Vec::new();
+        for e in edges {
+            if e.fill_right == style {
+                segs.extend(e.segs.iter().copied());
+            }
+            if e.fill_left == style {
+                segs.extend(e.segs.iter().rev().map(|s| s.reversed()));
+            }
+        }
+        region_from_segs(&segs)
+    }
+
+    /// Edges that crowd a small lattice: fills on either side (sometimes both, sometimes a
+    /// style nobody lists), curves, zero-length pieces, and a mix of connected and gapped
+    /// loops.
+    fn crowded_edges(seed: u64, n: usize) -> Vec<Edge> {
+        let mut state = seed;
+        let mut next = move |m: u64| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (state >> 33) % m
+        };
+        let point = |i: u64| Vec2::new((i % 4) as f32 * 10.0, (i / 4) as f32 * 10.0);
+        let mut list = Vec::new();
+        let mut pen = 0u64;
+        for _ in 0..n {
+            let to = if next(10) == 0 { pen } else { next(16) };
+            let ctrl = (next(4) == 0).then(|| Vec2::new(next(40) as f32, next(40) as f32));
+            let (fill_left, fill_right) = (next(5) as u32, next(5) as u32);
+            list.push(Edge { fill_left, fill_right, stroke: 0, segs: vec![Seg { from: point(pen), ctrl, to: point(to) }] });
+            pen = if next(3) == 0 { next(16) } else { to };
+        }
+        list
+    }
+
+    #[test]
+    fn one_pass_fill_regions_match_the_per_style_scan() {
+        for seed in 0..40 {
+            let edges = crowded_edges(seed, 10 + seed as usize * 7);
+            take_fill_edge_visits();
+            let (buckets, visits) = collect_fill_segs(&edges);
+            assert_eq!(visits, edges.len(), "seed {seed}: grouping walks each edge once");
+            assert_eq!(take_fill_edge_visits(), edges.len());
+            for style in 0..=5u32 {
+                let old = fill_region_scan(&edges, style);
+                assert_eq!(fill_region(&edges, style), old, "seed {seed}, fill {style}: public fill_region");
+                let from_bucket = match buckets.get(&style) {
+                    Some(segs) => region_from_segs(segs),
+                    None => region_from_segs(&[]),
+                };
+                if style == 0 {
+                    // Style 0 is "no fill": the one-pass map omits it, matching import, while
+                    // fill_region(0) still gathers edges that name 0, as it did.
+                    assert!(!buckets.contains_key(&0), "seed {seed}: style 0 is omitted from the one-pass map");
+                    continue;
+                }
+                assert_eq!(from_bucket, old, "seed {seed}, fill {style}: bucket");
+            }
+        }
+    }
+
+    #[test]
+    fn grouping_walks_each_edge_once_even_with_many_styles() {
+        let n_styles = 80u32;
+        let n_edges = 80usize;
+        let e = |l, r, d: &str| Edge { fill_left: l, fill_right: r, stroke: 0, segs: parse(d) };
+        let mut edges = Vec::new();
+        for i in 0..n_edges {
+            let style = (i as u32 % n_styles) + 1;
+            // Right-side square for this style; a later edge names the same style on the left
+            // so the reverse-segment order has to match the scan.
+            let x = (i as i32) * 400;
+            edges.push(e(0, style, &format!("!{x} 0|{} 0|{} 200|{x} 200|{x} 0", x + 200, x + 200)));
+            if i % 3 == 0 {
+                edges.push(e(style, 0, &format!("!{x} 400|{} 400", x + 200)));
+            }
+        }
+        let scan_visits = n_styles as usize * edges.len();
+        take_fill_edge_visits();
+        let (buckets, visits) = collect_fill_segs(&edges);
+        assert_eq!(visits, edges.len());
+        assert_eq!(take_fill_edge_visits(), edges.len());
+        assert!(visits < scan_visits, "one pass is fewer looks than a scan per fill style ({visits} < {scan_visits})");
+        for style in 1..=n_styles {
+            let old = fill_region_scan(&edges, style);
+            let new = match buckets.get(&style) {
+                Some(segs) => region_from_segs(segs),
+                None => region_from_segs(&[]),
+            };
+            assert_eq!(new, old, "fill {style}");
+        }
+        // A style edges never name, and one they name that no style list would define.
+        assert_eq!(fill_region(&edges, n_styles + 1), fill_region_scan(&edges, n_styles + 1));
+        assert!(!buckets.contains_key(&(n_styles + 1)));
+        let stray = n_styles + 9;
+        edges.push(e(0, stray, "!0 800|200 800|200 1000|0 1000|0 800"));
+        let (buckets, visits) = collect_fill_segs(&edges);
+        assert_eq!(visits, edges.len());
+        assert_eq!(buckets.get(&stray).map(|s| region_from_segs(s)), Some(fill_region_scan(&edges, stray)));
     }
 }
