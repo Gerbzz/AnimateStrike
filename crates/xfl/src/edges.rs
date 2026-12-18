@@ -106,6 +106,7 @@ pub fn fill_path(edges: &[Edge], style: u32) -> Path {
 #[cfg(test)]
 thread_local! {
     static FILL_EDGE_VISITS: Cell<usize> = const { Cell::new(0) };
+    static SUCCESSOR_LOOKS: Cell<usize> = const { Cell::new(0) };
 }
 
 /// Segments of fill style `style`, in the order [`fill_region`] gathers them: each edge's
@@ -136,6 +137,12 @@ pub(crate) fn take_fill_edge_visits() -> usize {
     FILL_EDGE_VISITS.with(|c| c.replace(0))
 }
 
+/// Bucket entries examined while chaining a fill region on this thread since the last take.
+#[cfg(test)]
+pub(crate) fn take_successor_looks() -> usize {
+    SUCCESSOR_LOOKS.with(|c| c.replace(0))
+}
+
 /// One pass over `edges`: each fill index's segments in the same order [`fill_region`] would
 /// gather them. Style 0 (no fill) is omitted. The second value is how many edges were examined.
 pub(crate) fn collect_fill_segs(edges: &[Edge]) -> (HashMap<u32, Vec<Seg>>, usize) {
@@ -158,12 +165,16 @@ pub(crate) fn collect_fill_segs(edges: &[Edge]) -> (HashMap<u32, Vec<Seg>>, usiz
 /// Closed loops from already-gathered fill segments, and how many loops don't come back to
 /// their start: part of the outline is missing there, and the loop is closed straight across
 /// the gap.
+///
+/// Each step takes the first unused segment that starts where the last ended. A per-vertex
+/// cursor walks that vertex's list: a segment's used flag only ever goes from false to true,
+/// so the cursor advances past used entries and never moves back.
 pub(crate) fn region_from_segs(segs: &[Seg]) -> (Path, usize) {
-    let mut by_start: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    let mut by_start: HashMap<(i64, i64), (Vec<usize>, usize)> = HashMap::new();
     for (i, s) in segs.iter().enumerate() {
         // Zero-length segments carry no area and would confuse the chaining.
         if key(s.from) != key(s.to) {
-            by_start.entry(key(s.from)).or_default().push(i);
+            by_start.entry(key(s.from)).or_default().0.push(i);
         }
     }
     let mut used = vec![false; segs.len()];
@@ -186,7 +197,16 @@ pub(crate) fn region_from_segs(segs: &[Seg]) -> (Path, usize) {
                 closed = true;
                 break;
             }
-            let next = by_start.get(&key(s.to)).and_then(|v| v.iter().copied().find(|&j| !used.get(j).copied().unwrap_or(true)));
+            let next = by_start.get_mut(&key(s.to)).and_then(|(list, head)| {
+                while list.get(*head).is_some_and(|&j| {
+                    #[cfg(test)]
+                    SUCCESSOR_LOOKS.with(|c| c.set(c.get().saturating_add(1)));
+                    used.get(j).copied().unwrap_or(true)
+                }) {
+                    *head += 1;
+                }
+                list.get(*head).copied()
+            });
             match next {
                 Some(j) => at = j,
                 None => break,
@@ -285,7 +305,50 @@ mod tests {
                 segs.extend(e.segs.iter().rev().map(|s| s.reversed()));
             }
         }
-        region_from_segs(&segs)
+        region_from_segs_scan(&segs)
+    }
+
+    /// Successor lookup that rescans each vertex's list from index 0. The cursor in
+    /// [`region_from_segs`] has to match this order.
+    fn region_from_segs_scan(segs: &[Seg]) -> (Path, usize) {
+        let mut by_start: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        for (i, s) in segs.iter().enumerate() {
+            if key(s.from) != key(s.to) {
+                by_start.entry(key(s.from)).or_default().push(i);
+            }
+        }
+        let mut used = vec![false; segs.len()];
+        let mut path = Path::new();
+        let mut gaps = 0;
+        for first in 0..segs.len() {
+            if used.get(first).copied().unwrap_or(true) || segs.get(first).is_some_and(|s| key(s.from) == key(s.to)) {
+                continue;
+            }
+            let Some(&start) = segs.get(first) else { continue };
+            path.move_to(start.from);
+            let mut at = first;
+            let mut closed = false;
+            while let Some(s) = segs.get(at).copied() {
+                if let Some(u) = used.get_mut(at) {
+                    *u = true;
+                }
+                push_seg(&mut path, &s);
+                if key(s.to) == key(start.from) {
+                    closed = true;
+                    break;
+                }
+                let next = by_start.get(&key(s.to)).and_then(|v| v.iter().copied().find(|&j| !used.get(j).copied().unwrap_or(true)));
+                match next {
+                    Some(j) => at = j,
+                    None => break,
+                }
+            }
+            if !closed {
+                gaps += 1;
+            }
+            path.close();
+        }
+        (path, gaps)
     }
 
     /// Edges that crowd a small lattice: fills on either side (sometimes both, sometimes a
@@ -374,5 +437,31 @@ mod tests {
         let (buckets, visits) = collect_fill_segs(&edges);
         assert_eq!(visits, edges.len());
         assert_eq!(buckets.get(&stray).map(|s| region_from_segs(s)), Some(fill_region_scan(&edges, stray)));
+    }
+
+    /// Many segments end at one hub and as many start there. Each arrival used to rescan that
+    /// vertex's list from the front; a cursor has to keep the same chain and walk the list once.
+    #[test]
+    fn a_hub_of_segments_chains_without_rescanning_used_entries() {
+        let n = 80usize;
+        let hub = Vec2::ZERO;
+        let mut segs = Vec::new();
+        for i in 0..n {
+            segs.push(Seg { from: Vec2::new((i as f32 + 1.0) * 10.0, 0.0), ctrl: None, to: hub });
+        }
+        for i in 0..n {
+            segs.push(Seg { from: hub, ctrl: None, to: Vec2::new((i as f32 + 1.0) * 10.0, 0.0) });
+        }
+        take_successor_looks();
+        let (path, gaps) = region_from_segs(&segs);
+        let looks = take_successor_looks();
+        assert_eq!((path.clone(), gaps), region_from_segs_scan(&segs), "cursor keeps the first-unused chain order");
+        assert_eq!(gaps, 0);
+        let line_tos = path.cmds.iter().filter(|c| matches!(c, anicraft_geom::PathCmd::LineTo(_))).count();
+        assert_eq!(line_tos, 2 * n, "every inbound and outbound segment is in the path");
+        let loops = path.flatten(&anicraft_geom::Affine::IDENTITY, 0.1);
+        assert_eq!(loops.len(), n);
+        assert!(loops.iter().all(|p| p.closed));
+        assert!(looks <= 2 * n, "successor lookup is linear in the hub size ({looks} looks for {n} pairs), not quadratic");
     }
 }
