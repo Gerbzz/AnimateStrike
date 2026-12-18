@@ -50,9 +50,8 @@ was copied: no code, presets, textures or brushes.
    Properties shows no Tilt options until a pointer event has carried tilt this session
    (`App::pen_tilt_seen`, set from `brushtool::frame_tilt`, the one place tilt is read). Then
    they appear by themselves. Brushes keep their tilt settings either way (Charcoal follows
-   tilt), so a brush set moves between computers unchanged. A UI test checks both states. We didn't add a platform-specific tablet API (Wintab, Windows Ink, NSEvent tilt,
-   XInput2 valuators): that would mean `unsafe`, FFI and a code path per OS for one value. The
-   right place for it is upstream in winit.
+   tilt), so a brush set moves between computers unchanged. A UI test checks both states. AniCraft does not add its own platform tablet API. The shared `craft-tablet` adapter now
+   supplies pressure, but its tilt samples are not wired to Brush strokes.
 
 2. **Textured brushes stay vector, from fixed patterns.**
    * **Texture** (`texture`, 0–100 %) is a paper grain: two-octave value noise, fixed on the

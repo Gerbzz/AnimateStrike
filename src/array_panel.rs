@@ -2295,18 +2295,17 @@ mod tests {
 
     #[cfg(gpu_stage)]
     pub(crate) fn test_window_device() -> eframe::egui_wgpu::RenderState {
-        use eframe::egui_wgpu::{RenderState, Renderer, wgpu};
+        use eframe::egui_wgpu::{RenderState, wgpu};
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).unwrap();
-        let info = adapter.get_info();
-        assert_ne!(info.device_type, wgpu::DeviceType::Cpu);
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
-        let target_format = wgpu::TextureFormat::Rgba8Unorm;
-        let renderer = Renderer::new(&device, target_format, Default::default());
-        RenderState {
-            adapter, instance, device: device.clone(), queue, target_format, available_adapters: vec![],
-            renderer: Arc::new(egui::mutex::RwLock::new(renderer)),
-        }
+        let state = pollster::block_on(RenderState::create_without_surface(
+            &Default::default(),
+            &instance,
+            |_| wgpu::TextureFormat::Rgba8Unorm,
+            Default::default(),
+        ))
+        .unwrap();
+        assert_ne!(state.adapter.get_info().device_type, wgpu::DeviceType::Cpu);
+        state
     }
 
     #[cfg(gpu_stage)]

@@ -57,8 +57,8 @@ Nothing was copied.
    bounded work.
 
 3. **Pressure.** Pen pressure scales the tip from 10 % (no pressure) to 100 % (full). It comes
-   from egui's touch events (`force`), which winit fills from tablets. A mouse paints at full
-   size. Points carry pressure as an optional third number, clamped to 0..1 (it's a
+   from egui touch force when present, then the shared desktop tablet adapter. A mouse
+   paints at full size unless Velocity is enabled. Points carry pressure as an optional third number, clamped to 0..1 (it's a
    measurement, so tablets and arithmetic may stray past the ends).
 
 4. **Paint modes in this slice: Normal, Fills, Behind.** Each is a placement in the merge

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* Brush strokes respond to shared tablet pressure on Windows, macOS, X11, Xwayland,
+  and native Wayland. On native Wayland, once a pen is first used over the editor, floating panels
+  and Test Movie stay inside the editor so the pen can still operate them; mouse-only sessions
+  keep their windows. Client-side title bars
+  still need a mouse.
 * **Tool flyouts** (#887, backlog P-024). Click a grouped button to use its displayed tool,
   or hold and drag to choose another. The corner triangle, right-click, and keyboard also
   open the choices. Each group remembers its last-used tool across restarts, including

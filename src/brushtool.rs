@@ -230,14 +230,18 @@ pub fn resize(app: &mut App, larger: bool) {
     }
 }
 
-/// The pen's pressure this frame, when a tablet reports it (egui gives it with touch events).
+/// Prefer pressure from a touch event; otherwise read the native tablet adapter's pen force.
+/// When the adapter supplies Windows Ink force, it removes the pen's synthetic touch events.
 pub fn frame_pressure(ctx: &egui::Context) -> Option<f32> {
-    ctx.input(|i| {
+    let touch = ctx.input(|i| {
         i.raw.events.iter().rev().find_map(|e| match e {
             egui::Event::Touch { force: Some(f), .. } if f.is_finite() => Some(f.clamp(0.0, 1.0)),
             _ => None,
         })
-    })
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    let touch = touch.or_else(|| craft_tablet::egui::pen_force(ctx));
+    touch
 }
 
 /// The pen's tilt this frame, when the toolkit reports it (ADR 0093). egui 0.36's pointer and
