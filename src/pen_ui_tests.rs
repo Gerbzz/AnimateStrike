@@ -45,3 +45,21 @@ fn a_pens_pressure_reaches_the_brush_stroke() {
     assert!(mouse.len() > 1, "the mouse drag added samples: {mouse:?}");
     assert!(mouse.iter().all(Option::is_none), "the mouse stroke has no pressure: {mouse:?}");
 }
+
+#[test]
+fn only_a_pen_seen_by_the_wayland_reader_moves_windows_inside() {
+    let ctx = egui::Context::default();
+    ctx.set_embed_viewports(false);
+    let mut done = false;
+    // The reader started (the compositor offers the protocol) but only a mouse is used.
+    for _ in 0..3 {
+        crate::app::embed_viewports_for_pen(&ctx, &mut done, true, false);
+    }
+    assert!(!ctx.embed_viewports(), "a mouse-only session keeps its floating windows");
+    // A pen on another window system never embeds.
+    crate::app::embed_viewports_for_pen(&ctx, &mut done, false, true);
+    assert!(!ctx.embed_viewports(), "without the Wayland reader the pen reaches every window");
+    // The first pen sample through the reader embeds them.
+    crate::app::embed_viewports_for_pen(&ctx, &mut done, true, true);
+    assert!(ctx.embed_viewports(), "a pen over the main window moves the other viewports inside");
+}

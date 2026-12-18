@@ -416,6 +416,9 @@ pub struct App {
     /// force, which `brushtool::frame_pressure` reads. `None` headless and in tests.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) tablet: Option<craft_tablet::egui::Tablet>,
+    /// Whether a pen seen through the native Wayland reader has embedded the other viewports.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) pen_embedded: bool,
     pub s: Session,
     pub tool: Tool,
     pub view: StageView,
@@ -848,11 +851,6 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let tablet = craft_tablet::egui::Tablet::start(&cc.egui_ctx, cc.winit_window().cloned(), craft_tablet::egui::Options::new("anicraft"));
-            // The native Wayland tablet reader supplies pen pointer events only on the
-            // main surface. Embed floating panels and Test Movie while it owns input.
-            if tablet.wayland_reader_started() {
-                cc.egui_ctx.set_embed_viewports(true);
-            }
             app.tablet = Some(tablet);
         }
         app
@@ -896,6 +894,8 @@ impl App {
             remote: None,
             #[cfg(not(target_arch = "wasm32"))]
             tablet: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            pen_embedded: false,
             s: session,
             tool: Tool::Select,
             view: StageView { zoom: 1.0, pixels_per_point: None, pan: egui::Vec2::ZERO, fit: true, fitted: None, clip_to_stage: false },
@@ -5193,6 +5193,20 @@ pub(crate) fn open_in_system(path: &std::path::Path) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| tr!("could not open {path}: {e}", path = path.display(), e = e))
 }
 
+/// The native Wayland tablet reader gives the pen pointer input over the main window's surface
+/// only, so once a pen is actually seen there, floating panels and Test Movie move inside the
+/// editor, where the pen reaches them. The reader starts wherever the compositor offers the
+/// tablet protocol, with or without a tablet, so a session that never sees a pen (a mouse only)
+/// keeps its windows. Done once, so a later choice of windows is not overridden every frame.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn embed_viewports_for_pen(ctx: &egui::Context, done: &mut bool, wayland_reader: bool, pen_seen: bool) {
+    if *done || !wayland_reader || !pen_seen {
+        return;
+    }
+    *done = true;
+    ctx.set_embed_viewports(true);
+}
+
 impl eframe::App for App {
     /// The pen's pressure (craft-tablet), and for screenshots a click where `shot_click` says,
     /// pressed and released over two frames before they begin, as a person's would be, then a
@@ -5202,6 +5216,7 @@ impl eframe::App for App {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(tablet) = &mut self.tablet {
             tablet.raw_input_hook(ctx, raw);
+            embed_viewports_for_pen(ctx, &mut self.pen_embedded, tablet.wayland_reader_started(), tablet.sample().is_some());
         }
         let Some(at) = self.shot_click.get() else { return };
         // Press, release, then scroll what opened to its end (a menu's last items).

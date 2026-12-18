@@ -3,8 +3,9 @@
 ## Unreleased
 
 * Brush strokes respond to shared tablet pressure on Windows, macOS, X11, Xwayland,
-  and native Wayland. When the native Wayland tablet reader starts, floating panels and Test Movie
-  stay inside the editor so a pen can still operate them. Client-side title bars
+  and native Wayland. On native Wayland, once a pen is first used over the editor, floating panels
+  and Test Movie stay inside the editor so the pen can still operate them; mouse-only sessions
+  keep their windows. Client-side title bars
   still need a mouse.
 
 * **Agents in the open window without the launcher.** Preferences › Agents › **Let AI agents
