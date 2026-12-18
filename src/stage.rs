@@ -323,6 +323,16 @@ fn note_left_out(app: &mut App) {
     app.left_out_said = cut;
 }
 
+/// Unlocked mask artwork on this timeline, or a guide. A mask inside a symbol is attributed to
+/// the instance's layer, which is not a mask here, so its edge stays off until the symbol is
+/// opened (#910).
+fn layer_colour_edge(layer: &anicraft_engine::doc::Layer, item: &anicraft_engine::doc::DisplayItem) -> bool {
+    if item.guide {
+        return true;
+    }
+    item.masks.is_some() && layer.kind == anicraft_engine::doc::LayerKind::Mask && !layer.locked
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let array_active = app.s.array_preview_active();
     #[cfg(test)]
@@ -1541,15 +1551,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         crate::a11y::surface(ui, &resp, &tr!("Stage · previewing through the camera · {tool} tool · frame {frame}", tool = crate::i18n::t(app.tool.label()), frame = app.s.frame + 1));
         return;
     }
-    // Mask artwork is never painted; while its layer is unlocked (editable), its edge shows in
-    // the layer colour so it can be seen, picked and reshaped. Locking the mask hides the edge.
-    // Guide artwork never renders either: it always shows here, as a line in the guide's layer
-    // colour, so the path a tween follows is visible while animating.
+    // Mask artwork is never painted; while its mask layer on this timeline is unlocked, its
+    // edge shows in the layer colour so it can be seen, picked and reshaped. Locking the mask
+    // hides the edge. A mask inside a symbol is attributed to the instance's layer, which is
+    // not a mask here, so that edge stays off until the symbol is opened (#910). Guide artwork
+    // never renders either: it always shows here, as a line in the guide's layer colour.
     {
         let to_px = Affine::translate(origin.x, origin.y).mul(&Affine::scale(zoom, zoom));
         let dl = app.s.display_list();
         for item in dl.items.iter().filter(|i| i.masks.is_some() || i.guide).take(2_000) {
-            let Some(layer) = app.s.timeline().layer(item.layer).filter(|l| item.guide || !l.locked) else { continue };
+            let Some(layer) = app.s.timeline().layer(item.layer).filter(|l| layer_colour_edge(l, item)) else { continue };
             let stroke = Stroke::new(if item.guide { 2.0 } else { 1.5 }, to_color32(layer.color));
             for pl in item.path.flatten(&to_px.mul(&item.transform), 0.5) {
                 let pts: Vec<Pos2> = pl.points.iter().map(|p| pos2(p.x, p.y)).collect();
@@ -6977,6 +6988,113 @@ mod hide_edges_tests {
         assert!(!app.s.selection.is_empty(), "the drawing is still selected");
         app.tool = Tool::Transform;
         assert!(marks(&mut app) > 0, "Free Transform still shows its handles");
+    }
+}
+
+#[cfg(test)]
+mod layer_edge_tests {
+    use super::*;
+    use anicraft_engine::doc::LayerKind;
+    use egui::accesskit::Toggled;
+
+    fn run(s: &mut anicraft_engine::Session, id: &str, p: serde_json::Value) -> serde_json::Value {
+        s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"))
+    }
+
+    fn paint(ctx: &egui::Context, app: &mut App) -> Vec<egui::epaint::ClippedShape> {
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 940.0))), ..Default::default() };
+        let mut frame = ctx.run_ui(input, |ui| show(app, ui));
+        frame.textures_delta.clear();
+        frame.shapes
+    }
+
+    fn edge_paths(shapes: &[egui::epaint::ClippedShape], color: Color32) -> usize {
+        shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Path(p) if p.stroke.color == egui::epaint::ColorMode::Solid(color) && p.stroke.width > 0.0)).count()
+    }
+
+    /// A symbol whose own timeline has an unlocked mask, placed on a normal unlocked layer.
+    fn symbol_with_inner_mask() -> anicraft_engine::Session {
+        let mut s = anicraft_engine::Session::default();
+        run(&mut s, "draw.rect", json!({"x": 40, "y": 40, "w": 120, "h": 80, "fill": "#cc8844", "stroke": null, "object": true}));
+        run(&mut s, "modify.convert_to_symbol", json!({"name": "Cloud"}));
+        let inst = s.selection.ids().next().expect("the instance");
+        run(&mut s, "symbol.edit", json!({"id": inst.0}));
+        let art = s.layer;
+        run(&mut s, "layer.new", json!({"name": "Mask"}));
+        let mask = s.layer;
+        run(&mut s, "draw.rect", json!({"x": 40, "y": 40, "w": 120, "h": 80, "fill": "#000000", "stroke": null, "object": true}));
+        run(&mut s, "layer.set_properties", json!({"layer": mask.0, "type": "mask"}));
+        run(&mut s, "layer.set_properties", json!({"layer": art.0, "type": "masked"}));
+        run(&mut s, "symbol.exit", json!({"all": true}));
+        run(&mut s, "layer.set_color", json!({"color": "#00cc00"}));
+        run(&mut s, "edit.deselect", json!({}));
+        s
+    }
+
+    /// #910: a mask inside a symbol instance is attributed to the instance's layer. That layer
+    /// is not a mask on this timeline, so its edge is not drawn in the layer colour. Outline
+    /// mode stays off, and the layer stays unlocked.
+    #[test]
+    fn a_mask_inside_a_symbol_does_not_outline_the_instance_layer() {
+        let s = symbol_with_inner_mask();
+        let layer_id = s.layer;
+        let (kind, outline, locked) = {
+            let layer = s.timeline().layer(layer_id).expect("the instance layer");
+            (layer.kind, layer.outline, layer.locked)
+        };
+        assert_eq!(kind, LayerKind::Normal);
+        assert!(!outline && !locked, "View as outlines off, unlocked");
+        let dl = s.display_list();
+        let inner_masks: Vec<_> = dl.items.iter().filter(|i| i.masks.is_some() && i.layer == layer_id).collect();
+        assert!(!inner_masks.is_empty(), "the symbol's mask artwork is on the instance's layer");
+        let layer = s.timeline().layer(layer_id).expect("the instance layer");
+        assert!(inner_masks.iter().all(|i| !layer_colour_edge(layer, i)), "its edge is not this timeline's mask overlay");
+
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = App::with_context(&ctx, s, Some(std::path::PathBuf::from("unused.png")));
+        let name = app.s.timeline().layer(layer_id).map(|l| l.name.clone()).expect("Layer 1");
+        let color = to_color32(app.s.timeline().layer(layer_id).expect("the layer").color);
+        for _ in 0..3 {
+            paint(&ctx, &mut app);
+        }
+        assert_eq!(edge_paths(&paint(&ctx, &mut app), color), 0, "no layer-colour edge on the stage");
+
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 940.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| app.frame(ui));
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("AccessKit tree");
+        let node = |label: &str| tree.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some(label)).unwrap_or_else(|| panic!("no {label}"));
+        let outline = node(&format!("Outline {name}"));
+        let lock = node(&format!("Lock {name}"));
+        assert_eq!(outline.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(lock.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(outline.toggled(), Some(Toggled::False), "View as outlines stays off");
+        assert_eq!(lock.toggled(), Some(Toggled::False), "the layer stays unlocked");
+    }
+
+    /// An unlocked mask on this timeline still shows its edge; locking it hides the edge.
+    #[test]
+    fn an_unlocked_mask_on_this_timeline_still_shows_its_edge() {
+        let mut s = anicraft_engine::Session::default();
+        run(&mut s, "draw.rect", json!({"x": 40, "y": 40, "w": 120, "h": 80, "fill": "#cc8844", "stroke": null, "object": true}));
+        let art = s.layer;
+        run(&mut s, "layer.new", json!({}));
+        let mask = s.layer;
+        run(&mut s, "draw.rect", json!({"x": 40, "y": 40, "w": 120, "h": 80, "fill": "#000000", "stroke": null, "object": true}));
+        run(&mut s, "layer.set_properties", json!({"layer": mask.0, "type": "mask"}));
+        run(&mut s, "layer.set_properties", json!({"layer": art.0, "type": "masked"}));
+        run(&mut s, "layer.set_color", json!({"layer": mask.0, "color": "#00cc00"}));
+        run(&mut s, "edit.deselect", json!({}));
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, s, Some(std::path::PathBuf::from("unused.png")));
+        let color = to_color32(app.s.timeline().layer(mask).expect("the mask").color);
+        for _ in 0..3 {
+            paint(&ctx, &mut app);
+        }
+        assert!(edge_paths(&paint(&ctx, &mut app), color) > 0, "the unlocked mask's edge shows");
+        assert!(app.run("layer.toggle_lock", json!({"layer": mask.0, "on": true})).is_some());
+        assert_eq!(edge_paths(&paint(&ctx, &mut app), color), 0, "locking the mask hides the edge");
     }
 }
 
