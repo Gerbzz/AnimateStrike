@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-19)
+
 * Brush strokes respond to shared tablet pressure on Windows, macOS, X11, Xwayland,
   and native Wayland. On native Wayland, once a pen is first used over the editor, floating panels
   and Test Movie stay inside the editor so the pen can still operate them; mouse-only sessions
