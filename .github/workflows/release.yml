@@ -1,5 +1,5 @@
 # Builds every installer from packaging/ (docs/release.md, ADR 0026) through the Craft family's
-# shared release workflow: Windows MSI and portable zip (x64, arm64), macOS universal DMG and CLI
+# shared release workflow: Windows MSI and portable zip (x64, arm64), per-architecture macOS DMG and CLI
 # zip, Linux AppImage, deb, rpm, tar.gz, Flatpak and Arch packages (x86_64, aarch64; riscv64
 # without the AppImage), FreeBSD archives, then one draft GitHub Release with SHA256SUMS.txt.
 # A push to `release` builds signed artifacts (missing signing secrets fail the run); a manual run
@@ -43,6 +43,7 @@ jobs:
     # Intentionally tracked at @main (not SHA-pinned) so org-wide CI improvements, security fixes, and build optimizations propagate without PR churn across all craftapp repos.
     uses: storytold/craft-common-actions/.github/workflows/release.yml@main
     with:
+      macos-architectures: '["aarch64","x86_64","universal"]'
       dry-run: ${{ github.event_name == 'schedule' }}
       # Build and sign the Flatpak OCI layout, but push it only from the flatpak-oci job below.
       stage-flatpak-oci: true
