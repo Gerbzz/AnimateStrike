@@ -907,17 +907,17 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
         args.extend(audio_codec.iter().map(std::ffi::OsStr::new));
     }
     args.push(tmp.as_os_str());
-    let mut child = std::process::Command::new(&program)
+    let mut command = std::process::Command::new(&program);
+    command
         .args(&args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            EngineError::State(format!(
-                "AniCraft makes video with ffmpeg, which could not be started ({e}). Install it from ffmpeg.org, or point ANICRAFT_FFMPEG at it."
-            ))
-        })?;
+        .stderr(std::process::Stdio::piped());
+    let mut child = crate::video::spawn(&mut command).map_err(|e| {
+        EngineError::State(format!(
+            "AniCraft makes video with ffmpeg, which could not be started ({e}). Install it from ffmpeg.org, or point ANICRAFT_FFMPEG at it."
+        ))
+    })?;
     // Read ffmpeg's messages as they come, so a full pipe never stalls it.
     let mut err_pipe = child.stderr.take();
     let messages = std::thread::spawn(move || {
@@ -961,6 +961,9 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
     let status = match child.wait() {
         Ok(st) => st,
         Err(e) => {
+            if child.kill().is_ok() {
+                let _ = child.wait();
+            }
             let _ = crate::vfs::remove_file(&tmp);
             return Err(e.into());
         }

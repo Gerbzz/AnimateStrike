@@ -2606,7 +2606,7 @@ fn video_export_failed_or_cancelled_leaves_existing_file_intact() {
             p
         };
         let err = s.execute("file.export_video", &json!({"path": kept.display().to_string(), "ffmpeg": fail_prog.display().to_string(), "from": 0, "to": 1, "scale": 0.1, "confirm": true})).unwrap_err();
-        assert!(err.to_string().contains("ffmpeg"), "{err}");
+        assert!(err.to_string().contains("encoder failed"), "{err}");
         assert_eq!(std::fs::read(&kept).unwrap(), sentinel, "a failing export must leave the existing file intact");
         assert!(leftovers().is_empty(), "leftover temp files after failure: {:?}", leftovers());
     }
