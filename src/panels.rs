@@ -3427,7 +3427,7 @@ pub(crate) fn fill_swatch(ui: &mut egui::Ui, st: &mut anicraft_engine::ToolStyle
     let r = r.named(tr!("Fill colour")).on_hover_text(tr!("Fill: click for its colour and how clear it is, or a gradient or bitmap fill"));
     // The colour well has no text of its own: its value says what it holds, No fill included.
     let value = fill_value(shown);
-    ui.ctx().accesskit_node_builder(r.id, |node| node.set_value(value));
+    ui.ctx().accesskit_node_builder(r.id, |node| node.set_value(value.as_str()));
     a11y::focus_ring(ui, &r);
     let set = settle_fill_edit(st, edit, fills);
     if let Some(what) = fill_kind_label(st.fill_paint.as_ref()) {
@@ -3438,13 +3438,13 @@ pub(crate) fn fill_swatch(ui: &mut egui::Ui, st: &mut anicraft_engine::ToolStyle
 }
 
 /// What the fill swatch holds, for assistive technology: No fill, or the kind of paint it shows.
-fn fill_value(paint: Option<&Paint>) -> &'static str {
+fn fill_value(paint: Option<&Paint>) -> String {
     match paint {
-        None => tr!("No fill"),
-        Some(Paint::Solid(_)) => tr!("Solid colour"),
-        Some(Paint::Linear { .. }) => tr!("Linear gradient"),
-        Some(Paint::Radial { .. }) => tr!("Radial gradient"),
-        Some(Paint::Bitmap { .. }) => tr!("Bitmap fill"),
+        None => tr!("No fill").to_string(),
+        Some(Paint::Solid(c)) => tr!("Solid colour {hex}", hex = c.to_hex_alpha()),
+        Some(Paint::Linear { .. }) => tr!("Linear gradient").to_string(),
+        Some(Paint::Radial { .. }) => tr!("Radial gradient").to_string(),
+        Some(Paint::Bitmap { .. }) => tr!("Bitmap fill").to_string(),
     }
 }
 

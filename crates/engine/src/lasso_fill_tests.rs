@@ -144,6 +144,10 @@ fn a_lasso_fill_follows_the_swatch_lock_fill() {
     let (l0, l1) = ramp_x(&s, locked);
     assert!(width((l0, l1)) > width((f0, f1)), "the locked ramp runs across the stage, wider than the fitted one");
     assert!(l0.min(l1) < 400.0, "the locked ramp starts left of its loop");
+    // Stage-anchored: another locked loop elsewhere gets the same ramp endpoints, not its own.
+    let locked2 = run(&mut s, "paint.lasso_fill", json!({"points": square(700.0, 100.0, 800.0, 200.0), "object": true}))["element"].as_u64().unwrap();
+    let (m0, m1) = ramp_x(&s, locked2);
+    assert!((m0 - l0).abs() < 0.01 && (m1 - l1).abs() < 0.01, "locked ramps share stage endpoints: ({l0}, {l1}) vs ({m0}, {m1})");
 }
 
 /// Whether a blue filled shape on the active layer covers `p`.

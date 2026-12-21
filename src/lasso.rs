@@ -566,4 +566,40 @@ mod tests {
         assert!(app.s.visible_elements().len() > before, "the retry paints");
         assert!(!app.status.as_ref().is_some_and(|s| s.error), "{:?}", app.status.as_ref().map(|s| &s.text));
     }
+
+    /// The Lasso options' accessibility tree: the Fill swatch says No fill as its value, Lock
+    /// fill is a checkbox, both Fill modes are named buttons with the current one selected, and
+    /// Tab reaches the swatch (its focus ring is drawn from that focus).
+    #[test]
+    fn lasso_options_expose_no_fill_lock_and_modes_to_assistive_technology() {
+        use egui::accesskit::Role;
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = app();
+        app.lasso_mode = Mode::FillPolygon;
+        app.s.style.use_fill = false;
+        let frame = |app: &mut App, events: Vec<egui::Event>| {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(360.0, 480.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| props(app, ui));
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.expect("the accessibility tree")
+        };
+        let tree = frame(&mut app, Vec::new());
+        let node = |label: &str| tree.nodes.iter().find(|(_, n)| n.label() == Some(label)).unwrap_or_else(|| panic!("no node named {label}: {:?}", tree.nodes.iter().filter_map(|(_, n)| n.label()).collect::<Vec<_>>()));
+        let (swatch_id, swatch) = node("Fill colour");
+        assert_eq!(swatch.role(), Role::ColorWell);
+        assert_eq!(swatch.value(), Some("No fill"));
+        assert_eq!(node("Lock fill").1.role(), Role::CheckBox);
+        assert_eq!(node("Lasso Fill").1.role(), Role::Button);
+        let (_, polygon_fill) = node("Polygon Fill");
+        assert_eq!(polygon_fill.role(), Role::Button);
+        assert_eq!(polygon_fill.toggled(), Some(egui::accesskit::Toggled::True), "the current mode is selected");
+        assert_eq!(node("Lasso Fill").1.toggled(), Some(egui::accesskit::Toggled::False));
+        let swatch_id = *swatch_id;
+        // Tab from no focus lands on the first control, the Fill swatch.
+        let tab = egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        let tree = frame(&mut app, vec![tab]);
+        let tree = if tree.focus == swatch_id { tree } else { frame(&mut app, Vec::new()) };
+        assert_eq!(tree.focus, swatch_id, "Tab focuses the Fill swatch");
+    }
 }
