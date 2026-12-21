@@ -319,6 +319,42 @@ fn a_shape_with_many_fill_styles_imports_each_region_in_one_pass() {
     assert_eq!(report.skipped.get("fills of a kind AniCraft doesn't know (left out)"), Some(&1));
 }
 
+/// A DOMShape that lists one style index twice. The first definition decides, and the bucket
+/// for that index is emitted once, so its region or stroke and its gaps are counted once.
+#[test]
+fn a_repeated_style_index_emits_its_region_or_stroke_once() {
+    let import_shape = |shape: &str| {
+        let xml = format!(
+            r#"<DOMDocument width="400" height="200"><timelines><DOMTimeline name="Scene 1"><layers><DOMLayer name="S"><frames><DOMFrame index="0"><elements>{shape}</elements></DOMFrame></frames></DOMLayer></layers></DOMTimeline></timelines></DOMDocument>"#
+        );
+        let document: &'static str = Box::leak(xml.into_boxed_str());
+        import(&HashMap::from([("DOMDocument.xml", document)])).unwrap()
+    };
+    fn shapes_of(doc: &anicraft_doc::Document) -> Vec<&anicraft_doc::Shape> {
+        doc.timeline(0).layers[0].keyframes[0].elements.iter().filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s) } else { None }).collect()
+    }
+    let red = r##"<FillStyle index="1"><SolidColor color="#FF0000"/></FillStyle>"##;
+    let blue = r##"<FillStyle index="1"><SolidColor color="#0000FF"/></FillStyle>"##;
+    let closed = "!0 0|2000 0|2000 2000|0 2000|0 0";
+    let (doc, _) = import_shape(&format!(r#"<DOMShape><fills>{red}{blue}</fills><edges><Edge fillStyle1="1" edges="{closed}"/></edges></DOMShape>"#));
+    let shapes = shapes_of(&doc);
+    assert_eq!(shapes.len(), 1, "one region for the index, not one per definition");
+    assert_eq!(shapes[0].fill, Some(Paint::Solid(Rgba::hex(0xff0000))), "the first definition wins");
+    // An open outline is one gap, counted once however often its index is listed.
+    let (doc, report) = import_shape(&format!(r#"<DOMShape><fills>{red}{red}{blue}</fills><edges><Edge fillStyle1="1" edges="!0 0|2000 0|2000 2000"/></edges></DOMShape>"#));
+    assert_eq!(shapes_of(&doc).len(), 1);
+    assert_eq!(report.skipped.get("fills with a gap in their outline (closed straight across)"), Some(&1));
+    let stroke = |color: &str| format!(r##"<StrokeStyle index="1"><SolidStroke weight="3"><fill><SolidColor color="{color}"/></fill></SolidStroke></StrokeStyle>"##);
+    let (doc, _) = import_shape(&format!(
+        r#"<DOMShape><strokes>{}{}</strokes><edges><Edge strokeStyle="1" edges="!0 0|2000 0"/></edges></DOMShape>"#,
+        stroke("#112233"),
+        stroke("#445566"),
+    ));
+    let shapes = shapes_of(&doc);
+    assert_eq!(shapes.len(), 1, "one stroke for the index, not one per definition");
+    assert_eq!(shapes[0].stroke.as_ref().map(|s| s.color), Some(Rgba::hex(0x112233)), "the first definition wins");
+}
+
 #[test]
 fn a_fla_archive_imports_the_same() {
     let z = crate::zip::pack::write(&[crate::zip::pack::Raw::new("DOMDocument.xml", DOC.as_bytes(), true), crate::zip::pack::Raw::new("LIBRARY/Characters/Ball.xml", BALL.as_bytes(), true)], false);

@@ -513,7 +513,13 @@ impl<'a> Builder<'a> {
         let stray_fills: BTreeSet<u32> = edges.iter().filter(drawn).flat_map(|e| [e.fill_left, e.fill_right]).filter(|i| *i > 0 && !defined_fills.contains(i)).collect();
         self.report.skip_many("fills in a style their shape doesn't have (left out)", stray_fills.len());
         let (fill_segs, _) = edges::collect_fill_segs(&edges);
+        // A style index is defined once per shape: the first definition in the file decides, and
+        // a later one with the same index is ignored, so each bucket is emitted at most once.
+        let mut seen_fills = HashSet::new();
         for (index, p) in fills {
+            if !seen_fills.insert(index) {
+                continue;
+            }
             let (Some(p), true) = (p, index > 0) else { continue };
             let (path, gaps) = edges::region_from_segs(fill_segs.get(&index).map(Vec::as_slice).unwrap_or(&[]));
             // A fill's outline always closes in Animate's files; one that doesn't here has lost
@@ -523,7 +529,12 @@ impl<'a> Builder<'a> {
                 out.push(self.element(ElementKind::Shape(Shape { path: Arc::new(path), fill: Some(p), stroke: None, fill_rule: FillRule::EvenOdd, merge, warp: None, primitive: None }), m, ColorEffect::default()));
             }
         }
+        // Strokes follow the same rule as fills: first definition per index wins.
+        let mut seen_strokes = HashSet::new();
         for (index, s) in strokes {
+            if !seen_strokes.insert(index) {
+                continue;
+            }
             let (Some(s), true) = (s, index > 0) else { continue };
             let path = edges::stroke_path(&edges, index);
             if !path.is_empty() {
