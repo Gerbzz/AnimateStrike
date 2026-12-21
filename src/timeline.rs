@@ -2490,6 +2490,52 @@ mod tests {
         app.s.timeline().layers.iter().map(|l| (l.id, l.end_frame())).collect()
     }
 
+    #[test]
+    fn ruler_onion_presets_enable_ghosts_and_keep_their_frame_ranges() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::new(anicraft_engine::doc::sample::demo()), Some(std::path::PathBuf::from("unused.png")));
+        app.s.frame = app.s.frame_count() / 2;
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(1600.0, 940.0) / app.prefs.ui_scale);
+        let frame = |app: &mut App, events: Vec<egui::Event>| {
+            let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| app.frame(ui));
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update
+        };
+        let center = |tree: &egui::accesskit::TreeUpdate, label: &str| {
+            let bounds = tree.nodes.iter().find(|(_, node)| node.label() == Some(label)).and_then(|(_, node)| node.bounds())
+                .unwrap_or_else(|| panic!("no accessible bounds for {label}"));
+            pos2((bounds.x0 + bounds.x1) as f32 / 2.0, (bounds.y0 + bounds.y1) as f32 / 2.0) / ctx.pixels_per_point()
+        };
+        let click = |app: &mut App, pos, button| {
+            frame(app, vec![egui::Event::PointerMoved(pos)]);
+            let press = |pressed| egui::Event::PointerButton { pos, button, pressed, modifiers: egui::Modifiers::NONE };
+            frame(app, vec![press(true)]);
+            frame(app, vec![press(false)])
+        };
+        let tree = frame(&mut app, Vec::new()).expect("initial accessibility tree");
+        let ruler = center(&tree, "Playhead (frame ruler)");
+        let playhead = app.s.frame;
+        let last = app.s.frame_count() - 1;
+
+        for (label, expected) in [
+            ("Onion 2", (playhead.saturating_sub(2), (playhead + 2).min(last))),
+            ("Onion 5", (playhead.saturating_sub(5), (playhead + 5).min(last))),
+            ("Onion All", (0, last)),
+        ] {
+            for enabled in [false, true] {
+                app.onion.ghosts = enabled;
+                click(&mut app, ruler, egui::PointerButton::Secondary);
+                let menu = frame(&mut app, Vec::new()).expect("ruler menu accessibility tree");
+                let preset = center(&menu, label);
+                click(&mut app, preset, egui::PointerButton::Primary);
+                assert_eq!(crate::onion::range(&app), expected, "{label}");
+                assert!(app.onion.ghosts, "{label} should enable onion skinning (was enabled: {enabled})");
+                assert!(!app.onion.edit_multiple);
+            }
+        }
+    }
+
     /// Issue 195: a click on the playhead (the frame ruler) leaves no frames selected, also
     /// when the playhead stays inside the selection, so F5 adds a frame to every layer; a click
     /// on one layer's frame goes back to that layer. (Outside PR #222's test, for the behaviour
