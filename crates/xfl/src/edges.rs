@@ -228,9 +228,15 @@ pub fn fill_region(edges: &[Edge], style: u32) -> (Path, usize) {
 
 /// The stroked edges of stroke style `style`, in drawing order.
 pub fn stroke_path(edges: &[Edge], style: u32) -> Path {
+    stroke_path_of(edges.iter().filter(|e| e.stroke == style))
+}
+
+/// The path of the given edges, in the order given: a run continues while each segment starts
+/// where the last ended, and a gap starts a new move.
+pub(crate) fn stroke_path_of<'a>(edges: impl IntoIterator<Item = &'a Edge>) -> Path {
     let mut path = Path::new();
     let mut last: Option<Vec2> = None;
-    for e in edges.iter().filter(|e| e.stroke == style) {
+    for e in edges {
         for s in &e.segs {
             if last.is_none_or(|l| key(l) != key(s.from)) {
                 path.move_to(s.from);
@@ -240,6 +246,16 @@ pub fn stroke_path(edges: &[Edge], style: u32) -> Path {
         }
     }
     path
+}
+
+/// The stroked edges grouped by stroke style (style 0, no stroke, is left out), each group in
+/// drawing order. One pass over `edges`; each style's path is then built from its own group.
+pub(crate) fn group_strokes(edges: &[Edge]) -> HashMap<u32, Vec<&Edge>> {
+    let mut groups: HashMap<u32, Vec<&Edge>> = HashMap::new();
+    for e in edges.iter().filter(|e| e.stroke > 0) {
+        groups.entry(e.stroke).or_default().push(e);
+    }
+    groups
 }
 
 #[cfg(test)]
@@ -437,6 +453,25 @@ mod tests {
         let (buckets, visits) = collect_fill_segs(&edges);
         assert_eq!(visits, edges.len());
         assert_eq!(buckets.get(&stray).map(|s| region_from_segs(s)), Some(fill_region_scan(&edges, stray)));
+    }
+
+    /// Stroke groups from one pass must build the same paths as the per-style filter, including
+    /// segment order and the continuity between edges of one style.
+    #[test]
+    fn one_pass_stroke_groups_match_the_per_style_filter() {
+        for seed in 0..40 {
+            let mut edges = crowded_edges(seed, 10 + seed as usize * 7);
+            for (i, e) in edges.iter_mut().enumerate() {
+                e.stroke = (i as u32 * 7 + seed as u32) % 6;
+            }
+            let groups = group_strokes(&edges);
+            assert!(!groups.contains_key(&0), "seed {seed}: style 0 is left out");
+            for style in 1..=6u32 {
+                let old = stroke_path(&edges, style);
+                let new = stroke_path_of(groups.get(&style).into_iter().flatten().copied());
+                assert_eq!(new, old, "seed {seed}, stroke {style}");
+            }
+        }
     }
 
     /// Many segments end at one hub and as many start there. Each arrival used to rescan that

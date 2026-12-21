@@ -487,13 +487,24 @@ impl<'a> Builder<'a> {
         let Some(schema) = craft_xfl::shape::Shape::new(el) else { return };
         let m = parent.mul(&matrix(el));
         let merge = loose && !schema.is_drawing_object().unwrap_or(false);
-        let fills: Vec<(u32, Option<Paint>)> = schema.fills().map(|style| {
-            let paint = style.definition().and_then(|definition| paint(definition.element(), &self.bitmaps, &mut self.report));
-            (style.index().unwrap_or(0), paint)
+        // A style index is defined once per shape: the first definition in the file decides. A
+        // later definition with the same index is not converted at all, so its skips are not
+        // counted for a style that is never drawn.
+        let mut seen_fills = HashSet::new();
+        let fills: Vec<(u32, Option<Paint>)> = schema.fills().filter_map(|style| {
+            let index = style.index().unwrap_or(0);
+            seen_fills.insert(index).then(|| {
+                let paint = style.definition().and_then(|definition| paint(definition.element(), &self.bitmaps, &mut self.report));
+                (index, paint)
+            })
         }).collect();
-        let strokes: Vec<(u32, Option<Stroke>)> = schema.strokes().map(|style| {
-            let stroke = style.definition().and_then(|definition| stroke(definition.element(), &self.bitmaps, &mut self.report));
-            (style.index().unwrap_or(0), stroke)
+        let mut seen_strokes = HashSet::new();
+        let strokes: Vec<(u32, Option<Stroke>)> = schema.strokes().filter_map(|style| {
+            let index = style.index().unwrap_or(0);
+            seen_strokes.insert(index).then(|| {
+                let stroke = style.definition().and_then(|definition| stroke(definition.element(), &self.bitmaps, &mut self.report));
+                (index, stroke)
+            })
         }).collect();
         // Whatever of the outline doesn't come across is counted, never dropped quietly (ADR
         // 0133): a run the reader can't follow to its end, and a style an edge names that the
@@ -513,13 +524,7 @@ impl<'a> Builder<'a> {
         let stray_fills: BTreeSet<u32> = edges.iter().filter(drawn).flat_map(|e| [e.fill_left, e.fill_right]).filter(|i| *i > 0 && !defined_fills.contains(i)).collect();
         self.report.skip_many("fills in a style their shape doesn't have (left out)", stray_fills.len());
         let (fill_segs, _) = edges::collect_fill_segs(&edges);
-        // A style index is defined once per shape: the first definition in the file decides, and
-        // a later one with the same index is ignored, so each bucket is emitted at most once.
-        let mut seen_fills = HashSet::new();
         for (index, p) in fills {
-            if !seen_fills.insert(index) {
-                continue;
-            }
             let (Some(p), true) = (p, index > 0) else { continue };
             let (path, gaps) = edges::region_from_segs(fill_segs.get(&index).map(Vec::as_slice).unwrap_or(&[]));
             // A fill's outline always closes in Animate's files; one that doesn't here has lost
@@ -529,14 +534,11 @@ impl<'a> Builder<'a> {
                 out.push(self.element(ElementKind::Shape(Shape { path: Arc::new(path), fill: Some(p), stroke: None, fill_rule: FillRule::EvenOdd, merge, warp: None, primitive: None }), m, ColorEffect::default()));
             }
         }
-        // Strokes follow the same rule as fills: first definition per index wins.
-        let mut seen_strokes = HashSet::new();
+        // Each stroke's edges are grouped in one pass, so no style rescans the whole outline.
+        let stroke_groups = edges::group_strokes(&edges);
         for (index, s) in strokes {
-            if !seen_strokes.insert(index) {
-                continue;
-            }
             let (Some(s), true) = (s, index > 0) else { continue };
-            let path = edges::stroke_path(&edges, index);
+            let path = edges::stroke_path_of(stroke_groups.get(&index).into_iter().flatten().copied());
             if !path.is_empty() {
                 out.push(self.element(ElementKind::Shape(Shape { path: Arc::new(path), fill: None, stroke: Some(s), fill_rule: FillRule::NonZero, merge, warp: None, primitive: None }), m, ColorEffect::default()));
             }

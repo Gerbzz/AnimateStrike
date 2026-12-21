@@ -355,6 +355,63 @@ fn a_repeated_style_index_emits_its_region_or_stroke_once() {
     assert_eq!(shapes[0].stroke.as_ref().map(|s| s.color), Some(Rgba::hex(0x112233)), "the first definition wins");
 }
 
+/// Imports one DOMShape on a single frame and returns its document and report.
+fn import_one_shape(shape: &str) -> (anicraft_doc::Document, crate::Report) {
+    let xml = format!(
+        r#"<DOMDocument width="400" height="200"><timelines><DOMTimeline name="Scene 1"><layers><DOMLayer name="S"><frames><DOMFrame index="0"><elements>{shape}</elements></DOMFrame></frames></DOMLayer></layers></DOMTimeline></timelines></DOMDocument>"#
+    );
+    let document: &'static str = Box::leak(xml.into_boxed_str());
+    import(&HashMap::from([("DOMDocument.xml", document)])).unwrap()
+}
+
+/// A later definition of a style index that is never drawn is not converted, so an unsupported
+/// one adds no skip: the first definition decides, and only what it does is reported.
+#[test]
+fn a_duplicate_unsupported_definition_adds_no_skip() {
+    let red = r##"<FillStyle index="1"><SolidColor color="#FF0000"/></FillStyle>"##;
+    let pattern = r#"<FillStyle index="1"><PatternFill tile="dots"/></FillStyle>"#;
+    let closed = "!0 0|2000 0|2000 2000|0 2000|0 0";
+    let (doc, report) = import_one_shape(&format!(r#"<DOMShape><fills>{red}{pattern}</fills><edges><Edge fillStyle1="1" edges="{closed}"/></edges></DOMShape>"#));
+    let els = &doc.timeline(0).layers[0].keyframes[0].elements;
+    let ElementKind::Shape(fill) = &els[0].kind else { panic!() };
+    assert_eq!(fill.fill, Some(Paint::Solid(Rgba::hex(0xff0000))), "the first definition wins");
+    assert!(!report.skipped.contains_key("fills of a kind AniCraft doesn't know (left out)"), "{:?}", report.skipped);
+
+    let solid = r##"<StrokeStyle index="1"><SolidStroke weight="3"><fill><SolidColor color="#112233"/></fill></SolidStroke></StrokeStyle>"##;
+    let ragged = r#"<StrokeStyle index="1"><RaggedStroke weight="2"/></StrokeStyle>"#;
+    let (doc, report) = import_one_shape(&format!(r#"<DOMShape><strokes>{solid}{ragged}</strokes><edges><Edge strokeStyle="1" edges="!0 0|2000 0"/></edges></DOMShape>"#));
+    let els = &doc.timeline(0).layers[0].keyframes[0].elements;
+    let ElementKind::Shape(st) = &els[0].kind else { panic!() };
+    assert_eq!(st.stroke.as_ref().map(|s| s.color), Some(Rgba::hex(0x112233)), "the first definition wins");
+    assert!(!report.skipped.contains_key("ragged, stipple and hatched strokes (drawn solid)"), "{:?}", report.skipped);
+}
+
+/// Many stroke styles, each drawn by its own edge, plus a second edge for the first style after
+/// the others. Each style imports once, in first-definition order, and its path keeps its edges
+/// in drawing order: the second edge is a separate run because it doesn't continue the first.
+#[test]
+fn a_shape_with_many_stroke_styles_imports_each_stroke_once_in_order() {
+    let n = 80usize;
+    let mut strokes = String::new();
+    let mut edge_xml = String::new();
+    for i in 1..=n {
+        strokes.push_str(&format!(r##"<StrokeStyle index="{i}"><SolidStroke weight="1"><fill><SolidColor color="#00FF00"/></fill></SolidStroke></StrokeStyle>"##));
+        let x = (i as i32 - 1) * 240;
+        edge_xml.push_str(&format!(r#"<Edge strokeStyle="{i}" edges="!{x} 0|{} 0|{} 200"/>"#, x + 200, x + 200));
+    }
+    edge_xml.push_str(r#"<Edge strokeStyle="1" edges="!0 4000|200 4000"/>"#);
+    let (doc, _) = import_one_shape(&format!(r#"<DOMShape><strokes>{strokes}</strokes><edges>{edge_xml}</edges></DOMShape>"#));
+    let els = &doc.timeline(0).layers[0].keyframes[0].elements;
+    let shapes: Vec<&anicraft_doc::Shape> = els.iter().filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s) } else { None }).collect();
+    assert_eq!(shapes.len(), n, "one stroke per style, none repeated");
+    assert_eq!(shapes[0].path.flatten(&anicraft_geom::Affine::IDENTITY, 0.1).len(), 2, "style 1's two edges are two runs");
+    for (k, shape) in shapes.iter().enumerate().skip(1) {
+        let b = shape.path.bounds();
+        assert!((b.min.x - k as f32 * 12.0).abs() < 0.01 && (b.max.x - k as f32 * 12.0 - 10.0).abs() < 0.01, "style {}: {b:?}", k + 1);
+        assert_eq!(shape.path.flatten(&anicraft_geom::Affine::IDENTITY, 0.1).len(), 1, "style {}: one run", k + 1);
+    }
+}
+
 #[test]
 fn a_fla_archive_imports_the_same() {
     let z = crate::zip::pack::write(&[crate::zip::pack::Raw::new("DOMDocument.xml", DOC.as_bytes(), true), crate::zip::pack::Raw::new("LIBRARY/Characters/Ball.xml", BALL.as_bytes(), true)], false);
