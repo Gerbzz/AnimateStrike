@@ -327,11 +327,7 @@ pub fn remember_place(app: &mut App) {
         return;
     }
     app.prefs.test_movie_pos = Some(at);
-    if app.shot.is_none()
-        && let Err(e) = app.prefs.save()
-    {
-        app.status_err(tr!("Could not save preferences: {e}", e = e));
-    }
+    app.save_prefs();
 }
 
 /// The id of the window of its own.

@@ -412,8 +412,16 @@ pub struct App {
     /// The live control port, with `--control` (ADR 0104).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) remote: Option<crate::remote::Remote>,
+    /// The pen of the main window (craft-tablet): its pressure reaches the frame as the pen
+    /// force, which `brushtool::frame_pressure` reads. `None` headless and in tests.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) tablet: Option<craft_tablet::egui::Tablet>,
+    /// Whether a pen seen through the native Wayland reader has embedded the other viewports.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) pen_embedded: bool,
     pub s: Session,
     pub tool: Tool,
+    pub(crate) tool_flyout: crate::tool_flyouts::Interaction,
     pub view: StageView,
     pub stage_cache: stage::Cache,
     pub drag: Drag,
@@ -514,6 +522,8 @@ pub struct App {
     pub pencil: Vec<anicraft_engine::geom::Vec2>,
     /// Lasso loop points in progress (stage space).
     pub lasso: Vec<anicraft_engine::geom::Vec2>,
+    /// Where the pending polygon started; a selection or fill never crosses edit targets.
+    pub(crate) lasso_target: Option<crate::lasso::PolygonTarget>,
     /// A Selection-tool point drag's points (`raw.move_point`'s `points`), and the raw shapes a
     /// bend or point drag changed (merged again when it ends; ADR 0041).
     pub raw_points: serde_json::Value,
@@ -684,6 +694,7 @@ pub struct App {
     #[cfg(not(target_arch = "wasm32"))]
     file_dialog: Option<(&'static str, &'static str, platform::FileAnswer)>,
     pub prefs: prefs::Prefs,
+    saved_tool_faces: crate::tool_flyouts::Faces,
     pub show_prefs: bool,
     /// This copy as an AppImage, and its applications menu entry (ADR 0094); `None` elsewhere.
     pub desktop: Option<crate::desktop_ui::Desktop>,
@@ -841,6 +852,11 @@ impl App {
         if let Some(rs) = cc.wgpu_render_state.as_ref() {
             crate::gpu_watch::watch(&rs.device, &cc.egui_ctx);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let tablet = craft_tablet::egui::Tablet::start(&cc.egui_ctx, cc.winit_window().cloned(), craft_tablet::egui::Options::new("anicraft"));
+            app.tablet = Some(tablet);
+        }
         app
     }
 
@@ -880,8 +896,13 @@ impl App {
             updates: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             remote: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            tablet: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            pen_embedded: false,
             s: session,
             tool: Tool::Select,
+            tool_flyout: Default::default(),
             view: StageView { zoom: 1.0, pixels_per_point: None, pan: egui::Vec2::ZERO, fit: true, fitted: None, clip_to_stage: false },
             stage_cache: stage::Cache::default(),
             drag: Drag::None,
@@ -941,6 +962,7 @@ impl App {
             pen: None,
             pencil: Vec::new(),
             lasso: Vec::new(),
+            lasso_target: None,
             raw_points: serde_json::Value::Null,
             raw_touched: Vec::new(),
             raw_with: Vec::new(),
@@ -1025,6 +1047,7 @@ impl App {
             file_request: None,
             #[cfg(not(target_arch = "wasm32"))]
             file_dialog: None,
+            saved_tool_faces: prefs.tool_faces.clone(),
             prefs,
             show_prefs: false,
             desktop: None,
@@ -1445,6 +1468,21 @@ impl App {
         keys
     }
 
+    /// Set the editing tool and remember explicit choices. False means saving failed; the tool still changes.
+    pub(crate) fn choose_tool(&mut self, tool: Tool) -> bool {
+        self.tool = tool;
+        let Some(slot) = crate::tool_flyouts::remember(&mut self.prefs.tool_faces, tool) else { return true };
+        self.prefs.tool_faces.get(slot) == self.saved_tool_faces.get(slot) || self.save_prefs()
+    }
+
+    pub(crate) fn keyboard_tool(&mut self, ctx: &egui::Context, tool: Tool) {
+        let changed = self.tool != tool;
+        self.tool_flyout.finish_choice(ctx);
+        if self.choose_tool(tool) && changed {
+            self.status_ok(tr!("{tool} tool selected", tool = crate::i18n::t(tool.label())));
+        }
+    }
+
     /// Saves the preferences; false when that failed (the status bar then says why).
     pub fn save_prefs(&mut self) -> bool {
         if self.shot.is_none()
@@ -1453,6 +1491,7 @@ impl App {
             self.status_err(tr!("Could not save preferences: {e}", e = e));
             return false;
         }
+        self.saved_tool_faces.clone_from(&self.prefs.tool_faces);
         true
     }
 
@@ -1469,11 +1508,7 @@ impl App {
         }
         self.prefs = p;
         self.apply_prefs(ctx);
-        if self.shot.is_none()
-            && let Err(e) = self.prefs.save()
-        {
-            self.status_err(tr!("Could not save preferences: {e}", e = e));
-        }
+        self.save_prefs();
     }
 
     /// Presses `keys` once the window has settled, a few frames apart.
@@ -1839,6 +1874,12 @@ impl App {
                 self.dock.right.collapsed = true;
                 self.dock_view.flyout = Some(crate::dock::Panel::Properties);
                 self.dock_changed();
+            }
+            Some("toolflyout") if self.shot.is_some() => {
+                self.tool_flyout.screenshot_slot = Some(("shapes", true));
+            }
+            Some("toolfocus") if self.shot.is_some() => {
+                self.tool_flyout.screenshot_slot = Some(("selection", false));
             }
             Some("floattabs") => {
                 use crate::dock::{Panel as P, Target};
@@ -4723,8 +4764,11 @@ impl App {
             crate::tabs::step(self, forward);
         }
         // Moving between panels (Ctrl+F6) works from anywhere, a text field included.
+        let reserved = self.tool_flyout.reserved_shortcuts(ctx);
         let panel_step = ctx.input_mut(|i| {
-            self.shortcuts.iter().filter(|(_, _, id)| matches!(*id, "view.next_panel" | "view.prev_panel")).find_map(|(m, k, id)| i.consume_key(*m, *k).then_some(*id == "view.next_panel"))
+            self.shortcuts.iter()
+                .filter(|(_, _, id)| matches!(*id, "view.next_panel" | "view.prev_panel"))
+                .find_map(|(m, k, id)| crate::tool_flyouts::consume_shortcut(i, *m, *k, &reserved).then_some(*id == "view.next_panel"))
         });
         if let Some(forward) = panel_step {
             self.focus_panel(ctx, forward);
@@ -4767,7 +4811,8 @@ impl App {
         if swallowed && self.paste_from_system() {
             return;
         }
-        let control = keys == crate::a11y::Keyboard::Control;
+        let tool_menu_open = self.tool_flyout.is_open(ctx);
+        let control = keys == crate::a11y::Keyboard::Control || tool_menu_open;
         let stop_has_focus = control && crate::colour_panel::stop_has_focus(ctx);
         if !control {
             crate::motion_path::consume_keys(self, ctx);
@@ -4787,12 +4832,14 @@ impl App {
         // layer (Up, Down) instead of nudging artwork (ADR 0064).
         let on_timeline = surface_focused && crate::a11y::focused_region(ctx) == Some(crate::a11y::Region::Timeline);
         let (mut frame_step, mut layer_step, mut layer_extend) = (0i64, 0i64, 0i64);
+        // Read popup focus before borrowing input mutably.
+        let reserved = self.tool_flyout.reserved_shortcuts(ctx);
         ctx.input_mut(|i| {
             for (m, k, id) in &self.shortcuts {
                 if stop_has_focus && !m.any() && matches!(k, Key::Delete | Key::Backspace) {
                     continue;
                 }
-                if i.consume_key(*m, *k) {
+                if crate::tool_flyouts::consume_shortcut(i, *m, *k, &reserved) {
                     fire.push(id);
                 }
             }
@@ -4863,7 +4910,7 @@ impl App {
             }
         }
         if let Some(t) = tool {
-            self.tool = t;
+            self.keyboard_tool(ctx, t);
         }
         if frame_step != 0 {
             self.playing = false;
@@ -5177,10 +5224,31 @@ pub(crate) fn open_in_system(path: &std::path::Path) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| tr!("could not open {path}: {e}", path = path.display(), e = e))
 }
 
+/// The native Wayland tablet reader gives the pen pointer input over the main window's surface
+/// only, so once a pen is actually seen there, floating panels and Test Movie move inside the
+/// editor, where the pen reaches them. The reader starts wherever the compositor offers the
+/// tablet protocol, with or without a tablet, so a session that never sees a pen (a mouse only)
+/// keeps its windows. Done once, so a later choice of windows is not overridden every frame.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn embed_viewports_for_pen(ctx: &egui::Context, done: &mut bool, wayland_reader: bool, pen_seen: bool) {
+    if *done || !wayland_reader || !pen_seen {
+        return;
+    }
+    *done = true;
+    ctx.set_embed_viewports(true);
+}
+
 impl eframe::App for App {
-    /// Screenshots only: a click where `shot_click` says, pressed and released over two frames
-    /// before they begin, as a person's would be, then a scroll to the end of what it opened.
+    /// The pen's pressure (craft-tablet), and for screenshots a click where `shot_click` says,
+    /// pressed and released over two frames before they begin, as a person's would be, then a
+    /// scroll to the end of what it opened.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // Let the adapter publish pen pressure separately from actual touch input.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(tablet) = &mut self.tablet {
+            tablet.raw_input_hook(ctx, raw);
+            embed_viewports_for_pen(ctx, &mut self.pen_embedded, tablet.wayland_reader_started(), tablet.sample().is_some());
+        }
         let Some(at) = self.shot_click.get() else { return };
         // Press, release, then scroll what opened to its end (a menu's last items).
         self.shot_step += 1;
@@ -5336,7 +5404,11 @@ impl App {
         }
         self.view.sync_display_scale(ctx.pixels_per_point());
         self.press_scripted_key(&ctx);
-        crate::array_panel::escape(self, &ctx);
+        let cancel_tools = self.modal_open() || self.s.array_preview_active() || self.dock_view.drag.is_some() || !self.panel_visible(crate::dock::Panel::Tools);
+        self.tool_flyout.prepare(&ctx, cancel_tools);
+        if !self.tool_flyout.dismissed_here(&ctx) {
+            crate::array_panel::escape(self, &ctx);
+        }
         // The colour pickers show the document's swatches (ADR 0078).
         crate::swatches_panel::publish_to_pickers(&ctx, self);
         self.handle_shortcuts(&ctx);

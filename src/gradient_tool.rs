@@ -127,11 +127,11 @@ pub fn drag_start(app: &mut App, press: Pos2, xf: Xf) -> Drag {
 /// Click (or a press that grabbed nothing): select the filled shape under the pointer.
 pub fn pick(app: &mut App, at: Pos2, xf: Xf) {
     let p = xf.to_stage(at);
-    if app.s.hit_test(p, 3.0 * xf.unit()).is_none() {
+    if app.s.hit_test(p, crate::stage::pick_slop(xf.zoom)).is_none() {
         app.run("edit.deselect", json!({}));
         return;
     }
-    app.run("element.pick", json!({"x": p.x, "y": p.y}));
+    app.run("element.pick", json!({"slop": crate::stage::pick_slop(xf.zoom), "x": p.x, "y": p.y}));
     if target(app).is_none() && !app.s.selection.is_empty() {
         app.status_ok(tr!("That fill is a solid colour. Click its Fill swatch and choose Linear, Radial or Bitmap to give it a gradient."));
     }

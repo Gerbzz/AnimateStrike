@@ -862,11 +862,11 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // ffmpeg writes the file, not `vfs`: the automation roots are asked here (ADR 0124).
     let path = crate::access::for_program(&path, crate::access::Access::Write)?;
-    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let raw_ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
     // Sound is encoded by the same ffmpeg: Opus in WebM (royalty-free), AAC in MP4.
-    let (codec, audio_codec): (&[&str], &[&str]) = match ext.as_deref() {
-        Some("webm") => (&["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30", "-row-mt", "1"], &["-c:a", "libopus", "-b:a", "160k"]),
-        Some("mp4" | "m4v" | "mov") => (&["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-movflags", "+faststart"], &["-c:a", "aac", "-b:a", "192k"]),
+    let (ext, codec, audio_codec): (&str, &[&str], &[&str]) = match raw_ext.as_deref() {
+        Some("webm") => ("webm", &["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30", "-row-mt", "1"], &["-c:a", "libopus", "-b:a", "160k"]),
+        Some(ext @ ("mp4" | "m4v" | "mov")) => (ext, &["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-movflags", "+faststart"], &["-c:a", "aac", "-b:a", "192k"]),
         _ => return Err(EngineError::Param("video goes to .mp4 or .webm".into())),
     };
     let last = s.doc.frame_count().saturating_sub(1);
@@ -877,11 +877,17 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let view = View::stage(&s.doc, scale_param(p)?);
     let (w, h, fps) = (view.width, view.height, s.doc.stage.fps);
+    let want_audio = opt_bool(p, "audio")?.unwrap_or(true);
     let program = ffmpeg_program(p)?;
+    // Write to a sibling temporary file with the same extension, then rename into place on
+    // success, so a failure or cancel never destroys an existing output file.
+    let tmp_name = format!(".anicraft-video-{}-{}.{ext}", std::process::id(), crate::vfs::random_suffix());
+    let tmp = path.parent().map_or_else(|| PathBuf::from(&tmp_name), |d| d.join(&tmp_name));
+    let tmp = crate::access::for_program(&tmp, crate::access::Access::Write)?;
     let size = format!("{w}x{h}");
     let rate = format!("{fps}");
     // The soundtrack (when the movie has sounds) goes to ffmpeg as a WAV beside the frames.
-    let track = if opt_bool(p, "audio")?.unwrap_or(true) && anicraft_doc::sound::has_sounds(&s.doc) { Some(crate::cmds_sound::temp_track(s, from, to)?) } else { None };
+    let track = if want_audio && anicraft_doc::sound::has_sounds(&s.doc) { Some(crate::cmds_sound::temp_track(s, from, to)?) } else { None };
     let mut args: Vec<&std::ffi::OsStr> = Vec::new();
     for a in ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &size, "-r", &rate, "-i", "-"] {
         args.push(a.as_ref());
@@ -900,18 +906,18 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
     if track.is_some() {
         args.extend(audio_codec.iter().map(std::ffi::OsStr::new));
     }
-    args.push(path.as_os_str());
-    let mut child = std::process::Command::new(&program)
+    args.push(tmp.as_os_str());
+    let mut command = std::process::Command::new(&program);
+    command
         .args(&args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            EngineError::State(format!(
-                "AniCraft makes video with ffmpeg, which could not be started ({e}). Install it from ffmpeg.org, or point ANICRAFT_FFMPEG at it."
-            ))
-        })?;
+        .stderr(std::process::Stdio::piped());
+    let mut child = crate::video::spawn(&mut command).map_err(|e| {
+        EngineError::State(format!(
+            "AniCraft makes video with ffmpeg, which could not be started ({e}). Install it from ffmpeg.org, or point ANICRAFT_FFMPEG at it."
+        ))
+    })?;
     // Read ffmpeg's messages as they come, so a full pipe never stalls it.
     let mut err_pipe = child.stderr.take();
     let messages = std::thread::spawn(move || {
@@ -949,20 +955,36 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     if matches!(failure, Some(EngineError::Cancelled)) {
-        // Cancelled while publishing: ffmpeg stops, and its unfinished file goes.
+        // Cancelled while publishing: ffmpeg stops, and its unfinished temp file goes.
         let _ = child.kill();
     }
-    let status = child.wait()?;
-    let log = messages.join().unwrap_or_default();
-    if let Some(e) = failure {
-        if matches!(e, EngineError::Cancelled) {
-            let _ = crate::vfs::remove_file(&path);
+    let status = match child.wait() {
+        Ok(st) => st,
+        Err(e) => {
+            if child.kill().is_ok() {
+                let _ = child.wait();
+            }
+            let _ = crate::vfs::remove_file(&tmp);
+            return Err(e.into());
         }
+    };
+    let log = messages.join().unwrap_or_default();
+    // A cancel that came after the last frame was sent still wins: the existing file stays.
+    if failure.is_none() && job.is_some_and(|j| j.cancelled()) {
+        failure = Some(EngineError::Cancelled);
+    }
+    if let Some(e) = failure {
+        let _ = crate::vfs::remove_file(&tmp);
         return Err(e);
     }
     if !status.success() || written != to - from + 1 {
+        let _ = crate::vfs::remove_file(&tmp);
         let tail: Vec<&str> = log.lines().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
         return Err(EngineError::Format(format!("ffmpeg could not make the video ({status}): {}", if tail.is_empty() { "no message".to_string() } else { tail.join(" | ") })));
+    }
+    if let Err(e) = crate::vfs::rename(&tmp, &path) {
+        let _ = crate::vfs::remove_file(&tmp);
+        return Err(e.into());
     }
     let bytes = crate::vfs::len(&path).unwrap_or(0);
     Ok(cut.noted(json!({"written": path.display().to_string(), "frames": written, "bytes": bytes, "width": w, "height": h, "fps": fps, "audio": track.is_some()})))

@@ -272,8 +272,10 @@ pub const MAX_FRAME: u32 = anicraft_doc::MAX_FRAME;
 
 /// The index of the topmost item of `dl` under `p` (stage space) that `ok` accepts (given its
 /// index). A bounding-box test rejects almost every item before any curve is flattened;
-/// masked-away parts cannot be picked.
+/// masked-away parts cannot be picked. Prefer the topmost direct fill or stroke hit,
+/// falling back to the topmost edge within slop only when no paint was hit.
 pub(crate) fn pick_index(dl: &DisplayList, p: Vec2, slop: f32, ok: impl Fn(usize, &anicraft_doc::DisplayItem) -> bool) -> Option<usize> {
+    let mut fallback = None;
     for (i, item) in dl.items.iter().enumerate().rev() {
         let hw = item.stroke.as_ref().map_or(0.0, |s| s.reach() * item.transform.mean_scale());
         let bounds = item.path.bounds().transformed(&item.transform).inflate(hw + slop);
@@ -287,12 +289,20 @@ pub(crate) fn pick_index(dl: &DisplayList, p: Vec2, slop: f32, ok: impl Fn(usize
         if item.clip.is_some_and(|c| !dl.clip_contains(c, p)) {
             continue;
         }
-        let inside = item.fill.is_some() && item.path.contains(p, &item.transform, item.fill_rule);
-        if inside || item.path.distance_to_edge(p, &item.transform) <= hw + slop {
+        if item.fill.is_some() && item.path.contains(p, &item.transform, item.fill_rule) {
             return Some(i);
         }
+        if item.stroke.is_some() || fallback.is_none() {
+            let distance = item.path.distance_to_edge(p, &item.transform);
+            if item.stroke.is_some() && distance <= hw {
+                return Some(i);
+            }
+            if fallback.is_none() && distance <= hw + slop {
+                fallback = Some(i);
+            }
+        }
     }
-    None
+    fallback
 }
 
 /// Drawing defaults used by the drawing commands when params omit colours.
@@ -1593,6 +1603,8 @@ mod web_tests;
 mod erase_tests;
 #[cfg(test)]
 mod eyedropper_tests;
+#[cfg(test)]
+mod lasso_fill_tests;
 #[cfg(test)]
 mod gradient_tests;
 #[cfg(test)]

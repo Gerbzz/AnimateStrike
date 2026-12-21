@@ -306,7 +306,7 @@ impl MenuKeys {
         let engaged = !matches!(at, At::Elsewhere);
         self.settle(ctx, engaged);
         let tap = self.alt_tap(ctx);
-        let f10 = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F10));
+        let f10 = ctx.input_mut(|i| !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::F10));
         if tap || f10 {
             if engaged || self.open_top(ctx).is_some() {
                 self.leave(ctx);

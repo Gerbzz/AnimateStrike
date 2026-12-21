@@ -49,12 +49,17 @@ pub fn focus_ring(ui: &egui::Ui, resp: &Response) {
 /// A control allocated with `Sense::hover()` because it can't act now (Align with nothing
 /// selected) reads as unavailable.
 pub fn control(ui: &egui::Ui, resp: &Response, typ: Role, name: &str, on: Option<bool>) {
+    control_info(resp, typ, name, on);
+    focus_ring(ui, resp);
+}
+
+/// Publishes a custom control's semantics when its caller paints the focus ring.
+pub(crate) fn control_info(resp: &Response, typ: Role, name: &str, on: Option<bool>) {
     let enabled = resp.enabled() && (resp.sense.senses_click() || resp.sense.senses_drag());
     resp.widget_info(|| match on {
         Some(v) => WidgetInfo::selected(typ, enabled, v, name),
         None => WidgetInfo::labeled(typ, enabled, name),
     });
-    focus_ring(ui, resp);
 }
 
 /// A drawing surface (the stage, the Motion Editor's graph): a canvas with a name, and its focus
@@ -415,6 +420,29 @@ mod tests {
         }
         let w = t.nodes.iter().map(|(_, x)| x).find(|x| x.label() == Some("Bone weight at the point")).expect("the weight field");
         assert!(matches!(w.role(), Role::SpinButton | Role::Slider | Role::TextInput), "{:?}", w.role());
+    }
+
+    #[test]
+    fn onion_skin_toggle_is_in_the_timeline_only() {
+        use egui::{Event, PointerButton};
+        let (t, mut app, ctx) = tree(|_, _| {});
+        let mut toggles = t.nodes.iter().map(|(_, node)| node).filter(|node| {
+            node.label().is_some_and(|label| label == "Onion skin" || label.starts_with("Onion skin ("))
+        });
+        let toggle = toggles.next().expect("Timeline Onion skin toggle");
+        assert!(toggles.next().is_none(), "the edit bar duplicates the Timeline toggle");
+        assert_eq!(toggle.role(), Role::Button);
+        let bounds = toggle.bounds().expect("Timeline toggle bounds");
+        assert!(bounds.y0 as f32 >= app.stage_cache.canvas.bottom());
+        let pos = egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32);
+        frame(&ctx, &mut app, egui::RawInput { events: vec![Event::PointerMoved(pos)], ..input(1.0) });
+        for expected in [true, false] {
+            for pressed in [true, false] {
+                let event = Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+                frame(&ctx, &mut app, egui::RawInput { events: vec![event], ..input(1.0) });
+            }
+            assert_eq!(app.onion.ghosts, expected);
+        }
     }
 
     /// All five named layer buttons fit in order at the narrowest layer-column width.

@@ -365,7 +365,7 @@ fn palette(app: &mut App, ctx: &egui::Context) {
     }
     match run {
         Some(Entry::Command(c)) => app.invoke(c.id),
-        Some(Entry::Tool(t)) => app.tool = t,
+        Some(Entry::Tool(t)) => { app.choose_tool(t); }
         Some(Entry::View(_, _, f)) => f(app),
         Some(Entry::Plugin(id, _)) => crate::plugins_ui::run_or_ask(app, &id),
         None => {}

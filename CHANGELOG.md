@@ -2,12 +2,28 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-19)
+
+* Brush strokes respond to shared tablet pressure on Windows, macOS, X11, Xwayland,
+  and native Wayland. On native Wayland, once a pen is first used over the editor, floating panels
+  and Test Movie stay inside the editor so the pen can still operate them; mouse-only sessions
+  keep their windows. Client-side title bars
+  still need a mouse.
+* **Tool flyouts** (#887, backlog P-024). Click a grouped button to use its displayed tool,
+  or hold and drag to choose another. The corner triangle, right-click, and keyboard also
+  open the choices. Each group remembers its last-used tool across restarts, including
+  tools chosen by shortcut. Snap to Objects and the fill and stroke swatches stay visible
+  while the tool list scrolls.
+
 * **Agents in the open window without the launcher.** Preferences › Agents › **Let AI agents
   use this window** (off until you turn it on) lets agents edit the AniCraft window you have open through
   plain `anicraft-cli mcp`, as the launcher's switch does with the suite's `AI-MCP` flag: the
   same loopback link, token and agent folders. With the flag the launcher's switch still decides.
   `--control` with `mcp --bridge` still works for now (deprecated). docs/mcp.md now starts with
   how to set up the CLI, for the open window and headless.
+* **A failed or cancelled video export now leaves an existing file in place.** `file.export_video`
+  writes to a sibling temporary file and moves it into place only after ffmpeg succeeds, removing
+  the temporary file on failure or cancel.
 * **Array panel** (Window › Array): preview and commit Linear, Grid, and Radial
   layouts, including Circle and Spiral. Property stops and easing vary transforms,
   colour effects, and filters across instances. Spatial output can give each

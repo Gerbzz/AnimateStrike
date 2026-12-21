@@ -190,11 +190,7 @@ pub fn sync(app: &mut App) {
         return;
     }
     app.prefs.aids = app.s.aids;
-    if app.shot.is_none()
-        && let Err(e) = app.prefs.save()
-    {
-        app.status_err(tr!("Could not save preferences: {e}", e = e));
-    }
+    app.save_prefs();
 }
 
 /// Whether the grid shows under the artwork (the stage's tiles are then rendered without the

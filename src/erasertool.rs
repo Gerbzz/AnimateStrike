@@ -158,7 +158,7 @@ pub fn eyedropper(app: &mut App, p: Vec2, shift: bool, zoom: f32) {
         let next = if into_fill { tr!("Click a fill or an enclosed area to pour it.") } else { tr!("Click a shape to give it this line.") };
         app.status_ok(format!("{picked} {next}"));
     }
-    app.tool = if into_fill { Tool::PaintBucket } else { Tool::InkBottle };
+    app.choose_tool(if into_fill { Tool::PaintBucket } else { Tool::InkBottle });
 }
 
 /// The colour picker's eyedropper on the stage (ADR 0109, #288): while a picker popup is open,

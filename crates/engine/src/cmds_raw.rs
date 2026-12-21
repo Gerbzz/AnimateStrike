@@ -745,7 +745,7 @@ fn marquee_layer(s: &mut Session, r: &Rect, mut picked: Vec<ElementId>, partial:
 
 /// Required list of `[x, y]` stage positions for `raw.select_area` (at most [`MAX_POINTS`],
 /// finite and within [`MAX_EXTENT`]).
-fn area_points_param(p: &Value, key: &str) -> Result<Vec<Vec2>> {
+pub(crate) fn area_points_param(p: &Value, key: &str) -> Result<Vec<Vec2>> {
     let bad = || EngineError::Param(format!("param '{key}' must be a list of [x, y] pairs"));
     let list = p.get(key).and_then(Value::as_array).ok_or_else(bad)?;
     if list.len() > MAX_POINTS {
@@ -767,7 +767,7 @@ fn area_points_param(p: &Value, key: &str) -> Result<Vec<Vec2>> {
 }
 
 /// Drops consecutive near-identical vertices and any duplicate closing vertex.
-fn clean_loop(raw: &[Vec2]) -> Vec<Vec2> {
+pub(crate) fn clean_loop(raw: &[Vec2]) -> Vec<Vec2> {
     let mut out: Vec<Vec2> = Vec::with_capacity(raw.len());
     for &q in raw {
         if out.last().is_none_or(|p| p.distance(q) > 1e-6) {
@@ -781,7 +781,7 @@ fn clean_loop(raw: &[Vec2]) -> Vec<Vec2> {
 }
 
 /// Whether `pts` has fewer than 3 distinct points or all points are collinear (zero enclosed area).
-fn loop_is_degenerate(pts: &[Vec2]) -> bool {
+pub(crate) fn loop_is_degenerate(pts: &[Vec2]) -> bool {
     let Some(&a) = pts.first() else { return true };
     if pts.len() < 3 {
         return true;

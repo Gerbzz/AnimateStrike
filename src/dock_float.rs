@@ -141,6 +141,20 @@ fn inside(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, acts: 
     }
 }
 
+pub(crate) fn tools_shortcut(app: &mut App, ui: &egui::Ui, shortcuts: &[(egui::Modifiers, egui::Key, &'static str)]) {
+    if app.s.array_preview_active() || !ui.input(|i| i.focused) || ui.ctx().text_edit_focused() {
+        return;
+    }
+    let reserved = app.tool_flyout.reserved_shortcuts(ui.ctx());
+    let tool = ui.input_mut(|i| shortcuts.iter()
+        .filter(|(_, _, id)| id.starts_with("tool."))
+        .find_map(|(m, k, id)| crate::tool_flyouts::consume_shortcut(i, *m, *k, &reserved).then(|| crate::keymap::tool_for(id)).flatten()));
+    if let Some(tool) = tool {
+        app.keyboard_tool(ui.ctx(), tool);
+        ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+    }
+}
+
 /// Floating in a window of its own: drawn in the editor's frame with the editor's state, so
 /// nothing is shared across threads (as Test Movie's window, ADR 0062).
 fn own_window(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, acts: &mut Vec<Act>) {
@@ -173,6 +187,11 @@ fn own_window(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, ac
             }
         }
         if class != egui::ViewportClass::EmbeddedWindow {
+            let cancel_tools = close || app.modal_open() || app.s.array_preview_active() || app.dock_view.drag.is_some() || p != Panel::Tools;
+            app.tool_flyout.prepare(ui.ctx(), cancel_tools);
+            if !cancel_tools {
+                tools_shortcut(app, ui, &shortcuts);
+            }
             if !app.modal_open() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q)) {
                 crate::tabs::quit(app);
                 ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
