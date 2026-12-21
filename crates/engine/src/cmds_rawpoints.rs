@@ -123,12 +123,14 @@ fn add_point(s: &mut Session, p: &Value) -> Result<Value> {
         if !reach(sh, &e.transform).contains(q) {
             continue;
         }
-        let Some(inv) = e.transform.inverse() else { continue };
+        if e.transform.inverse().is_none() {
+            continue;
+        }
         let mut path = (*sh.path).clone();
         path.close_explicitly();
         let len = path.cmds.len();
         // Splits the segment through the point (de Casteljau: the curve is unchanged).
-        rawgeom::anchors_at(&mut path, inv.apply(q), SNAP / e.transform.mean_scale().max(1e-6));
+        rawgeom::anchors_at_transformed(&mut path, &e.transform, q, SNAP);
         if path.cmds.len() == len {
             continue;
         }

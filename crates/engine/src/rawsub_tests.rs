@@ -59,6 +59,133 @@ fn has(points: &[Vec2], p: (f32, f32)) -> bool {
     points.iter().any(|q| q.distance(Vec2::new(p.0, p.1)) < 1e-2)
 }
 
+// #962: the left rectangle can store the whole vertical side as a single line,
+// while its two neighbours each store half. A distant fill must not participate.
+fn junction_drawing() -> Session {
+    let mut s = raw_session();
+    for (x, y, h, color) in [(0, 0, 40, "#0000ff"), (40, 0, 20, "#00ff00"), (40, 20, 20, "#ff0000"), (100, 0, 40, "#ffff00")] {
+        run(&mut s, "draw.rect", json!({"x": x, "y": y, "w": 40, "h": h, "fill": color, "stroke": null}));
+    }
+    Session::new(crate::format::from_json(&crate::format::to_json(&s.doc).unwrap()).unwrap())
+}
+
+fn check_junction(s: &Session, top: f32, bottom: f32, distant: &Element) {
+    let shapes = fills(s);
+    assert!(shapes.iter().any(|e| e.as_ref() == distant));
+    // Sample both sides of the expected edge through the whole height. Exactly
+    // one colour must cover each point during the drag and after release.
+    for row in 0..40 {
+        let y = row as f32 + 0.5;
+        let end = if y < 20.0 { top } else { bottom };
+        let x = 40.0 + (end - 40.0) * (y - 20.0).abs() / 20.0;
+        for (dx, color) in [(-0.5, 0x0000ff), (0.5, if y < 20.0 { 0x00ff00 } else { 0xff0000 })] {
+            let p = Vec2::new(x + dx, y);
+            let covering: Vec<_> = shapes
+                .iter()
+                .filter_map(|e| {
+                    let ElementKind::Shape(sh) = &e.kind else { return None };
+                    if sh.path.contains(p, &e.transform, sh.fill_rule) { fill_color(e) } else { None }
+                })
+                .collect();
+            assert_eq!(covering, [Rgba::hex(color)], "coverage at {p:?}");
+        }
+    }
+    for e in shapes.iter().filter(|e| e.id != distant.id) {
+        assert!(matches!(&e.kind, ElementKind::Shape(sh) if sh.path.editable_anchors().iter().any(|(_, p)| {
+            e.transform.apply(*p).distance(Vec2::new(40.0, 20.0)) < 0.01
+        })));
+    }
+}
+
+fn drag_junction_endpoint(top: f32, bottom: f32) {
+    let mut s = junction_drawing();
+    let distant = fills(&s).into_iter().find(|e| fill_color(e) == Some(Rgba::hex(0xffff00))).unwrap();
+    let (y, end) = if top != 40.0 { (0, top) } else { (40, bottom) };
+    let with = if top == bottom { vec![[40, 40]] } else { vec![] };
+    let mid = (40.0 + end) * 0.5;
+    let r = run(&mut s, "raw.move_point", json!({"x": 40, "y": y, "to_x": mid, "to_y": y, "with": with, "merge": false}));
+    check_junction(&s, (40.0 + top) * 0.5, (40.0 + bottom) * 0.5, &distant);
+    // The editor reuses the returned command indices on subsequent drag frames.
+    let points = &r["points"];
+    run(&mut s, "raw.move_point", json!({"x": mid, "y": y, "to_x": end, "to_y": y, "points": points, "merge": false}));
+    check_junction(&s, top, bottom, &distant);
+    let moved: Vec<_> = points.as_array().unwrap().iter().map(|p| &p[0]).collect();
+    run(&mut s, "raw.merge", json!({"ids": moved}));
+    check_junction(&s, top, bottom, &distant);
+}
+
+// Keep the same stage drawing but store the blue side under a non-uniform
+// transform. Its midpoint is only 0.1 local units from either end.
+fn stretched_junction() -> Session {
+    let mut s = junction_drawing();
+    let blue = s.editable_keyframe().unwrap().elements.iter_mut().find(|e| fill_color(e) == Some(Rgba::hex(0x0000ff))).unwrap();
+    let e = Arc::make_mut(blue);
+    let scale = Affine::scale(0.005, 200.0);
+    if let ElementKind::Shape(sh) = &mut e.kind {
+        sh.path = Arc::new(sh.path.transformed(&scale.inverse().unwrap()));
+        e.transform = e.transform.mul(&scale);
+    }
+    s
+}
+
+#[test]
+fn stretched_junction_stays_fixed_during_endpoint_drag_and_merge() {
+    let mut s = stretched_junction();
+    let distant = fills(&s).into_iter().find(|e| fill_color(e) == Some(Rgba::hex(0xffff00))).unwrap();
+    let r = run(&mut s, "raw.move_point", json!({"x": 40, "y": 0, "to_x": 28, "to_y": 0, "merge": false}));
+    check_junction(&s, 28.0, 40.0, &distant);
+    let moved: Vec<_> = r["points"].as_array().unwrap().iter().map(|p| &p[0]).collect();
+    run(&mut s, "raw.merge", json!({"ids": moved}));
+    check_junction(&s, 28.0, 40.0, &distant);
+}
+
+#[test]
+fn stretched_junction_drag_splits_the_side_instead_of_moving_its_endpoints() {
+    let mut s = stretched_junction();
+    run(&mut s, "raw.move_point", json!({"x": 40, "y": 20, "to_x": 28, "to_y": 20, "merge": false}));
+    let blue = fills(&s).into_iter().find(|e| fill_color(e) == Some(Rgba::hex(0x0000ff))).unwrap();
+    if let ElementKind::Shape(sh) = &blue.kind {
+        let anchors: Vec<_> = sh.path.editable_anchors().into_iter().map(|(_, p)| blue.transform.apply(p)).collect();
+        for p in [(40.0, 0.0), (28.0, 20.0), (40.0, 40.0)] {
+            assert!(has(&anchors, p), "missing {p:?} in {anchors:?}");
+        }
+    }
+}
+
+#[test]
+fn junction_endpoint_drag_opens_no_gap() {
+    drag_junction_endpoint(28.0, 40.0);
+    drag_junction_endpoint(40.0, 28.0);
+}
+
+#[test]
+fn junction_endpoint_drag_creates_no_overlap() {
+    drag_junction_endpoint(52.0, 40.0);
+    drag_junction_endpoint(40.0, 52.0);
+}
+
+#[test]
+fn junction_stays_put_when_both_endpoints_move() {
+    drag_junction_endpoint(28.0, 28.0);
+    drag_junction_endpoint(52.0, 52.0);
+}
+
+#[test]
+fn junction_only_pins_raw_neighbours_and_a_straight_side_can_simplify_again() {
+    let mut s = junction_drawing();
+    // An object corner on the upper half must not pin the raw drawing to it.
+    run(&mut s, "draw.rect", json!({"x": 40, "y": 10, "w": 5, "h": 5, "fill": "#ffffff", "stroke": null, "object": true}));
+    let distant = fills(&s).into_iter().find(|e| fill_color(e) == Some(Rgba::hex(0xffff00))).unwrap();
+    run(&mut s, "raw.move_point", json!({"x": 40, "y": 0, "to_x": 28, "to_y": 0}));
+    check_junction(&s, 28.0, 40.0, &distant);
+    run(&mut s, "raw.move_point", json!({"x": 28, "y": 0, "to_x": 40, "to_y": 0}));
+    let blue = fills(&s).into_iter().find(|e| fill_color(e) == Some(Rgba::hex(0x0000ff))).unwrap();
+    assert!(
+        matches!(&blue.kind, ElementKind::Shape(sh) if sh.path.editable_anchors().len() == 4),
+        "the blue rectangle can store its shared side as one line again"
+    );
+}
+
 #[test]
 fn a_click_shows_the_anchors_of_everything_connected_once_each() {
     let mut s = raw_session();
