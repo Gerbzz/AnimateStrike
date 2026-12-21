@@ -557,6 +557,18 @@ fn break_apart_refuses_to_change_explicit_path_timing_and_turn() {
 }
 
 #[test]
+fn break_apart_refuses_a_symbol_with_parented_layers() {
+    let (mut s, [a, b, _]) = three_layers();
+    s.execute("layer.set_parent", &json!({"layer": b.0, "parent": a.0})).unwrap();
+    s.execute("modify.layers_to_symbol", &json!({"layers": [a.0, b.0]})).unwrap();
+    assert_eq!(s.doc.library.last().and_then(|x| x.timeline.layer(b)).and_then(|l| l.rig_parent), Some(a));
+    let before = s.doc.clone();
+    let err = s.execute("modify.break_apart_to_layers", &json!({})).unwrap_err().to_string();
+    assert!(err.contains("layer parenting"));
+    assert_eq!(s.doc, before);
+}
+
+#[test]
 fn symbol_and_layer_conversions_say_why_they_can_t() {
     let (mut s, [a, _, _]) = three_layers();
     let before = s.doc.clone();
