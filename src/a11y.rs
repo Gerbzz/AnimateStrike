@@ -422,6 +422,29 @@ mod tests {
         assert!(matches!(w.role(), Role::SpinButton | Role::Slider | Role::TextInput), "{:?}", w.role());
     }
 
+    #[test]
+    fn onion_skin_toggle_is_in_the_timeline_only() {
+        use egui::{Event, PointerButton};
+        let (t, mut app, ctx) = tree(|_, _| {});
+        let mut toggles = t.nodes.iter().map(|(_, node)| node).filter(|node| {
+            node.label().is_some_and(|label| label == "Onion skin" || label.starts_with("Onion skin ("))
+        });
+        let toggle = toggles.next().expect("Timeline Onion skin toggle");
+        assert!(toggles.next().is_none(), "the edit bar duplicates the Timeline toggle");
+        assert_eq!(toggle.role(), Role::Button);
+        let bounds = toggle.bounds().expect("Timeline toggle bounds");
+        assert!(bounds.y0 as f32 >= app.stage_cache.canvas.bottom());
+        let pos = egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32);
+        frame(&ctx, &mut app, egui::RawInput { events: vec![Event::PointerMoved(pos)], ..input(1.0) });
+        for expected in [true, false] {
+            for pressed in [true, false] {
+                let event = Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+                frame(&ctx, &mut app, egui::RawInput { events: vec![event], ..input(1.0) });
+            }
+            assert_eq!(app.onion.ghosts, expected);
+        }
+    }
+
     /// The layer footer (after #265 cut "Delete" short): icon buttons only, each named, side
     /// by side inside the layer column at the default window size, none clipped or overlapping.
     #[test]
