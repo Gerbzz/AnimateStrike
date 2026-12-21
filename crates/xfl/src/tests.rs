@@ -386,6 +386,45 @@ fn a_duplicate_unsupported_definition_adds_no_skip() {
     assert!(!report.skipped.contains_key("ragged, stipple and hatched strokes (drawn solid)"), "{:?}", report.skipped);
 }
 
+/// An unusable first definition of a fill index doesn't consume the index: the later renderable
+/// one is kept and emitted once. In the other order the renderable first definition is kept, and
+/// the unusable later one is never converted, so it adds no skip.
+#[test]
+fn a_repeated_fill_index_keeps_the_first_usable_definition_in_either_order() {
+    let red = r##"<FillStyle index="1"><SolidColor color="#FF0000"/></FillStyle>"##;
+    let pattern = r#"<FillStyle index="1"><PatternFill tile="dots"/></FillStyle>"#;
+    let closed = "!0 0|2000 0|2000 2000|0 2000|0 0";
+    let fill_shapes = |doc: &anicraft_doc::Document| -> Vec<Option<Paint>> {
+        doc.timeline(0).layers[0].keyframes[0].elements.iter().filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s.fill.clone()) } else { None }).collect()
+    };
+
+    let (doc, report) = import_one_shape(&format!(r#"<DOMShape><fills>{pattern}{red}</fills><edges><Edge fillStyle1="1" edges="{closed}"/></edges></DOMShape>"#));
+    assert_eq!(fill_shapes(&doc), vec![Some(Paint::Solid(Rgba::hex(0xff0000)))], "unusable first, renderable later: the later one is kept, once");
+    assert_eq!(report.skipped.get("fills of a kind AniCraft doesn't know (left out)"), Some(&1), "the unusable one is still reported");
+
+    let (doc, report) = import_one_shape(&format!(r#"<DOMShape><fills>{red}{pattern}</fills><edges><Edge fillStyle1="1" edges="{closed}"/></edges></DOMShape>"#));
+    assert_eq!(fill_shapes(&doc), vec![Some(Paint::Solid(Rgba::hex(0xff0000)))], "renderable first, unusable later: the first is kept, once");
+    assert!(!report.skipped.contains_key("fills of a kind AniCraft doesn't know (left out)"), "{:?}", report.skipped);
+}
+
+/// A stroke index with no definition element doesn't consume the index either: a later stroke
+/// definition of the same index is kept, and the reverse order keeps the first one only.
+#[test]
+fn a_repeated_stroke_index_keeps_the_first_usable_definition_in_either_order() {
+    let solid = |color: &str| format!(r##"<StrokeStyle index="1"><SolidStroke weight="3"><fill><SolidColor color="{color}"/></fill></SolidStroke></StrokeStyle>"##);
+    let empty = r#"<StrokeStyle index="1"/>"#;
+    let edges = r#"<edges><Edge strokeStyle="1" edges="!0 0|2000 0"/></edges>"#;
+    let stroke_colors = |doc: &anicraft_doc::Document| -> Vec<Option<Rgba>> {
+        doc.timeline(0).layers[0].keyframes[0].elements.iter().filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s.stroke.as_ref().map(|st| st.color)) } else { None }).collect()
+    };
+
+    let (doc, _) = import_one_shape(&format!("<DOMShape><strokes>{empty}{}</strokes>{edges}</DOMShape>", solid("#112233")));
+    assert_eq!(stroke_colors(&doc), vec![Some(Rgba::hex(0x112233))], "no definition first, usable later: the later one is kept, once");
+
+    let (doc, _) = import_one_shape(&format!("<DOMShape><strokes>{}{}</strokes>{edges}</DOMShape>", solid("#112233"), solid("#445566")));
+    assert_eq!(stroke_colors(&doc), vec![Some(Rgba::hex(0x112233))], "usable first: the first is kept, once");
+}
+
 /// Many stroke styles, each drawn by its own edge, plus a second edge for the first style after
 /// the others. Each style imports once, in first-definition order, and its path keeps its edges
 /// in drawing order: the second edge is a separate run because it doesn't continue the first.
