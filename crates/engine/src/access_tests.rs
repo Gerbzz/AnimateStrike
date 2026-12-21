@@ -216,16 +216,17 @@ fn marker_program(dir: &Path, marker: &Path) -> PathBuf {
     }
 }
 
-/// An agent cannot name an ffmpeg outside the roots: `Session::execute` refuses before anything
-/// is started. A program inside the roots, and the bare name looked up on PATH, still pass.
+/// Under roots an agent cannot name the ffmpeg that runs: `Session::execute` refuses before
+/// anything is started, whether the program is outside the roots or inside them. Binary
+/// selection is the operator's (`ANICRAFT_FFMPEG`, else PATH). Omitted, the command runs as before.
 #[test]
-fn ffmpeg_outside_the_roots_is_refused_before_anything_starts() {
+fn ffmpeg_named_by_the_caller_is_refused_before_anything_starts() {
     let (s, roots) = scratch("ffmpeg");
     let (work, out, secret) = (s.0.join("work"), s.0.join("out"), s.0.join("secret"));
     let marker = secret.join("ran");
     let evil = marker_program(&secret, &marker);
+    let inside = marker_program(&work, &marker);
     std::fs::write(work.join("clip.mp4"), b"not a video").unwrap();
-    std::fs::write(work.join("ok-ffmpeg"), b"not a real ffmpeg").unwrap();
     let mut session = Session::default();
     session.execute("draw.rect", &json!({"x": 1, "y": 1, "w": 9, "h": 9})).unwrap();
 
@@ -234,24 +235,24 @@ fn ffmpeg_outside_the_roots_is_refused_before_anything_starts() {
     let clip = json!({"path": text(&work.join("clip.mp4")), "ffmpeg": text(&evil), "confirm": true});
     for (id, params) in [("file.export_video", &dest), ("file.import_video", &clip), ("file.video_info", &clip), ("layer.set_video", &clip)] {
         let e = session.execute(id, params).unwrap_err().to_string();
-        assert!(e.contains("param 'ffmpeg'") && e.contains("automation read root"), "{id}: {e}");
+        assert!(e.contains("param 'ffmpeg'") && e.contains("operator configuration"), "{id}: {e}");
         assert!(!marker.exists(), "{id} must not start the program");
     }
 
-    // Inside the roots the access check passes; the file is not ffmpeg, so the command fails later.
-    let e = session.execute("file.export_video", &json!({"path": text(&out.join("a.webm")), "ffmpeg": text(&work.join("ok-ffmpeg")), "confirm": true})).unwrap_err().to_string();
-    assert!(!e.contains("automation") && !e.contains("param 'ffmpeg'"), "{e}");
+    // Inside the roots is refused too: the program is not the assistant's to pick.
+    let dest_inside = json!({"path": text(&out.join("a.webm")), "ffmpeg": text(&inside), "confirm": true});
+    let e = session.execute("file.export_video", &dest_inside).unwrap_err().to_string();
+    assert!(e.contains("param 'ffmpeg'") && e.contains("operator configuration"), "{e}");
     assert!(!marker.exists());
-    assert!(access::check_params("file.export_video", &json!({"path": text(&out.join("a.webm")), "ffmpeg": "ffmpeg"})).is_ok(), "bare default name is looked up on PATH");
-    assert!(access::check_params("file.import_video", &json!({"path": text(&work.join("clip.mp4")), "ffmpeg": "ffmpeg"})).is_ok());
+    assert!(!out.join("a.webm").exists());
     assert!(access::check_params("file.export_video", &json!({"path": text(&out.join("a.webm"))})).is_ok(), "omitted: ANICRAFT_FFMPEG or PATH");
 }
 
-/// Under roots, only the default ffmpeg name is looked up on PATH. Any other bare name (bash,
-/// python3, a made-up program) is refused before spawn. `video::program` does not trim, so the
-/// allowed spelling is the untrimmed default name.
+/// Under roots a caller-supplied `ffmpeg` is refused whatever it names, for all four commands:
+/// the default name, another bare name, a path inside or outside the roots, and Windows spellings
+/// (plain strings, so the same on every platform). Empty and whitespace-only values are omitted.
 #[test]
-fn under_roots_only_the_default_ffmpeg_name_is_looked_up_on_path() {
+fn under_roots_a_caller_supplied_ffmpeg_is_refused_whatever_it_names() {
     let (s, roots) = scratch("ffmpeg-name");
     let (work, out) = (s.0.join("work"), s.0.join("out"));
     std::fs::write(work.join("clip.mp4"), b"not a video").unwrap();
@@ -261,38 +262,33 @@ fn under_roots_only_the_default_ffmpeg_name_is_looked_up_on_path() {
     let _g = access::confine(roots);
     let dest = text(&out.join("a.webm"));
     let clip = text(&work.join("clip.mp4"));
-    for name in ["bash", "sh", "python3", "evil-ffmpeg"] {
-        let e = access::check_params("file.export_video", &json!({"path": dest, "ffmpeg": name})).unwrap_err();
-        assert!(e.starts_with("param 'ffmpeg':") && e.contains("default ffmpeg"), "{name}: {e}");
-        let e = access::check_params("file.import_video", &json!({"path": clip, "ffmpeg": name})).unwrap_err();
-        assert!(e.starts_with("param 'ffmpeg':") && e.contains("default ffmpeg"), "{name}: {e}");
+    let inside = text(&work.join("tool"));
+    let outside = text(&s.0.join("secret").join("tool"));
+    let refused = [
+        "ffmpeg", "ffmpeg.exe", "FFMPEG.EXE", " ffmpeg", "ffmpeg ", "bash", "sh", "python3", "/bin/sh", "evil-ffmpeg",
+        "C:\\read\\tool", "C:\\read\\tool.exe", "ffmpeg.exe", inside.as_str(), outside.as_str(),
+    ];
+    for id in ["file.export_video", "file.import_video", "file.video_info", "layer.set_video"] {
+        let path = if id == "file.export_video" { &dest } else { &clip };
+        for name in &refused {
+            let e = access::check_params(id, &json!({"path": path, "ffmpeg": name})).unwrap_err();
+            assert!(e.starts_with("param 'ffmpeg':") && e.contains("operator configuration"), "{id} {name:?}: {e}");
+        }
+        for empty in ["", "  ", "\t"] {
+            assert!(access::check_params(id, &json!({"path": path, "ffmpeg": empty})).is_ok(), "{id} {empty:?}: empty is omitted");
+        }
     }
-    // Dispatch: bash is not started (the command never runs).
+
+    // Dispatch: nothing is started, so the output is never written.
     for (id, params) in [
         ("file.export_video", json!({"path": dest, "ffmpeg": "bash", "confirm": true})),
         ("file.import_video", json!({"path": clip, "ffmpeg": "python3", "confirm": true})),
         ("file.video_info", json!({"path": clip, "ffmpeg": "sh"})),
-        ("layer.set_video", json!({"path": clip, "ffmpeg": "evil-ffmpeg"})),
+        ("layer.set_video", json!({"path": clip, "ffmpeg": "C:\\read\\tool.exe"})),
     ] {
         let e = session.execute(id, &params).unwrap_err().to_string();
-        assert!(e.contains("param 'ffmpeg'") && e.contains("default ffmpeg"), "{id}: {e}");
+        assert!(e.contains("param 'ffmpeg'") && e.contains("operator configuration"), "{id}: {e}");
         assert!(!out.join("a.webm").exists(), "{id} must not start the program");
-    }
-    assert!(access::check_params("file.export_video", &json!({"path": dest, "ffmpeg": "ffmpeg"})).is_ok());
-    assert!(access::check_params("file.export_video", &json!({"path": dest, "ffmpeg": ""})).is_ok(), "empty is omitted");
-    assert!(access::check_params("file.export_video", &json!({"path": dest, "ffmpeg": "  "})).is_ok(), "whitespace is omitted");
-    // Spawn uses the untrimmed value: a padded name is not the default.
-    let e = access::check_params("file.export_video", &json!({"path": dest, "ffmpeg": " ffmpeg"})).unwrap_err();
-    assert!(e.contains("default ffmpeg"), "{e}");
-    #[cfg(windows)]
-    {
-        assert!(access::check_params("file.export_video", &json!({"path": dest, "ffmpeg": "ffmpeg.exe"})).is_ok());
-        assert!(access::check_params("file.export_video", &json!({"path": dest, "ffmpeg": "FFMPEG.EXE"})).is_ok());
-    }
-    #[cfg(not(windows))]
-    {
-        let e = access::check_params("file.export_video", &json!({"path": dest, "ffmpeg": "ffmpeg.exe"})).unwrap_err();
-        assert!(e.contains("default ffmpeg"), "{e}");
     }
     drop(_g);
     assert!(access::check_params("file.export_video", &json!({"path": dest, "ffmpeg": "bash"})).is_ok(), "no confinement");
