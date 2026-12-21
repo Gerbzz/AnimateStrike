@@ -76,7 +76,7 @@ pub struct Merged {
     pub strokes: Vec<Piece>,
 }
 
-/// Merges `items` (bottom to top). `None` when there is too much to merge at once.
+/// Merges `items` (bottom to top). `None` when the merge is too large or its faces cannot be classified reliably.
 pub fn merge(items: &[Item]) -> Option<Merged> {
     merge_with(items, None)
 }
@@ -129,13 +129,15 @@ fn merge_with(items: &[Item], cutter: Option<&Path>) -> Option<Merged> {
     }
     let splits = cut(&segs)?;
     let map = Map::build(&segs, &splits);
-    let faces = map.faces();
+    let regions: Vec<_> = items.iter().enumerate().map(|(i, it)| Region::new(&segs, i, it.fill.is_some())).collect();
+    let cutter = Region::new(&segs, CUTTER, cutter.is_some() && map.edges.iter().any(|e| e.strokes.contains(&CUTTER)));
+    let faces = map.faces(&regions, &cutter)?;
     // Snapping moves the pieces a little. Where two leave a crossing almost along each other,
     // that can make them cross again with no vertex there, and then the map's faces are not
     // the drawing's regions: a fill's inside reads as outside and the fill is dropped (#308,
     // a drawing vanishing under a new brush stroke). Such a map is refused, so the caller
     // keeps the artwork whole instead.
-    faces.planar.then(|| map.output(items, &segs, faces))
+    faces.planar.then(|| map.output(items, &segs, faces, &regions, &cutter))
 }
 
 // ----- points and curves ------------------------------------------------------------------------
@@ -262,12 +264,16 @@ fn flatten_into(c: &Cubic, line: bool, out: &mut Vec<P>) {
     }
 }
 
+fn line_parameter(a: P, b: P, p: P) -> f64 {
+    let d = b.sub(a);
+    let l2 = d.dot(d);
+    if l2 > 1e-24 { (p.sub(a).dot(d) / l2).clamp(0.0, 1.0) } else { 0.0 }
+}
+
 /// The parameter on `c` nearest `p`, and the distance.
 fn nearest(c: &Cubic, line: bool, p: P) -> (f64, f64) {
     if line {
-        let d = c[3].sub(c[0]);
-        let l2 = d.dot(d);
-        let t = if l2 > 1e-24 { (p.sub(c[0]).dot(d) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        let t = line_parameter(c[0], c[3], p);
         return (t, eval(c, t).dist(p));
     }
     const N: usize = 32;
@@ -706,7 +712,7 @@ impl Map {
     }
 
     /// Faces: every cycle of halves, its polygon and signed area; which face each half bounds.
-    fn faces(&self) -> Faces {
+    fn faces(&self, regions: &[Region], cutter: &Region) -> Option<Faces> {
         let n = self.edges.len() * 2;
         let mut cycle_of = vec![usize::MAX; n];
         let mut cycles: Vec<Vec<Half>> = Vec::new();
@@ -724,7 +730,13 @@ impl Map {
             cycles.push(cyc);
         }
         let polys: Vec<Vec<P>> = cycles.iter().map(|c| self.polygon(c)).collect();
-        let area: Vec<f64> = polys.iter().map(|p| signed_area(p)).collect();
+        // An isolated open stroke walks every edge in both directions. Flattening
+        // reversed curves can leave a tiny positive area, but there is no face.
+        let area: Vec<f64> = cycles
+            .iter()
+            .enumerate()
+            .map(|(i, cycle)| if cycle.iter().all(|&h| cycle_of[h ^ 1] == i) { 0.0 } else { signed_area(&polys[i]) })
+            .collect();
         // Components, to find which face holds each component's outside.
         let mut comp = Dsu::new(self.verts.len());
         for e in &self.edges {
@@ -755,7 +767,15 @@ impl Map {
             }
         }
         let face_of_half = cycle_of.iter().map(|&c| face_of_cycle.get(c).copied().flatten()).collect();
-        let samples = faces.iter().map(|f| interior_point(&f.iter().map(|&c| polys[c].as_slice()).collect::<Vec<_>>())).collect();
+        // An unclassifiable face must decline the merge, just like a non-planar map.
+        // Treating it as empty would remove that part of the drawing.
+        let samples = faces
+            .iter()
+            .map(|f| {
+                let loops: Vec<_> = f.iter().map(|&c| polys[c].as_slice()).collect();
+                interior_point(&loops, regions, cutter)
+            })
+            .collect::<Option<Vec<_>>>()?;
         // Euler's formula, one connected part at a time: vertices − edges + cycles = 2 exactly
         // when the halves round each vertex are in an order a drawing in the plane can have.
         let mut euler: HashMap<usize, i64> = HashMap::new();
@@ -775,7 +795,7 @@ impl Map {
             *euler.entry(c).or_default() += 1;
         }
         let planar = euler.values().all(|&x| x == 2);
-        Faces { face_of_half, samples, planar }
+        Some(Faces { face_of_half, samples, planar })
     }
 
     fn polygon(&self, cycle: &[Half]) -> Vec<P> {
@@ -789,17 +809,13 @@ impl Map {
         pts
     }
 
-    fn output(&self, items: &[Item], segs: &[Seg], faces: Faces) -> Merged {
+    fn output(&self, items: &[Item], segs: &[Seg], faces: Faces, regions: &[Region], cutter: &Region) -> Merged {
         let Faces { face_of_half, samples, .. } = faces;
         let face = |h: Half| face_of_half.get(h).copied().flatten();
         // Which fill items cover each face, bottom to top.
-        let regions: Vec<Region> = (0..items.len()).map(|i| Region::new(segs, i, items.get(i).is_some_and(|it| it.fill.is_some()))).collect();
         let covers: Vec<Vec<usize>> = samples
             .iter()
-            .map(|s| match s {
-                Some(p) => (0..items.len()).filter(|&i| regions[i].covers(*p, items[i].fill_rule)).collect(),
-                None => Vec::new(),
-            })
+            .map(|&p| (0..items.len()).filter(|&i| regions[i].covers(p, items[i].fill_rule)).collect())
             .collect();
         let fill_of = |f: usize| covers[f].last().and_then(|&i| items[i].fill.map(|s| (s, i)));
         // An edge's stroke shows unless a later fill covers both its sides.
@@ -816,7 +832,6 @@ impl Map {
             .collect();
         // The cutter's edges divide like a stroke that never shows.
         let cut_edge: Vec<bool> = self.edges.iter().map(|e| e.strokes.contains(&CUTTER)).collect();
-        let cutter = Region::new(segs, CUTTER, cut_edge.contains(&true));
         // Faces of one fill with no stroke between them are one region.
         let mut group = Dsu::new(samples.len());
         for (e, stroke) in stroke_of.iter().enumerate() {
@@ -835,7 +850,7 @@ impl Map {
         let mut top: HashMap<usize, (u32, usize, bool)> = HashMap::new();
         for (f, sample) in samples.iter().enumerate() {
             if let (Some(g), Some((style, item))) = (gid(Some(f)), fill_of(f)) {
-                let inside = sample.is_some_and(|p| cutter.covers(p, FillRule::EvenOdd));
+                let inside = cutter.covers(*sample, FillRule::EvenOdd);
                 let t = top.entry(g).or_insert((style, item, inside));
                 t.1 = t.1.max(item);
             }
@@ -872,7 +887,7 @@ impl Map {
                 }
             }
         }
-        self.strokes(items, &stroke_of, &cut_edge, &cutter, segs, &mut out);
+        self.strokes(items, &stroke_of, &cut_edge, cutter, segs, &mut out);
         out
     }
 
@@ -1005,7 +1020,7 @@ fn joined(a: &[[f64; 2]], b: &[[f64; 2]]) -> Vec<[f64; 2]> {
 struct Faces {
     face_of_half: Vec<Option<usize>>,
     /// A point inside each face.
-    samples: Vec<Option<P>>,
+    samples: Vec<P>,
     /// The map can be drawn in the plane as it is, so its faces are the drawing's regions.
     planar: bool,
 }
@@ -1098,36 +1113,68 @@ fn inside(poly: &[P], p: P) -> bool {
     c
 }
 
-/// A point well inside the region the polygons bound (even-odd): the middle of the widest span
-/// along a few horizontal lines.
-fn interior_point(polys: &[&[P]]) -> Option<P> {
-    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-    for p in polys.iter().flat_map(|p| p.iter()) {
-        lo = lo.min(p.y);
-        hi = hi.max(p.y);
-    }
-    let mut best: Option<(f64, P)> = None;
-    for k in 1..=9 {
-        let y = lo + (hi - lo) * f64::from(k) / 10.0;
-        let mut xs: Vec<f64> = Vec::new();
-        for poly in polys {
-            let n = poly.len();
-            for i in 0..n {
-                let (a, b) = (poly[i], poly[(i + 1) % n]);
+/// A wide span can lie right along a step in the face (#960). Rank its midpoint by
+/// distance to every side, including holes, and to the unsnapped outlines used for
+/// winding. The choice is independent of the colours and of which items cover it.
+fn interior_point(polys: &[&[P]], regions: &[Region], cutter: &Region) -> Option<P> {
+    let mut best = None;
+    let mut clearance = 0.0;
+    let mut xs = Vec::new();
+    // One candidate per scanline keeps distance checks bounded even for many holes.
+    for vertical in [false, true] {
+        let axes = |p: P| if vertical { P::new(p.y, p.x) } else { p };
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for &p in polys.iter().flat_map(|p| p.iter()) {
+            lo = lo.min(axes(p).y);
+            hi = hi.max(axes(p).y);
+        }
+        for k in [5, 4, 6, 3, 7, 2, 8, 1, 9] {
+            let y = lo + (hi - lo) * f64::from(k) / 10.0;
+            xs.clear();
+            // Map::polygon includes the closing point.
+            for edge in polys.iter().flat_map(|poly| poly.windows(2)) {
+                let (a, b) = (axes(edge[0]), axes(edge[1]));
                 if (a.y > y) != (b.y > y) {
                     xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
                 }
             }
-        }
-        xs.sort_by(f64::total_cmp);
-        for [x0, x1] in xs.as_chunks::<2>().0 {
-            let width = x1 - x0;
-            if width > 1e-6 && best.is_none_or(|b| width > b.0) {
-                best = Some((width, P::new(0.5 * (x0 + x1), y)));
+            xs.sort_by(f64::total_cmp);
+            let spans = xs.as_chunks::<2>().0.iter().map(|[a, b]| (b - a, (a + b) * 0.5));
+            let Some((width, x)) = spans.max_by(|a, b| a.0.total_cmp(&b.0)) else { continue };
+            if width <= 2.0 * clearance {
+                continue;
+            }
+            let p = axes(P::new(x, y));
+            let distance = |a: P, b: P| a.lerp(b, line_parameter(a, b, p)).dist(p);
+            let mut d = width * 0.5;
+            for edge in polys.iter().flat_map(|poly| poly.windows(2)) {
+                d = d.min(distance(edge[0], edge[1]));
+            }
+            if d <= clearance {
+                continue;
+            }
+            for r in regions.iter().chain([cutter]) {
+                if p.x + d < r.lo.x || p.x - d > r.hi.x || p.y + d < r.lo.y || p.y - d > r.hi.y {
+                    continue;
+                }
+                for &(a, b) in &r.lines {
+                    d = d.min(distance(a, b));
+                }
+            }
+            // Leave room for roundoff in the intersection and projection at this scale.
+            let roundoff = 16.0 * f64::EPSILON * p.x.abs().max(p.y.abs()).max(1.0);
+            if d > clearance && d > roundoff {
+                best = Some(p);
+                clearance = d;
+                // Beyond the snapping and flattening distances there is no need to
+                // search further. Narrow faces can still have a clear interior.
+                if d > TOL + FLAT_FILL {
+                    return best;
+                }
             }
         }
     }
-    best.map(|b| b.1)
+    best
 }
 
 /// One item's fill outline, flattened, for winding tests.

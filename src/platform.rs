@@ -645,7 +645,40 @@ pub fn load_thumbnail(key: &str) -> Option<Vec<u8>> {
     #[cfg(target_arch = "wasm32")]
     return crate::web::storage_get(&format!("anicraft.thumb.{key}")).and_then(|t| anicraft_engine::doc::base64_decode(&t));
     #[cfg(not(target_arch = "wasm32"))]
-    config_dir().and_then(|d| std::fs::read(d.join("Thumbnails").join(format!("{key}.png"))).ok()) // i18n-exempt: a folder name
+    config_dir().and_then(|d| read_thumbnail_file(&d.join("Thumbnails").join(format!("{key}.png")))) // i18n-exempt: a folder name
+}
+
+/// The most a picture file beside a recent file or a template may weigh: they are at most
+/// 240x135 PNGs, so anything bigger is not one of ours.
+pub(crate) const MAX_THUMBNAIL_BYTES: u64 = 1 << 20;
+
+/// A start-screen picture file's bytes, or `None` when it can't be read or is over
+/// [`MAX_THUMBNAIL_BYTES`]. It reads at most one byte past the cap: that extra byte is what tells
+/// a file of exactly the cap (kept) from a bigger one (refused), and nothing beyond it is read,
+/// so a huge or sparse file in a shared template folder can't exhaust memory before the PNG
+/// decoder's own limits apply.
+pub fn read_thumbnail_file(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(MAX_THUMBNAIL_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    u64::try_from(bytes.len()).is_ok_and(|n| n <= MAX_THUMBNAIL_BYTES).then_some(bytes)
+}
+
+/// Whether a recent file has a picture kept at all, whether or not it can be shown: a stored
+/// value under its key on the web, or a `Thumbnails/<key>.png` file beside the settings on the
+/// desktop. Reads no picture bytes, so an oversized or undecodable one still counts as present.
+pub fn thumbnail_present(key: &str) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::storage_get(&format!("anicraft.thumb.{key}")).is_some();
+    #[cfg(not(target_arch = "wasm32"))]
+    config_dir().is_some_and(|d| thumbnail_file_present(&d.join("Thumbnails").join(format!("{key}.png")))) // i18n-exempt: a folder name
+}
+
+/// Whether `path` exists as a file, judged from its metadata alone: a picture [`read_thumbnail_file`]
+/// refuses (too big, or unreadable) still counts as present.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn thumbnail_file_present(path: &Path) -> bool {
+    path.metadata().is_ok_and(|m| m.is_file())
 }
 
 /// Keeps a recent file's picture (a small PNG) for the start screen.
@@ -1732,5 +1765,38 @@ mod tests {
         assert_eq!(data_home_for(&with(Some("relative"))), Some(PathBuf::from("/home/a b/.local/share")), "a relative XDG_DATA_HOME is ignored");
         // This test process is not portable: no marker beside the test binary.
         assert_eq!(placement().portable, None);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_thumbnail_file_over_the_cap_is_skipped_not_loaded() {
+        let dir = std::env::temp_dir().join(format!("anicraft-thumb-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (small, big) = (dir.join("small.png"), dir.join("big.png"));
+        std::fs::write(&small, b"tiny").unwrap();
+        std::fs::write(&big, vec![0u8; MAX_THUMBNAIL_BYTES as usize + 1]).unwrap();
+        assert_eq!(read_thumbnail_file(&small), Some(b"tiny".to_vec()));
+        assert_eq!(read_thumbnail_file(&big), None, "over the cap");
+        assert_eq!(read_thumbnail_file(&dir.join("missing.png")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_thumbnail_file_that_cannot_be_shown_is_still_present() {
+        let dir = std::env::temp_dir().join(format!("anicraft-thumb-present-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (small, big, missing) = (dir.join("small.png"), dir.join("big.png"), dir.join("missing.png"));
+        std::fs::write(&small, b"tiny").unwrap();
+        std::fs::write(&big, vec![0u8; MAX_THUMBNAIL_BYTES as usize + 1]).unwrap();
+        // Over the cap: not shown, but its file is there, so it must not be treated as absent.
+        assert_eq!(read_thumbnail_file(&big), None);
+        assert!(thumbnail_file_present(&big), "an oversized picture is present");
+        assert!(read_thumbnail_file(&small).is_some());
+        assert!(thumbnail_file_present(&small));
+        assert_eq!(read_thumbnail_file(&missing), None);
+        assert!(!thumbnail_file_present(&missing), "a missing picture is absent");
+        assert!(!thumbnail_file_present(&dir), "a folder is not a picture");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

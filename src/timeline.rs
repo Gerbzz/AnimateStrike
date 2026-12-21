@@ -2957,6 +2957,44 @@ mod tests {
     }
 
     #[test]
+    fn timeline_context_menus_close_on_window_focus_loss() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+        app.show_panel(crate::dock::Panel::Timeline);
+        settle(&ctx, &mut app);
+        let (cells, x0, cell_w, scroll) = ctx.data(|d| d.get_temp::<(Rect, f32, f32, f32)>(egui::Id::unique("tl_geometry"))).expect("the timeline drew");
+        let x = x0 + (0.5 - scroll) * cell_w;
+
+        let focus = |app: &mut App, focused| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 940.0))),
+                focused,
+                events: vec![Event::WindowFocused(focused)],
+                ..Default::default()
+            };
+            eframe::App::raw_input_hook(app, &ctx, &mut input);
+            ctx.run_ui(input, |ui| app.frame(ui)).textures_delta.clear();
+        };
+
+        for (menu, y) in [("frame cell", cells.center().y), ("ruler", cells.top() - RULER_H / 2.0)] {
+            let at = pos2(x, y);
+            let secondary = |pressed| Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+            frame(&ctx, &mut app, vec![Event::PointerMoved(at)], Modifiers::NONE);
+            frame(&ctx, &mut app, vec![secondary(true)], Modifiers::NONE);
+            frame(&ctx, &mut app, vec![secondary(false)], Modifiers::NONE);
+            settle(&ctx, &mut app);
+            assert!(egui::Popup::is_any_open(&ctx), "{menu} menu opened");
+
+            let before = (app.s.frame, app.s.history_len());
+            focus(&mut app, false);
+            assert!(!egui::Popup::is_any_open(&ctx), "{menu} menu closed on focus loss");
+            focus(&mut app, true);
+            assert!(!egui::Popup::is_any_open(&ctx), "{menu} menu stayed closed on refocus");
+            assert_eq!((app.s.frame, app.s.history_len()), before);
+        }
+    }
+
+    #[test]
     fn the_ruler_playhead_stops_at_the_last_frame_with_material() {
         assert_eq!(playhead_target(26, 8), 7);
         assert_eq!(playhead_target(3, 8), 3);

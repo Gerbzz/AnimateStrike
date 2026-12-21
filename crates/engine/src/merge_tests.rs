@@ -410,3 +410,86 @@ fn merged_fills_leave_no_line_of_the_stage_between_them() {
     }
     assert!(worst < 0.01, "the stage shows through: {worst}");
 }
+
+// #960: two black rectangles form an L. The last rectangle fills its corner.
+fn adjoining_fills(x: f32, y: f32, width: f32) -> Session {
+    let mut s = blank();
+    for (x, y, w, color) in [(x, y + 1.0, width, "#000000"), (x + width - 1.0, y, 1.0, "#000000"), (x, y, width - 1.0, "#0000ff")] {
+        run(&mut s, "draw.rect", json!({"x": x, "y": y, "w": w, "h": 1, "fill": color, "stroke": null}));
+    }
+    s
+}
+
+fn assert_raw_fill(s: &Session, x: f32, y: f32, color: Rgba) {
+    let at = anicraft_geom::Vec2::new(x, y);
+    let paints: Vec<_> = s
+        .visible_elements()
+        .into_iter()
+        .filter_map(|e| match &e.kind {
+            ElementKind::Shape(sh) if sh.merge && sh.path.contains(at, &e.transform, sh.fill_rule) => sh.fill.clone(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paints, [Paint::Solid(color)], "raw coverage at {at:?}");
+}
+
+fn scale_and_settle(y: f32, updates: &[f32]) {
+    let mut s = adjoining_fills(100.0, y, 3.0);
+    run(&mut s, "edit.select_all", json!({}));
+    s.begin_gesture("Scale");
+    for k in updates {
+        run(&mut s, "element.set_transform", json!({"sx": k, "sy": k}));
+        run(&mut s, "draw.float", json!({}));
+    }
+    s.end_gesture();
+    // Sample the interior of each cell after scaling about (101.5, y + 1).
+    let check = |s: &Session| {
+        for dx in [-10.0, 0.0, 10.0] {
+            assert_raw_fill(s, 101.5 + dx, y + 6.0, Rgba::BLACK);
+            assert_raw_fill(s, 101.5 + dx, y - 4.0, if dx > 0.0 { Rgba::BLACK } else { Rgba::hex(0x0000ff) });
+        }
+    };
+    check(&s);
+    run(&mut s, "element.pick", json!({"x": 50, "y": 50}));
+    assert!(s.floating.is_none());
+    check(&s);
+}
+
+#[test]
+fn adjoining_fills_survive_scale_commit() {
+    scale_and_settle(408.96, &[10.0]);
+}
+
+#[test]
+fn adjoining_fills_survive_incremental_scale_commit() {
+    // The live Properties field updates as each digit of 1000% is typed.
+    scale_and_settle(2.97, &[0.01, 0.1, 1.0, 10.0]);
+}
+
+// Put a tiny gap along the shared edge, as separate transforms can do.
+fn offset_inset() -> Session {
+    let mut s = adjoining_fills(0.0, 0.0, 23.0);
+    run(&mut s, "element.translate", json!({"dx": 0, "dy": -1.0 / 16_384.0}));
+    run(&mut s, "edit.deselect", json!({}));
+    assert_raw_fill(&s, 22.5, 0.5, Rgba::BLACK);
+    s
+}
+
+#[test]
+fn adjoining_fills_survive_a_distant_paint_brush_stroke() {
+    let mut s = offset_inset();
+    run(&mut s, "draw.brush", json!({"points": [[1, 0.5], [3, 0.5]], "as_stroke": true, "size": 0.2, "color": "#00ff00"}));
+    assert_raw_fill(&s, 22.5, 0.5, Rgba::BLACK);
+    assert!(shapes(&s).iter().any(|sh| sh.merge && sh.stroke.is_some()));
+}
+
+#[test]
+fn adjoining_fills_survive_a_distant_anchor_edit() {
+    let mut s = offset_inset();
+    let y = -1.0 / 16_384.0;
+    let moved = run(&mut s, "raw.move_point", json!({"x": 0, "y": y, "to_x": 0.5, "to_y": y, "merge": false}));
+    let ids: Vec<_> = moved["points"].as_array().unwrap().iter().map(|p| &p[0]).collect();
+    assert_raw_fill(&s, 22.5, 0.5, Rgba::BLACK);
+    run(&mut s, "raw.merge", json!({"ids": ids}));
+    assert_raw_fill(&s, 22.5, 0.5, Rgba::BLACK);
+}

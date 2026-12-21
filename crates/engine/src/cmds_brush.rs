@@ -130,7 +130,7 @@ pub(crate) fn paint_region(s: &mut Session, mode: PaintMode, start: Vec2, object
         // The fill's own rule, as even-odd loops.
         return Ok(Region::Clip(planar::union(&[(&path, rule)]).ok_or_else(too_much)?));
     }
-    Ok(match merge::enclosed_area(&els, start) {
+    Ok(match merge::try_enclosed_area(&els, start).ok_or_else(too_much)? {
         Some(area) => Region::Clip(area),
         None => Region::Empty,
     })

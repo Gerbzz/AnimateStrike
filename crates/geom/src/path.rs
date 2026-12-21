@@ -96,6 +96,9 @@ impl Path {
                 if !nums.is_empty() {
                     return Err("Z takes no numbers".into());
                 }
+                if cmds.len() >= MAX_PATH_CMDS {
+                    return Err(format!("path has more than {MAX_PATH_CMDS} commands"));
+                }
                 cmds.push(PathCmd::Close);
                 return Ok(());
             }
@@ -931,6 +934,9 @@ mod tests {
             assert!(Path::from_svg(bad).is_err(), "{bad}");
         }
         assert_eq!(Path::from_svg("").unwrap(), Path::new());
+        // A string of only Z commands is capped like every other command.
+        assert_eq!(Path::from_svg(&"Z".repeat(MAX_PATH_CMDS)).unwrap().cmds.len(), MAX_PATH_CMDS);
+        assert!(Path::from_svg(&"Z".repeat(MAX_PATH_CMDS + 1)).is_err());
         assert_eq!(Path::from_svg("M1,2 L3,4 5,6 z").unwrap().cmds.len(), 4);
         assert_eq!(Path::from_svg("M1e-3 2E+2").unwrap().cmds[0], PathCmd::MoveTo(Vec2::new(1e-3, 200.0)));
     }
