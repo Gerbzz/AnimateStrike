@@ -3413,6 +3413,32 @@ pub(crate) fn stroke_only(tool: Tool) -> bool {
     matches!(tool, Tool::InkBottle | Tool::PaintBrush | Tool::Pencil | Tool::Line)
 }
 
+/// The fill swatch of a tool's options, and the one edit path every Fill row shares (ADR 0074):
+/// a solid colour or None is written into `st` here; a type, stops or bitmap comes back for
+/// `colour_panel::apply_set`, which the caller runs once `st` is in the app's style. `fills`: the
+/// tool always fills (the Paint Bucket and the Brush), so the swatch shows its paint whatever
+/// `use_fill` says and None is not theirs to choose.
+pub(crate) fn fill_swatch(ui: &mut egui::Ui, st: &mut anicraft_engine::ToolStyle, bitmaps: &[(u64, String)], fills: bool) -> Option<crate::colour_panel::FillEdit> {
+    // What new shapes, the Paint Bucket and the Brush pour, in the one colour picker with the
+    // fill's type.
+    let paint = st.fill_paint();
+    let (r, edit) = crate::colour_panel::swatch(ui, (st.use_fill || fills).then_some(&paint), bitmaps);
+    r.named(tr!("Fill colour")).on_hover_text(tr!("Fill: click for its colour and how clear it is, or a gradient or bitmap fill"));
+    let mut set = None;
+    match edit {
+        Some(crate::colour_panel::FillEdit::Solid(p)) => {
+            st.set_fill_color(Rgba::new(f32::from(p[0]) / 255.0, f32::from(p[1]) / 255.0, f32::from(p[2]) / 255.0, f32::from(p[3]) / 255.0));
+            st.use_fill = true;
+        }
+        Some(crate::colour_panel::FillEdit::None(n)) => st.use_fill = !n || fills,
+        other => set = other,
+    }
+    if let Some(what) = fill_kind_label(st.fill_paint.as_ref()) {
+        ui.label(text(Type::Caption, what)).on_hover_text(tr!("Set in the colour picker or picked with the Eyedropper. Choose Solid in the picker to fill with a colour again."));
+    }
+    set
+}
+
 fn tool_props(app: &mut App, ui: &mut egui::Ui) {
     if app.tool == Tool::Eraser {
         eraser_props(app, ui);
@@ -3440,22 +3466,7 @@ fn tool_props(app: &mut App, ui: &mut egui::Ui) {
         let bitmaps = crate::colour_panel::bitmaps(app);
         let mut set = None;
         row(ui, tr!("Fill"), |ui| {
-            // The fill swatch: what new shapes, the Paint Bucket and the Brush pour, in the one
-            // colour picker with the fill's type (ADR 0074).
-            let paint = st.fill_paint();
-            let (r, edit) = crate::colour_panel::swatch(ui, (st.use_fill || fills).then_some(&paint), &bitmaps);
-            r.named(tr!("Fill colour")).on_hover_text(tr!("Fill: click for its colour and how clear it is, or a gradient or bitmap fill"));
-            match edit {
-                Some(crate::colour_panel::FillEdit::Solid(p)) => {
-                    st.set_fill_color(Rgba::new(f32::from(p[0]) / 255.0, f32::from(p[1]) / 255.0, f32::from(p[2]) / 255.0, f32::from(p[3]) / 255.0));
-                    st.use_fill = true;
-                }
-                Some(crate::colour_panel::FillEdit::None(n)) => st.use_fill = !n || fills,
-                other => set = other,
-            }
-            if let Some(what) = fill_kind_label(st.fill_paint.as_ref()) {
-                ui.label(text(Type::Caption, what)).on_hover_text(tr!("Set in the colour picker or picked with the Eyedropper. Choose Solid in the picker to fill with a colour again."));
-            }
+            set = fill_swatch(ui, &mut st, &bitmaps, fills);
             if !fills {
                 crate::theme::checkbox(ui, &mut st.use_fill, "").named(tr!("Fill")).on_hover_text(tr!("Fill on/off"));
             }

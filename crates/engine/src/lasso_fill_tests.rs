@@ -104,6 +104,21 @@ fn a_loop_with_no_area_is_refused() {
     assert!(s.execute("paint.lasso_fill", &json!({"points": [[0, 0], [50, 0], [100, 0]]})).is_err());
 }
 
+/// With the fill swatch None, a lasso fill with no colour is refused and paints nothing; an
+/// explicit colour still paints, since the artist asked for it.
+#[test]
+fn a_lasso_fill_with_the_swatch_none_is_refused_not_painted() {
+    let mut s = Session::default();
+    s.style.use_fill = false;
+    let before = s.visible_elements().len();
+    let loop_pts = square(100.0, 100.0, 300.0, 200.0);
+    assert!(s.execute("paint.lasso_fill", &json!({"points": loop_pts.clone()})).is_err(), "no colour and the swatch is None");
+    assert_eq!(s.visible_elements().len(), before, "a refused fill paints nothing");
+    assert!(!covers(&s, Vec2::new(200.0, 150.0)));
+    run(&mut s, "paint.lasso_fill", json!({"points": loop_pts, "color": "#ff0000", "object": false}));
+    assert!(covers(&s, Vec2::new(200.0, 150.0)), "an explicit colour paints whatever the swatch says");
+}
+
 /// Whether a blue filled shape on the active layer covers `p`.
 fn blue_covers(s: &Session, p: Vec2) -> bool {
     s.visible_elements().iter().any(|e| {

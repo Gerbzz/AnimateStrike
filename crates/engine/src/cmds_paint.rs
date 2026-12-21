@@ -172,6 +172,9 @@ fn bucket(s: &mut Session, p: &Value) -> Result<Value> {
 /// paint mode places it as it places a brush stroke (Paint Selection and Paint Inside clip it),
 /// and off Object Drawing an opaque fill is one raw fill that merges with the drawing, while a
 /// translucent one stays its own shape and composites (as the Brush's washes do, ADR 0102).
+///
+/// With no `color`, a swatch set to None (`use_fill` off) refuses rather than pouring a colour
+/// the swatch shows as none; an explicit `color` always paints.
 fn lasso_fill(s: &mut Session, p: &Value) -> Result<Value> {
     let pts = clean_loop(&area_points_param(p, "points")?);
     if loop_is_degenerate(&pts) {
@@ -180,6 +183,9 @@ fn lasso_fill(s: &mut Session, p: &Value) -> Result<Value> {
     let mode_key = opt_str(p, "mode")?.unwrap_or("normal");
     let mode = PaintMode::from_key(mode_key).ok_or_else(|| EngineError::Param(format!("unknown paint mode '{mode_key}' (normal, fills, behind, selection or inside)")))?;
     let color = opt_color(p, "color")?.map(Paint::Solid);
+    if color.is_none() && !s.style.use_fill {
+        return Err(EngineError::State("the fill swatch is None, so there is no fill colour to paint with; give a colour, or turn the fill on in the fill swatch".into()));
+    }
     let object = crate::cmds_draw::object_param(s, p)?;
     let mut path = Path::new();
     for (i, &q) in pts.iter().enumerate() {
