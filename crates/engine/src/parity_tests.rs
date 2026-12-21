@@ -232,6 +232,59 @@ fn paint_inside_empty_areas() {
     assert!(area_in(&t, 0xff0000) > 1000.0, "the empty stage took the paint");
 }
 
+// Two almost concentric arcs exhaust the planar crossing search (planar_tests).
+// Load them as raw outlines alongside a small closed box, bypassing draw-time merge.
+fn refused_inside(command: &str, points: Value) {
+    let mut s = blank(false);
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 100, "h": 100, "fill": null, "stroke": "#000000"}));
+    for r in [5000.0, 5000.3] {
+        let mut path = anicraft_geom::Path::new();
+        let k = 0.552_284_8 * r;
+        path.move_to(Vec2::new(r, 0.0)).cubic_to(Vec2::new(r, k), Vec2::new(k, r), Vec2::new(0.0, r));
+        let id = anicraft_doc::ElementId(s.doc.alloc_id());
+        let kf = s.editable_keyframe().unwrap();
+        let mut e = (*kf.elements[0]).clone();
+        e.id = id;
+        e.transform = Affine::IDENTITY;
+        if let ElementKind::Shape(sh) = &mut e.kind {
+            sh.path = std::sync::Arc::new(path);
+        }
+        kf.elements.push(std::sync::Arc::new(e));
+    }
+    let before = s.doc.clone();
+    for (object, color) in [(true, "#ff0000"), (false, "#ff000080"), (false, "#ff0000")] {
+        let result = s.execute(command, &json!({"points": points, "mode": "inside", "object": object, "color": color, "size": 12}));
+        assert!(matches!(result, Err(crate::EngineError::State(_))), "{result:?}");
+        assert_eq!(top_at(&s, Vec2::new(140.0, 50.0)), None);
+        assert_eq!(s.doc, before);
+    }
+}
+
+#[test]
+fn brush_refused_inside_does_not_paint_behind() {
+    refused_inside("draw.brush", json!([[50, 50], [180, 50]]));
+}
+
+#[test]
+fn lasso_refused_inside_does_not_paint_behind() {
+    refused_inside("paint.lasso_fill", json!([[50, 40], [180, 40], [180, 60], [50, 60]]));
+}
+
+#[test]
+fn lasso_inside_clips_closed_areas_and_paints_behind_in_open_areas() {
+    for closed in [true, false] {
+        let mut s = blank(false);
+        if closed {
+            run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 100, "h": 100, "fill": null, "stroke": "#000000"}));
+        } else {
+            run(&mut s, "draw.line", json!({"x0": 0, "y0": 0, "x1": 100, "y1": 60, "stroke": "#000000"}));
+        }
+        run(&mut s, "paint.lasso_fill", json!({"points": [[50, 40], [180, 40], [180, 60], [50, 60]], "mode": "inside", "color": "#ff0000"}));
+        assert!(top_at(&s, Vec2::new(80.0, 50.0)).is_some());
+        assert_eq!(top_at(&s, Vec2::new(140.0, 50.0)).is_none(), closed);
+    }
+}
+
 /// A line across the selected fill stays: clipped paint goes under lines.
 #[test]
 fn paint_selection_leaves_lines() {

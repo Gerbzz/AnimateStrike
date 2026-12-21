@@ -434,7 +434,13 @@ const PROBE: u32 = u32::MAX - 1;
 /// The empty area around `at` that the raw strokes and fills of `els` close off, as Animate's
 /// Paint Bucket fills it: exactly up to the lines and fill edges, holes and all. `None` when the
 /// raw shapes leave it open (it reaches past them), when `at` is on a fill, or when there is too
-/// much to merge at once.
+/// much to merge at once. The bucket can still try its raster fallback.
+pub(crate) fn enclosed_area(els: &[Arc<Element>], at: Vec2) -> Option<Path> {
+    try_enclosed_area(els, at).flatten()
+}
+
+/// Paint Inside needs a confirmed open area (`Some(None)`) to paint behind.
+/// An outer `None` means the probe could not classify the starting point.
 ///
 /// A fill under everything (the probe) is merged with the raw shapes: what remains of it are the
 /// empty areas, divided by every line and fill edge, and the one under `at` is the answer unless
@@ -442,11 +448,11 @@ const PROBE: u32 = u32::MAX - 1;
 /// shapes that reach into it, and grows while the area reaches its border, so a fill costs what
 /// is near it rather than the whole drawing (shapes wholly outside a window cannot touch an area
 /// inside it).
-pub(crate) fn enclosed_area(els: &[Arc<Element>], at: Vec2) -> Option<Path> {
+pub(crate) fn try_enclosed_area(els: &[Arc<Element>], at: Vec2) -> Option<Option<Path>> {
     let raw: Vec<(&Element, &Shape, Rect)> = els.iter().filter_map(|e| mergeable(e).map(|sh| (e.as_ref(), sh, reach(sh, &e.transform)))).collect();
     let area = raw.iter().fold(Rect::EMPTY, |r, (_, _, b)| r.union(b));
     if area.is_empty() || !area.contains(at) {
-        return None;
+        return Some(None);
     }
     let all = area.inflate(8.0);
     let mut half = 64.0f32;
@@ -456,8 +462,8 @@ pub(crate) fn enclosed_area(els: &[Arc<Element>], at: Vec2) -> Option<Path> {
         let outer = if last { all } else { window };
         let near: Vec<&(&Element, &Shape, Rect)> = raw.iter().filter(|(_, _, b)| !b.intersect(&outer).is_empty()).collect();
         match probe(&near, &outer, at)? {
-            Some(path) => return Some(path),
-            None if last => return None,
+            Some(path) => return Some(Some(path)),
+            None if last => return Some(None),
             // It reaches the window's border: look wider.
             None => half *= 4.0,
         }

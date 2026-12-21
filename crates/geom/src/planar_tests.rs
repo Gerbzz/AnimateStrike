@@ -398,3 +398,47 @@ fn stroke_pieces_say_which_stretch_of_their_path_they_run_along() {
     assert!((lo(sp[0]) - 1.0).abs() < 1e-9 && (hi(sp[0]) - 3.0).abs() < 1e-9, "{sp:?}");
     assert!(m.fills.iter().all(|f| f.spans.is_empty()));
 }
+
+#[test]
+fn a_snapped_step_keeps_both_fills_and_cuts_the_fill_below() {
+    // #960: the first widest span starts at the L's step. Once the gap snaps
+    // shut its midpoint can be outside both original paths, over the base.
+    let base = rect(-1.0, -1.0, 5.0, 4.0);
+    let step = Path::from_svg("M0 1 L2 1 L2 0 L3 0 L3 2 L0 2 Z").unwrap();
+    let drift = 1.0 / 16384.0;
+    for y in [-drift, 0.0, drift] {
+        let inset = rect(0.0, y, 2.0, 1.0);
+        let merged = merge(&[fill(&base, 0), fill(&step, 1), fill(&inset, 2)]).unwrap();
+        for (x, y, style) in [(-0.5, 0.5, 0), (1.5, 1.5, 1), (2.5, 0.5, 1), (1.5, 0.5, 2)] {
+            let at = Vec2::new(x, y);
+            let paints: Vec<_> =
+                merged.fills.iter().filter(|p| p.path.contains(at, &crate::Affine::IDENTITY, FillRule::NonZero)).map(|p| p.style).collect();
+            assert_eq!(paints, [style], "coverage at {at:?}");
+        }
+    }
+}
+
+#[test]
+fn a_face_with_a_hole_and_two_disjoint_spans_survives_the_merge() {
+    // #960: widest-span sampling and decline-on-no-sample must neither lose nor
+    // refuse a holed face. The ring's mid-height scanline (y = 50) crosses two
+    // disjoint spans, 0..20 and 70..100; the right one is the widest. The
+    // neighbour's edge sits within snapping distance of the ring's right edge.
+    let drift = 1.0 / 16384.0;
+    let ring = rect(0.0, 0.0, 100.0, 100.0);
+    let hole = rect(20.0, 25.0, 50.0, 50.0);
+    for dx in [-drift, 0.0, drift] {
+        let neighbour = rect(100.0 + dx, 0.0, 50.0, 100.0);
+        let merged = merge(&[fill(&ring, 1), fill(&hole, 2), fill(&neighbour, 3)]).unwrap();
+        let faces: Vec<_> = merged.fills.iter().filter(|p| p.style == 1).collect();
+        assert_eq!(faces.len(), 1, "{merged:?}");
+        assert_eq!(subpaths(&faces[0].path), 2, "outline and hole");
+        assert!(near(area(&faces[0].path), 7_500.0, 1.0), "{}", area(&faces[0].path));
+        for (x, y, style) in [(10.0, 50.0, 1), (85.0, 50.0, 1), (45.0, 50.0, 2), (120.0, 50.0, 3)] {
+            let at = Vec2::new(x, y);
+            let paints: Vec<_> =
+                merged.fills.iter().filter(|p| p.path.contains(at, &crate::Affine::IDENTITY, FillRule::NonZero)).map(|p| p.style).collect();
+            assert_eq!(paints, [style], "coverage at {at:?} (dx {dx})");
+        }
+    }
+}
