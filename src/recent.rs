@@ -62,9 +62,18 @@ pub fn capture(app: &mut App, path: &Path) {
     }
 }
 
-/// After a document was opened: a picture if it has none yet (one made on save is kept).
+/// Whether opening a document should make a new picture of it: only when no shot is open and
+/// no preview exists at all. A preview that is there but can't be shown (over the size cap, or
+/// unreadable) counts as existing, so opening never replaces it.
+pub fn should_capture_on_open(shot_present: bool, preview_present: bool) -> bool {
+    !shot_present && !preview_present
+}
+
+/// After a document was opened: a picture if none exists yet (one made on save is kept). An
+/// existing preview is never replaced here, even one too big to display, so opening a document
+/// doesn't rewrite a file just because the start screen couldn't show it.
 pub fn captured_on_open(app: &mut App, path: &Path) {
-    if app.shot.is_none() && platform::load_thumbnail(&cmds_recent::thumb_key(path)).is_none() {
+    if should_capture_on_open(app.shot.is_some(), platform::thumbnail_present(&cmds_recent::thumb_key(path))) {
         capture(app, path);
     }
 }
@@ -186,4 +195,32 @@ pub fn sample_entries(app: &mut App) {
         }
     }
     app.s.recent = list;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thumbnail_is_captured_on_open_only_when_none_exists() {
+        assert!(should_capture_on_open(false, false), "no shot and no preview: capture one");
+        assert!(!should_capture_on_open(false, true), "a preview exists: keep it");
+        assert!(!should_capture_on_open(true, false), "a shot is open: never capture on open");
+        assert!(!should_capture_on_open(true, true), "both: keep the preview");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn opening_keeps_a_thumbnail_that_exists_but_cannot_be_shown() {
+        let dir = std::env::temp_dir().join(format!("anicraft-thumb-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (oversized, missing) = (dir.join("big.png"), dir.join("missing.png"));
+        std::fs::write(&oversized, vec![0u8; platform::MAX_THUMBNAIL_BYTES as usize + 1]).unwrap();
+        // The decision the window makes for a file, with no shot open.
+        let capture_for = |file: &Path| should_capture_on_open(false, platform::thumbnail_file_present(file));
+        assert_eq!(platform::read_thumbnail_file(&oversized), None, "too big to show");
+        assert!(!capture_for(&oversized), "an existing preview that can't be shown is not replaced");
+        assert!(capture_for(&missing), "no preview at all: capture one");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
