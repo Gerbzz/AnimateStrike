@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Lasso Fill",
             "",
             None,
-            "{points: [[x, y], ..] (a loop in stage coordinates, closed automatically with straight sides; 3..=10000 points), color?: \"#rrggbb\" or \"#rrggbbaa\" (default: the fill swatch's paint), mode?: normal|fills|behind|selection|inside (the Brush's paint modes: Paint Selection and Paint Inside clip the fill to the selected fills or to the fill the loop starts on; default normal), object?: bool (default: the Object Drawing setting)} fills the area the loop encloses on the active layer and keyframe, in one undo step; off Object Drawing the fill is raw and merges with the drawing → {element, elements, mode, merged}, or {painted: false, reason} when the paint mode leaves nothing to fill",
+            "{points: [[x, y], ..] (a loop in stage coordinates, closed automatically with straight sides; 3..=10000 points), color?: \"#rrggbb\" or \"#rrggbbaa\" (default: the fill swatch's paint; an error while the swatch is None), mode?: normal|fills|behind|selection|inside (the Brush's paint modes: Paint Selection and Paint Inside clip the fill to the selected fills or to the fill the loop starts on; default normal), object?: bool (default: the Object Drawing setting)} fills the area the loop encloses on the active layer and keyframe, in one undo step; off Object Drawing the fill is raw and merges with the drawing → {element, elements, mode, merged}, or {painted: false, reason} when the paint mode leaves nothing to fill",
             true,
             lasso_fill as crate::RunFn,
         ),

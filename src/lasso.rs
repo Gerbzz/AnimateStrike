@@ -110,10 +110,10 @@ pub fn smoothing_label(s: Smoothing) -> &'static str {
     }
 }
 
-/// The Lasso's options in Properties: the fill swatch, its mode and, for the wand, threshold and
-/// smoothing. The swatch is the Tools panel's Fill, the same state, and is enabled in every mode:
-/// the artist picks the colour before choosing a Fill mode. It sits above the modes, so switching
-/// mode moves nothing.
+/// The Lasso's options in Properties: the fill swatch, Lock Fill, its mode and, for the wand,
+/// threshold and smoothing. The swatch is the Tools panel's Fill, the same state, and is enabled
+/// in every mode: the artist picks the colour before choosing a Fill mode. The swatch and Lock
+/// Fill sit above the modes, so switching mode moves nothing.
 pub fn props(app: &mut App, ui: &mut egui::Ui) {
     let mut st = app.s.style.clone();
     let bitmaps = crate::colour_panel::bitmaps(app);
@@ -124,6 +124,13 @@ pub fn props(app: &mut App, ui: &mut egui::Ui) {
     if let Some(edit) = set {
         crate::colour_panel::apply_set(app, &edit, false);
     }
+    // Lock Fill is the Paint Bucket's and the Brush's flag, shown in every mode so the layout holds.
+    let mut lock = app.s.style.lock_fill;
+    crate::panels::row_prose(ui, tr!("Lock fill"), |ui| {
+        if crate::theme::checkbox(ui, &mut lock, "").named(tr!("Lock fill")).on_hover_text(tr!("On: a gradient or bitmap is poured where it lies on the stage, so it runs on across shapes. Off: each shape gets it fitted to its own bounds.")).changed() {
+            app.run("paint.lock_fill", json!({"on": lock}));
+        }
+    });
     crate::panels::row_prose(ui, tr!("Mode"), |ui| {
         let side = ui.spacing().interact_size.y;
         for m in Mode::ALL {
@@ -302,11 +309,15 @@ fn fill(app: &mut App, points: Vec<[f32; 2]>) {
     // The swatch is None: nothing is poured, and the status says why (rule 15). The engine
     // refuses the same for the automation interface.
     if !app.s.style.use_fill {
-        app.status_err(tr!("Nothing filled: the Fill swatch is set to No fill. Pick a colour in the Fill swatch, then fill again."));
+        app.status_err(no_fill_text());
         return;
     }
     let mode = app.brush.mode;
     let Some(v) = app.run("paint.lasso_fill", json!({"points": points, "mode": mode.key()})) else { return };
+    // A fill that paints resolves an earlier No fill refusal: its message must not outlive that.
+    if app.status.as_ref().is_some_and(|s| s.error && s.text == no_fill_text()) {
+        app.status = None;
+    }
     if v["painted"].as_bool() == Some(false) {
         app.status_ok(match mode {
             PaintMode::Selection => tr!("Nothing filled: Paint Selection fills only inside the selected fills. Select them with the Selection tool first."),
@@ -314,6 +325,11 @@ fn fill(app: &mut App, points: Vec<[f32; 2]>) {
             _ => tr!("Nothing filled: the loop doesn't enclose an area to fill."),
         });
     }
+}
+
+/// The refusal when the Fill swatch is None: nothing is poured.
+fn no_fill_text() -> &'static str {
+    tr!("Nothing filled: the Fill swatch is set to No fill. Pick a colour in the Fill swatch, then fill again.")
 }
 
 /// Whether a polygon is being placed.
@@ -524,5 +540,30 @@ mod tests {
         assert_eq!(app.s.visible_elements().len(), before, "nothing was filled");
         assert_eq!(app.s.revision, revision, "no edit was made");
         assert!(app.status.as_ref().is_some_and(|s| s.error && s.text.contains("No fill")), "{:?}", app.status.as_ref().map(|s| &s.text));
+    }
+
+    /// Closes a Polygon Fill loop round the square (400, 300)..(500, 360).
+    fn close_fill_square(app: &mut App) {
+        for (x, y) in [(400.0, 300.0), (500.0, 300.0), (500.0, 360.0), (400.0, 360.0)] {
+            click(app, Vec2::new(x, y), XF, false, false);
+        }
+        click(app, Vec2::new(401.0, 301.0), XF, false, false);
+    }
+
+    /// The No fill refusal does not outlive the retry: once the swatch is on again and a fill
+    /// paints, the status no longer says nothing was filled.
+    #[test]
+    fn a_refusal_is_cleared_by_the_next_fill_that_paints() {
+        let mut app = app();
+        app.lasso_mode = Mode::FillPolygon;
+        app.s.style.use_fill = false;
+        close_fill_square(&mut app);
+        assert!(app.status.as_ref().is_some_and(|s| s.error), "the refusal is shown");
+
+        app.s.style.use_fill = true;
+        let before = app.s.visible_elements().len();
+        close_fill_square(&mut app);
+        assert!(app.s.visible_elements().len() > before, "the retry paints");
+        assert!(!app.status.as_ref().is_some_and(|s| s.error), "{:?}", app.status.as_ref().map(|s| &s.text));
     }
 }

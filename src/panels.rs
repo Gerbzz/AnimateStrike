@@ -3422,21 +3422,57 @@ pub(crate) fn fill_swatch(ui: &mut egui::Ui, st: &mut anicraft_engine::ToolStyle
     // What new shapes, the Paint Bucket and the Brush pour, in the one colour picker with the
     // fill's type.
     let paint = st.fill_paint();
-    let (r, edit) = crate::colour_panel::swatch(ui, (st.use_fill || fills).then_some(&paint), bitmaps);
-    r.named(tr!("Fill colour")).on_hover_text(tr!("Fill: click for its colour and how clear it is, or a gradient or bitmap fill"));
-    let mut set = None;
+    let shown = (st.use_fill || fills).then_some(&paint);
+    let (r, edit) = crate::colour_panel::swatch(ui, shown, bitmaps);
+    let r = r.named(tr!("Fill colour")).on_hover_text(tr!("Fill: click for its colour and how clear it is, or a gradient or bitmap fill"));
+    // The colour well has no text of its own: its value says what it holds, No fill included.
+    let value = fill_value(shown);
+    ui.ctx().accesskit_node_builder(r.id, |node| node.set_value(value));
+    a11y::focus_ring(ui, &r);
+    let set = settle_fill_edit(st, edit, fills);
+    if let Some(what) = fill_kind_label(st.fill_paint.as_ref()) {
+        ui.label(text(Type::Caption, what))
+            .on_hover_text(tr!("Set in the colour picker or picked with the Eyedropper. Choose Solid in the picker to fill with a colour again."));
+    }
+    set
+}
+
+/// What the fill swatch holds, for assistive technology: No fill, or the kind of paint it shows.
+fn fill_value(paint: Option<&Paint>) -> &'static str {
+    match paint {
+        None => tr!("No fill"),
+        Some(Paint::Solid(_)) => tr!("Solid colour"),
+        Some(Paint::Linear { .. }) => tr!("Linear gradient"),
+        Some(Paint::Radial { .. }) => tr!("Radial gradient"),
+        Some(Paint::Bitmap { .. }) => tr!("Bitmap fill"),
+    }
+}
+
+/// Applies a Fill row's edit to `st`: a solid colour or None is written here, and a type, stops
+/// or bitmap is returned for `colour_panel::apply_set`. None (true) keeps the paint, so the Fill
+/// checkbox restores it. A solid picked from None (false) replaces a kept gradient or bitmap with
+/// the colour the swatch held; it does not bring the gradient back.
+fn settle_fill_edit(
+    st: &mut anicraft_engine::ToolStyle,
+    edit: Option<crate::colour_panel::FillEdit>,
+    fills: bool,
+) -> Option<crate::colour_panel::FillEdit> {
     match edit {
         Some(crate::colour_panel::FillEdit::Solid(p)) => {
             st.set_fill_color(Rgba::new(f32::from(p[0]) / 255.0, f32::from(p[1]) / 255.0, f32::from(p[2]) / 255.0, f32::from(p[3]) / 255.0));
             st.use_fill = true;
+            None
         }
-        Some(crate::colour_panel::FillEdit::None(n)) => st.use_fill = !n || fills,
-        other => set = other,
+        Some(crate::colour_panel::FillEdit::None(n)) => {
+            if !n {
+                let held = st.fill;
+                st.set_fill_color(held);
+            }
+            st.use_fill = !n || fills;
+            None
+        }
+        other => other,
     }
-    if let Some(what) = fill_kind_label(st.fill_paint.as_ref()) {
-        ui.label(text(Type::Caption, what)).on_hover_text(tr!("Set in the colour picker or picked with the Eyedropper. Choose Solid in the picker to fill with a colour again."));
-    }
-    set
 }
 
 fn tool_props(app: &mut App, ui: &mut egui::Ui) {
@@ -4539,5 +4575,33 @@ mod tests {
         app.run("paint.set_fill", json!({"type": "linear", "stops": [{"offset": 0, "color": "#ff0000"}, {"offset": 1, "color": "#0000ff"}]})).expect("gradient fill");
         let nodes = settle(&ctx, &mut app);
         assert!(slider_node(&nodes).is_none(), "no Fill alpha slider for a gradient fill");
+    }
+
+    /// Gradient, then None, then Solid: the Solid is the colour the swatch held, not the gradient
+    /// the Fill checkbox would restore. None alone keeps the gradient for that checkbox.
+    #[test]
+    fn a_solid_picked_after_no_fill_replaces_the_gradient_it_kept() {
+        let mut s = anicraft_engine::Session::default();
+        s.execute("paint.set_fill", &json!({"type": "linear", "selection": false})).unwrap_or_else(|e| panic!("paint.set_fill: {e}"));
+        let mut st = s.style.clone();
+        assert!(matches!(st.fill_paint(), Paint::Linear { .. }));
+
+        assert!(settle_fill_edit(&mut st, Some(crate::colour_panel::FillEdit::None(true)), false).is_none());
+        assert!(!st.use_fill && matches!(st.fill_paint, Some(Paint::Linear { .. })), "None keeps the gradient for the checkbox");
+
+        assert!(settle_fill_edit(&mut st, Some(crate::colour_panel::FillEdit::None(false)), false).is_none());
+        assert!(st.use_fill, "a solid turns the fill on");
+        assert!(matches!(st.fill_paint(), Paint::Solid(_)) && st.fill_paint.is_none(), "a solid replaces the kept gradient");
+    }
+
+    /// The swatch's value tells No fill apart from a solid and from a gradient.
+    #[test]
+    fn the_fill_swatch_value_tells_no_fill_from_each_paint() {
+        let mut s = anicraft_engine::Session::default();
+        let solid = fill_value(Some(&s.style.fill_paint()));
+        s.execute("paint.set_fill", &json!({"type": "linear", "selection": false})).unwrap_or_else(|e| panic!("paint.set_fill: {e}"));
+        let gradient = fill_value(Some(&s.style.fill_paint()));
+        let none = fill_value(None);
+        assert!(none != solid && solid != gradient && none != gradient);
     }
 }
