@@ -1019,15 +1019,37 @@ pub fn library(contents: &[u8], report: &mut Report) -> Vec<(String, String)> {
 /// then a u32 item id (what placements refer to; not always the stream's number) and a symbol
 /// type byte (0 graphic, 1 button, 2 movie clip).
 pub fn library_items(contents: &[u8]) -> Vec<LibraryItem> {
+    collect_library_items(contents, &mut 0)
+}
+
+/// Farthest a library label is read after its stream name, as stored.
+const LIBRARY_LABEL_WINDOW: usize = 256;
+
+/// [`library_items`], counting each `after_marker` probe in `looks`. Failed look-aheads
+/// remember an interval of positions that are not labels, so overlapping 256-byte windows
+/// do not decode the same bytes again. The outer index still moves by one on failure, so a
+/// real `01 80 17` that starts inside a failed window is still tried. `after_marker` depends
+/// only on `contents` at `j`, so skipping a stored-empty interval cannot hide a label the
+/// old scan would have taken: the first success in `[from, from + 256)` is unchanged.
+fn collect_library_items(contents: &[u8], looks: &mut usize) -> Vec<LibraryItem> {
     let mut out = Vec::new();
     let mut i = 0usize;
+    // `[empty_lo, empty_hi)` has already been probed: `after_marker` is `None` there.
+    let mut empty_lo = 0usize;
+    let mut empty_hi = 0usize;
     while i + STREAM_NAME_PREFIX.len() + 2 <= contents.len() {
         if contents.get(i..i + 2) == Some(&STREAM_NAME_PREFIX[..]) && contents.get(i + 2) == Some(&0x17)
             && let Some((name, from)) = marked_string(contents, i + 2, 0x17) {
                 // The label follows within the same record: take the first string ahead.
-                let to = (from + 256).min(contents.len());
+                let to = (from + LIBRARY_LABEL_WINDOW).min(contents.len());
                 let mut found = false;
-                for j in from..to {
+                let mut j = from;
+                while j < to {
+                    if j >= empty_lo && j < empty_hi {
+                        j = empty_hi;
+                        continue;
+                    }
+                    *looks += 1;
                     // `j` is the marker's last byte; the length, then the UTF-16 units.
                     if let Some((label, end)) = after_marker(contents, j) {
                         let id = contents.get(end..end + 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes);
@@ -1042,8 +1064,60 @@ pub fn library_items(contents: &[u8]) -> Vec<LibraryItem> {
                         }
                         break;
                     }
+                    j += 1;
                 }
                 // A name with no label ahead is no entry: on past it.
+                if !found {
+                    if empty_hi < from || empty_lo > to {
+                        empty_lo = from;
+                        empty_hi = to;
+                    } else {
+                        empty_lo = empty_lo.min(from);
+                        empty_hi = empty_hi.max(to);
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+        i += 1;
+    }
+    out
+}
+
+/// [`library_items`] and the number of `after_marker` probes the scan made.
+#[cfg(test)]
+pub(crate) fn library_items_with_looks(contents: &[u8]) -> (Vec<LibraryItem>, usize) {
+    let mut looks = 0usize;
+    let items = collect_library_items(contents, &mut looks);
+    (items, looks)
+}
+
+/// The scan before the empty-interval skip: a 256-byte look-ahead, then `i += 1` on failure.
+/// Tests keep it as the reference for what a label-finding scan must still return.
+#[cfg(test)]
+pub(crate) fn library_items_quadratic(contents: &[u8]) -> Vec<LibraryItem> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i + STREAM_NAME_PREFIX.len() + 2 <= contents.len() {
+        if contents.get(i..i + 2) == Some(&STREAM_NAME_PREFIX[..]) && contents.get(i + 2) == Some(&0x17)
+            && let Some((name, from)) = marked_string(contents, i + 2, 0x17) {
+                let to = (from + LIBRARY_LABEL_WINDOW).min(contents.len());
+                let mut found = false;
+                for j in from..to {
+                    if let Some((label, end)) = after_marker(contents, j) {
+                        let id = contents.get(end..end + 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes);
+                        let kind = contents.get(end + 4).copied();
+                        i = end;
+                        found = true;
+                        if let (Some(id), Some(kind)) = (id, kind)
+                            && (name.starts_with("S ") || name.starts_with("Symbol "))
+                        {
+                            let parent = library::symbol_parent(contents, end + 5);
+                            out.push(LibraryItem { stream: name, label, id, kind, parent });
+                        }
+                        break;
+                    }
+                }
                 if !found {
                     i += 1;
                 }

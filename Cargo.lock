@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anicraft-audio",
  "anicraft-cli",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-actions"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -274,14 +274,14 @@ dependencies = [
 
 [[package]]
 name = "anicraft-audio"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "craft-audio",
 ]
 
 [[package]]
 name = "anicraft-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anicraft-doc",
  "anicraft-engine",
@@ -302,7 +302,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-doc"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anicraft-actions",
  "anicraft-audio",
@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-engine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anicraft-doc",
  "anicraft-fla",
@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-fla"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anicraft-doc",
  "anicraft-flamedia",
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-flamedia"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "craft-audio",
  "miniz_oxide 0.8.9",
@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-geom"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "i_overlay",
  "serde",
@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-gpu"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anicraft-doc",
  "anicraft-geom",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-guide"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "craft-html",
  "pulldown-cmark",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-lottie"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anicraft-doc",
  "anicraft-geom",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-plugins"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -427,7 +427,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-render"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anicraft-doc",
  "anicraft-geom",
@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-svg"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anicraft-doc",
  "anicraft-geom",
@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-text"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anicraft-geom",
  "craft-text",
@@ -466,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-xfl"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anicraft-doc",
  "anicraft-flamedia",
@@ -483,7 +483,7 @@ dependencies = [
 
 [[package]]
 name = "anicraft-xml"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "craft-xfl",
  "craft-xml",

@@ -5243,6 +5243,11 @@ impl eframe::App for App {
     /// pressed and released over two frames before they begin, as a person's would be, then a
     /// scroll to the end of what it opened.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // Native focus loss does not send a click outside the menu.
+        if raw.events.iter().any(|event| matches!(event, egui::Event::WindowFocused(false))) {
+            egui::Popup::close_all(ctx);
+        }
+
         // Let the adapter publish pen pressure separately from actual touch input.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(tablet) = &mut self.tablet {

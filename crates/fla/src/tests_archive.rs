@@ -353,6 +353,163 @@ fn a_library_stream_name_without_a_label_does_not_stall_the_scan() {
     assert_eq!(got, [("Symbol 9", "rays", 9, 2)]);
 }
 
+fn library_symbol(stream: &str, label: &str, id: u32, kind: u8) -> Vec<u8> {
+    let mut c = vec![0x01, 0x80, 0x17, stream.encode_utf16().count() as u8];
+    c.extend(utf16(stream));
+    c.extend([0xFF, 0xFE, 0xFF, label.encode_utf16().count() as u8]);
+    c.extend(utf16(label));
+    c.extend(id.to_le_bytes());
+    c.push(kind);
+    c.extend([0u8; 8]);
+    c
+}
+
+fn item_tuples(items: &[crate::doc::LibraryItem]) -> Vec<(&str, &str, u32, u8)> {
+    items.iter().map(|i| (i.stream.as_str(), i.label.as_str(), i.id, i.kind)).collect()
+}
+
+#[test]
+fn many_unlabelled_stream_markers_still_find_the_entry_after_them() {
+    // Packed `01 80 17` names with no label: the old scan probed 256 bytes after each, then
+    // advanced by one, so work grew with the marker count times the window. The linear scan
+    // still finds the real entry past that run, and each byte is probed at most once.
+    let mut c = Vec::new();
+    for _ in 0..8_000 {
+        c.extend([0x01, 0x80, 0x17, 0x01]);
+        c.extend(utf16("A"));
+    }
+    c.extend([0u8; 300]);
+    c.extend(library_symbol("Symbol 9", "rays", 9, 2));
+    let (items, looks) = crate::doc::library_items_with_looks(&c);
+    assert_eq!(item_tuples(&items), [("Symbol 9", "rays", 9, 2)]);
+    assert!(looks <= c.len(), "each byte is probed at most once: {looks} probes in {} bytes", c.len());
+}
+
+#[test]
+fn a_stream_marker_inside_a_failed_lookahead_is_still_found() {
+    // First name ends at `first_from`, so the 256-byte window is `[first_from, first_from + 256)`.
+    // The real marker starts inside that window, but its label sits past the window end, so the
+    // first look-ahead finds nothing. Jumping `i` to the window end would skip the entry;
+    // stepping past the failed name still finds it, matching the old scan.
+    let mut c = vec![0x01, 0x80, 0x17, 0x01];
+    c.extend(utf16("S"));
+    let first_from = c.len();
+    c.resize(first_from + 244, 0);
+    let marker_at = c.len();
+    c.extend(library_symbol("Symbol 9", "rays", 9, 2));
+    let label_at = marker_at + 3 + 1 + utf16("Symbol 9").len() + 2;
+    assert!(marker_at > first_from && marker_at < first_from + 256, "the real marker starts inside the first window");
+    assert!(label_at >= first_from + 256, "the first window must not see the real label");
+    let items = crate::doc::library_items(&c);
+    assert_eq!(item_tuples(&items), [("Symbol 9", "rays", 9, 2)]);
+    assert_eq!(items, crate::doc::library_items_quadratic(&c));
+}
+
+#[test]
+fn overlapping_markers_and_labels_match_the_quadratic_scan() {
+    // Two real entries with their labels inside 256 bytes of each other: both scans take each
+    // name's first label, then continue from where that label ends.
+    let mut back_to_back = library_symbol("Symbol 1", "one", 1, 0);
+    back_to_back.extend(library_symbol("Symbol 2", "two", 2, 1));
+    assert_eq!(crate::doc::library_items(&back_to_back), crate::doc::library_items_quadratic(&back_to_back));
+    assert_eq!(item_tuples(&crate::doc::library_items(&back_to_back)), [("Symbol 1", "one", 1, 0), ("Symbol 2", "two", 2, 1)]);
+
+    // A name whose 256-byte window contains a later entry's label: both scans bind that label
+    // to the first name. "S" is not a library stream, so the entry is consumed and not listed.
+    let mut stolen = vec![0x01, 0x80, 0x17, 0x01];
+    stolen.extend(utf16("S"));
+    stolen.extend([0u8; 8]);
+    stolen.extend(library_symbol("Symbol 9", "rays", 9, 2));
+    assert_eq!(crate::doc::library_items(&stolen), crate::doc::library_items_quadratic(&stolen));
+    assert!(crate::doc::library_items(&stolen).is_empty(), "the first name takes the label inside its window");
+
+    // Two labels inside one name's window: the first string ahead is the one kept.
+    let mut two_labels = vec![0x01, 0x80, 0x17, 0x08];
+    two_labels.extend(utf16("Symbol 3"));
+    two_labels.extend([0xFF, 0xFE, 0xFF, 0x05]);
+    two_labels.extend(utf16("first"));
+    two_labels.extend(3u32.to_le_bytes());
+    two_labels.push(0);
+    two_labels.extend([0u8; 8]);
+    two_labels.extend([0xFF, 0xFE, 0xFF, 0x06]);
+    two_labels.extend(utf16("second"));
+    assert_eq!(crate::doc::library_items(&two_labels), crate::doc::library_items_quadratic(&two_labels));
+    assert_eq!(item_tuples(&crate::doc::library_items(&two_labels)), [("Symbol 3", "first", 3, 0)]);
+
+    // `S n` stream names, a graphic and a movie clip, with a few bytes between them.
+    let mut spaced = library_symbol("S 4 1", "mask", 4, 0);
+    spaced.extend([0xAA; 40]);
+    spaced.extend(library_symbol("S 5 1", "clip", 5, 2));
+    assert_eq!(crate::doc::library_items(&spaced), crate::doc::library_items_quadratic(&spaced));
+    assert_eq!(item_tuples(&crate::doc::library_items(&spaced)), [("S 4 1", "mask", 4, 0), ("S 5 1", "clip", 5, 2)]);
+}
+
+#[test]
+fn randomized_contents_match_the_quadratic_library_scan() {
+    // Deterministic mixes of noise, stream-name markers, labels, and real entries: the linear
+    // scan must list the same items the pre-fix look-ahead would have listed.
+    let mut seed = 0xA5F0_0917_u32;
+    let mut mix = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        seed
+    };
+    for n in 0..40 {
+        let len = 64 + (mix() as usize % 1_500);
+        let mut c = vec![0u8; len];
+        for b in &mut c {
+            *b = (mix() >> 24) as u8;
+        }
+        // Plant a few markers and labels at offsets the mix chooses, including overlaps
+        // inside one 256-byte window.
+        for _ in 0..8 {
+            let at = mix() as usize % c.len();
+            let kind = mix() % 5;
+            match kind {
+                0 => {
+                    let bytes = [0x01, 0x80, 0x17, 0x01, b'Z', 0];
+                    let n = bytes.len().min(c.len() - at);
+                    c[at..at + n].copy_from_slice(&bytes[..n]);
+                }
+                1 => {
+                    let bytes = [0xFF, 0xFE, 0xFF, 0x03, b'q', 0, b'u', 0, b'x', 0];
+                    let n = bytes.len().min(c.len() - at);
+                    c[at..at + n].copy_from_slice(&bytes[..n]);
+                }
+                2 => {
+                    let entry = library_symbol("Symbol 7", "plant", 7, 0);
+                    let n = entry.len().min(c.len() - at);
+                    c[at..at + n].copy_from_slice(&entry[..n]);
+                }
+                3 => {
+                    let entry = library_symbol("S 8 1", "gap", 8, 2);
+                    let n = entry.len().min(c.len() - at);
+                    c[at..at + n].copy_from_slice(&entry[..n]);
+                }
+                _ => {
+                    let bytes = [0x01, 0x80, 0x17];
+                    let n = bytes.len().min(c.len() - at);
+                    c[at..at + n].copy_from_slice(&bytes[..n]);
+                }
+            }
+        }
+        if n % 5 == 0 {
+            // A long run of stream-name prefixes so the empty-interval skip is exercised
+            // against the same bytes the quadratic scan re-reads.
+            let run = 3 * 80;
+            if c.len() > run {
+                let at = mix() as usize % (c.len() - run);
+                for k in 0..80 {
+                    let p = at + 3 * k;
+                    c[p..p + 3].copy_from_slice(&[0x01, 0x80, 0x17]);
+                }
+            }
+        }
+        let got = crate::doc::library_items(&c);
+        let want = crate::doc::library_items_quadratic(&c);
+        assert_eq!(got, want, "seeded contents #{n}, {} bytes", c.len());
+    }
+}
+
 /// `Contents` with one `CDocumentPage` record per label (stream `P <n> 1`), each label right
 /// behind its record's stream name and the last at the stream's very end.
 fn contents_with_scenes(labels: &[&str]) -> Vec<u8> {

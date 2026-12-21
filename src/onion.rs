@@ -121,6 +121,23 @@ pub fn menu(app: &mut App, ui: &mut egui::Ui) {
     if ui.checkbox(&mut ghosts, a11y_key(tr!("Onion Skin"), &key)).changed() {
         toggle_ghosts(app);
     }
+    ui.horizontal(|ui| {
+        for n in PRESETS {
+            if ui.button(tr!("Onion {n}", n = n)).on_hover_text(trn!("{n} frame before and after the playhead", "{n} frames before and after the playhead", n as usize)).clicked() {
+                change(app, &ctx, |o, _| {
+                    o.preset(n);
+                    o.ghosts = true;
+                });
+            }
+        }
+        if ui.button(tr!("Onion All")).on_hover_text(tr!("Every frame of the timeline")).clicked() {
+            change(app, &ctx, |o, _| {
+                o.all();
+                o.ghosts = true;
+            });
+        }
+    });
+    ui.separator();
     let mut multi = o.edit_multiple;
     if ui.checkbox(&mut multi, tr!("Edit Multiple Frames")).on_hover_text(tr!("Show the keyframes between the markers at full strength, and select and move their artwork together")).changed() {
         toggle_edit_multiple(app);
@@ -144,17 +161,6 @@ pub fn menu(app: &mut App, ui: &mut egui::Ui) {
         let (f, n) = (app.s.frame, app.s.frame_count());
         change(app, &ctx, |o, _| o.set_anchored(anchored, f, n));
     }
-    ui.horizontal(|ui| {
-        for n in PRESETS {
-            let on = o.markers == Markers::Relative { before: n, after: n };
-            if ui.selectable_label(on, tr!("Onion {n}", n = n)).on_hover_text(trn!("{n} frame before and after the playhead", "{n} frames before and after the playhead", n as usize)).clicked() {
-                change(app, &ctx, |o, _| o.preset(n));
-            }
-        }
-        if ui.selectable_label(o.is_all(), tr!("Onion All")).on_hover_text(tr!("Every frame of the timeline")).clicked() {
-            change(app, &ctx, |o, _| o.all());
-        }
-    });
     ui.separator();
     ui.label(text(Type::Caption, tr!("Colour")));
     let mut tint = o.tint;

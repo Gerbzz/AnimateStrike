@@ -422,30 +422,50 @@ mod tests {
         assert!(matches!(w.role(), Role::SpinButton | Role::Slider | Role::TextInput), "{:?}", w.role());
     }
 
-    /// The layer footer (after #265 cut "Delete" short): icon buttons only, each named, side
-    /// by side inside the layer column at the default window size, none clipped or overlapping.
+    #[test]
+    fn onion_skin_toggle_is_in_the_timeline_only() {
+        use egui::{Event, PointerButton};
+        let (t, mut app, ctx) = tree(|_, _| {});
+        let mut toggles = t.nodes.iter().map(|(_, node)| node).filter(|node| {
+            node.label().is_some_and(|label| label == "Onion skin" || label.starts_with("Onion skin ("))
+        });
+        let toggle = toggles.next().expect("Timeline Onion skin toggle");
+        assert!(toggles.next().is_none(), "the edit bar duplicates the Timeline toggle");
+        assert_eq!(toggle.role(), Role::Button);
+        let bounds = toggle.bounds().expect("Timeline toggle bounds");
+        assert!(bounds.y0 as f32 >= app.stage_cache.canvas.bottom());
+        let pos = egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32);
+        frame(&ctx, &mut app, egui::RawInput { events: vec![Event::PointerMoved(pos)], ..input(1.0) });
+        for expected in [true, false] {
+            for pressed in [true, false] {
+                let event = Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+                frame(&ctx, &mut app, egui::RawInput { events: vec![event], ..input(1.0) });
+            }
+            assert_eq!(app.onion.ghosts, expected);
+        }
+    }
+
+    /// All five named layer buttons fit in order at the narrowest layer-column width.
     #[test]
     fn the_layer_footer_buttons_fit_and_are_named() {
-        let (t, _, _) = tree(|_, _| {});
-        let names = ["New layer", "Delete layer", "New folder above the active layer (several selected layers go into it)", "Move layer up", "Move layer down"];
-        let rects: Vec<egui::accesskit::Rect> = names
-            .iter()
-            .map(|n| {
-                let node = t.nodes.iter().map(|(_, x)| x).find(|x| x.label() == Some(n)).unwrap_or_else(|| panic!("no footer button named {n}"));
-                assert_eq!(node.role(), Role::Button, "{n}");
-                node.bounds().unwrap_or_else(|| panic!("{n} has no bounds"))
-            })
-            .collect();
-        for (i, a) in rects.iter().enumerate() {
-            assert!(a.width() >= 20.0 && a.height() >= 20.0, "{} is too small: {a:?}", names[i]);
-            for (j, b) in rects.iter().enumerate().skip(i + 1) {
-                let apart = a.x1 <= b.x0 + 0.5 || b.x1 <= a.x0 + 0.5 || a.y1 <= b.y0 + 0.5 || b.y1 <= a.y0 + 0.5;
-                assert!(apart, "{} overlaps {}", names[i], names[j]);
-            }
+        let min_width = *crate::prefs::LAYER_W_RANGE.start();
+        let (t, _, _) = tree(|app, _| app.prefs.timeline_layer_w = min_width);
+        let bounds = |name, role| {
+            let node = t.nodes.iter().map(|(_, node)| node).find(|node| node.label() == Some(name)).unwrap_or_else(|| panic!("no node named {name}"));
+            assert_eq!(node.role(), role, "{name}");
+            node.bounds().unwrap_or_else(|| panic!("{name} has no bounds"))
+        };
+        let names = ["New layer", "New folder above the active layer (several selected layers go into it)", "Delete layer", "Move layer up", "Move layer down"];
+        let rects = names.map(|name| bounds(name, Role::Button));
+        let right = bounds("Scroll the timeline", Role::ScrollBar).x0;
+        let left = right - f64::from(min_width);
+        for (name, rect) in names.into_iter().zip(rects) {
+            assert!(rect.width() >= f64::from(crate::theme::TARGET) && rect.height() >= f64::from(crate::theme::TARGET), "{name} is too small: {rect:?}");
+            assert!(rect.x0 >= left && rect.x1 <= right, "{name} extends outside the layer column: {rect:?}");
+            assert!((rect.y0 - rects[0].y0).abs() < 1.0, "{name} is on another row");
         }
-        // All on one row, New layer and Delete first.
-        assert!(rects.iter().all(|r| (r.y0 - rects[0].y0).abs() < 1.0));
-        assert!(rects[0].x0 < rects[1].x0 && rects[1].x1 < rects[2].x0);
+        assert!(rects.windows(2).all(|pair| pair[0].x1 <= pair[1].x0), "buttons are out of order or overlap: {rects:?}");
+        assert!(rects[3].x0 - rects[2].x1 > rects[1].x0 - rects[0].x1, "there is a gap between the button groups");
     }
 
     #[test]

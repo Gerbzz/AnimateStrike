@@ -413,6 +413,9 @@ fn picking_through_the_camera_finds_what_the_movie_shows() {
     run(&mut s, "camera.set", json!({"dx": 40}));
     assert_eq!(run(&mut s, "element.pick", json!({"x": 80, "y": 50, "view": "camera"}))["layer"], back.0);
     assert_eq!(run(&mut s, "element.pick", json!({"x": 60, "y": 50, "view": "camera"}))["layer"], near.0);
+    // Just beyond the near square, only the default tolerance reaches its edge.
+    assert_eq!(run(&mut s, "element.pick", json!({"x": 66, "y": 50, "view": "camera"}))["layer"], near.0);
+    assert!(run(&mut s, "element.pick", json!({"x": 66, "y": 50, "view": "camera", "slop": 0.25}))["element"].is_null());
     assert!(run(&mut s, "element.pick", json!({"x": 100, "y": 50, "view": "camera"}))["element"].is_null(), "nothing shows there");
     assert!(s.execute("element.pick", &json!({"x": 1, "y": 1, "view": "sideways"})).is_err());
     // Dragging maps the pointer back through the layer's view: 10 picture px on the far layer

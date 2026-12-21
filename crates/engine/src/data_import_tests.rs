@@ -129,6 +129,13 @@ fn hostile_tables_are_cut_to_the_limits() {
     let row = format!("{}\n", vec!["1"; 200].join(","));
     let p = parse(row.repeat(MAX_CELLS / 200 + 10).as_bytes(), "x.csv", None).unwrap();
     assert_eq!((p.rows(), p.truncated), (MAX_CELLS / 200, true));
+    // A wide row after many short ones adds columns padded to every earlier row.
+    let mut late = String::from("a\n");
+    late.push_str(&"1\n".repeat(MAX_ROWS - 1));
+    late.push_str(&format!("{}\n", vec!["1"; MAX_COLUMNS].join(",")));
+    let p = parse(late.as_bytes(), "x.csv", None).unwrap();
+    assert!(p.truncated);
+    assert!(p.columns.len() * p.rows() <= MAX_CELLS, "{} columns, {} rows", p.columns.len(), p.rows());
     // The same through JSON: rows, a wide row, and columns.
     let json = format!("[{}]", vec!["[1,2]"; MAX_ROWS + 10].join(","));
     let p = parse(json.as_bytes(), "x.json", None).unwrap();

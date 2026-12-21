@@ -316,7 +316,7 @@ fn pen_press_on_path(app: &mut App, at: Pos2, xf: Xf) -> bool {
 fn pen_select(app: &mut App, at: Pos2, xf: Xf) {
     let sp = xf.to_stage(at);
     if !raw_show_at(app, sp, false, xf) {
-        app.run("element.pick", json!({"x": sp.x, "y": sp.y}));
+        app.run("element.pick", json!({"slop": crate::stage::pick_slop(xf.zoom), "x": sp.x, "y": sp.y}));
     }
 }
 
@@ -617,7 +617,7 @@ pub fn subselect_alt_anchor(app: &App, at: Pos2, xf: Xf) -> bool {
         return pt.2 == ANCHOR;
     }
     let sp = xf.to_stage(at);
-    matches!(app.s.raw_grab(sp, 3.0 * xf.unit(), GRAB_POINT * xf.unit()), Some((_, anicraft_engine::cmds_raw::Grab::Point { .. })))
+    matches!(app.s.raw_grab(sp, crate::stage::pick_slop(xf.zoom), GRAB_POINT * xf.unit()), Some((_, anicraft_engine::cmds_raw::Grab::Point { .. })))
 }
 
 /// Press with the Subselection tool: grab a point (Alt on an anchor pulls out curve handles),
@@ -646,9 +646,9 @@ pub fn subselect_drag_start(app: &mut App, press: Pos2, shift: bool, alt: bool, 
         app.s.begin_gesture(tr_noop!("Move Points"));
         return Drag::Points { last: pos2(sp.x, sp.y) };
     }
-    if let Some((layer, el)) = app.s.hit_test(sp, 3.0 * xf.unit()) {
+    if let Some((layer, el)) = app.s.hit_test(sp, crate::stage::pick_slop(xf.zoom)) {
         if !app.s.selection.contains(layer, el) {
-            app.run("element.pick", json!({"x": sp.x, "y": sp.y, "add": shift}));
+            app.run("element.pick", json!({"slop": crate::stage::pick_slop(xf.zoom), "x": sp.x, "y": sp.y, "add": shift}));
             app.points.clear();
         }
         app.s.begin_gesture(tr_noop!("Move"));
@@ -747,7 +747,7 @@ pub fn subselect_click(app: &mut App, at: Pos2, shift: bool, xf: Xf) {
         return;
     }
     let sp = xf.to_stage(at);
-    app.run("element.pick", json!({"x": sp.x, "y": sp.y, "add": shift}));
+    app.run("element.pick", json!({"slop": crate::stage::pick_slop(xf.zoom), "x": sp.x, "y": sp.y, "add": shift}));
     app.points.clear();
     app.raw_anchors.clear();
     app.raw_ends.clear();
@@ -942,7 +942,7 @@ fn raw_upkeep(app: &mut App) {
 /// Shows the connected raw shapes at stage point `sp` (their layer becomes the active one).
 /// False when there is no raw shape there.
 fn raw_show_at(app: &mut App, sp: Vec2, shift: bool, xf: Xf) -> bool {
-    let slop = 3.0 * xf.unit();
+    let slop = crate::stage::pick_slop(xf.zoom);
     let Some((layer, id)) = app.s.hit_test(sp, slop) else { return false };
     // On the active layer, look first; another layer's shape is for the engine to say.
     if layer == app.s.layer && !app.s.visible_elements().iter().any(|e| e.id == id && is_raw(e)) {
@@ -975,7 +975,7 @@ fn raw_drag_start(app: &mut App, press: Pos2, shift: bool, alt: bool, xf: Xf) ->
         }
         Some(RawHit::Anchor(q)) => Some(q),
         // An unselected raw shape's corner or end: show its shapes, then take the point.
-        None => match app.s.raw_grab(sp, 3.0 * xf.unit(), GRAB_POINT * xf.unit()) {
+        None => match app.s.raw_grab(sp, crate::stage::pick_slop(xf.zoom), GRAB_POINT * xf.unit()) {
             Some((_, anicraft_engine::cmds_raw::Grab::Point { at })) if raw_show_at(app, at, false, xf) => Some(at),
             _ => None,
         },
@@ -1002,7 +1002,7 @@ fn raw_drag_start(app: &mut App, press: Pos2, shift: bool, alt: bool, xf: Xf) ->
         return Some(Drag::RawPoint { at: pos2(q.x, q.y), off: pos2(q.x, q.y) - pos2(sp.x, sp.y) });
     }
     // A raw line or fill: everything connected to it moves (Animate's Subselection drag).
-    let on_shown = app.s.hit_test(sp, 3.0 * xf.unit()).is_some_and(|(l, id)| l == app.s.layer && app.s.selection.contains(l, id) && app.s.visible_elements().iter().any(|e| e.id == id && is_raw(e)));
+    let on_shown = app.s.hit_test(sp, crate::stage::pick_slop(xf.zoom)).is_some_and(|(l, id)| l == app.s.layer && app.s.selection.contains(l, id) && app.s.visible_elements().iter().any(|e| e.id == id && is_raw(e)));
     if !on_shown && !raw_show_at(app, sp, shift, xf) {
         return None;
     }

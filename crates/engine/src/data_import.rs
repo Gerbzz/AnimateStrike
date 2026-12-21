@@ -111,7 +111,8 @@ impl Builder {
     }
 
     fn add(&mut self, name: &str) -> Option<usize> {
-        if self.cols.len() >= MAX_COLUMNS {
+        // The new column is padded to every row so far, plus the row being read.
+        if self.cols.len() >= MAX_COLUMNS || (self.rows + 1).saturating_mul(self.cols.len() + 1) > MAX_CELLS {
             self.truncated = true;
             return None;
         }

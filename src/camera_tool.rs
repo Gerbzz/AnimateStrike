@@ -181,7 +181,7 @@ pub fn draw(app: &App, painter: &egui::Painter, g: &Geo, hot: Option<Pos2>) {
 /// shows there and, on artwork, starts moving the selection (one undo step).
 pub fn select_press(app: &mut App, at: Vec2, add: bool) -> Drag {
     app.bone_sel = None;
-    let hit = app.run("element.pick", json!({"x": at.x, "y": at.y, "add": add, "view": "camera"}));
+    let hit = app.run("element.pick", json!({"slop": crate::stage::pick_slop(app.view.zoom), "x": at.x, "y": at.y, "add": add, "view": "camera"}));
     if hit.is_none_or(|v| v["element"].is_null()) || app.s.selection.is_empty() {
         return Drag::None;
     }

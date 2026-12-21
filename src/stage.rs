@@ -323,6 +323,16 @@ fn note_left_out(app: &mut App) {
     app.left_out_said = cut;
 }
 
+/// Unlocked mask artwork on this timeline, or a guide. A mask inside a symbol is attributed to
+/// the instance's layer, which is not a mask here, so its edge stays off until the symbol is
+/// opened (#910).
+fn layer_colour_edge(layer: &anicraft_engine::doc::Layer, item: &anicraft_engine::doc::DisplayItem) -> bool {
+    if item.guide {
+        return true;
+    }
+    item.masks.is_some() && layer.kind == anicraft_engine::doc::LayerKind::Mask && !layer.locked
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let array_active = app.s.array_preview_active();
     #[cfg(test)]
@@ -502,7 +512,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let mp_tools = !array_active && matches!(app.tool, Tool::Select | Tool::Subselect) && !panning && !preview;
     let mp_grab = |app: &App, p: Pos2| {
         let shown = crate::motion_path::shown(app)?;
-        let open = app.s.hit_test(to_v(to_stage(p)), 3.0 / zoom).is_none();
+        let open = app.s.hit_test(to_v(to_stage(p)), pick_slop(zoom)).is_none();
         crate::motion_path::hit(app, &shown, p, xf, open).map(|g| (shown, g))
     };
     let mp_hot = if mp_tools && app.drag == Drag::None { pointer.and_then(|p| mp_grab(app, p)).map(|(_, g)| g) } else { None };
@@ -647,9 +657,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             Drag::Transform { kind, start: sp, bounds: frame.b, applied: Affine::IDENTITY }
                         }
                         // Not on the box: grab whatever is under the pointer and move it.
-                        _ => match app.s.hit_test(to_v(sp), 3.0 / zoom) {
+                        _ => match app.s.hit_test(to_v(sp), pick_slop(zoom)) {
                             Some(_) => {
-                                app.run("element.pick", json!({"x": sp.x, "y": sp.y, "add": shift}));
+                                app.run("element.pick", json!({"x": sp.x, "y": sp.y, "slop": pick_slop(zoom), "add": shift}));
                                 match bounds_arr(app.s.selection_bounds()) {
                                     Some(bounds) => {
                                         begin_transform_move(app, alt);
@@ -969,7 +979,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 // Previewing: pick what the movie shows there (ADR 0082).
                 Tool::Select if through => {
                     app.bone_sel = None;
-                    app.run("element.pick", json!({"x": sp.x, "y": sp.y, "add": shift, "view": "camera"}));
+                    app.run("element.pick", json!({"x": sp.x, "y": sp.y, "slop": pick_slop(zoom), "add": shift, "view": "camera"}));
                 }
                 _ if !panning && let Some(text) = app.path_pick.take() => {
                     app.s.selection = anicraft_engine::Selection::only(app.s.layer, [text]);
@@ -1024,7 +1034,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 // A click on a hint marker leaves the selection alone.
                 Tool::Select | Tool::Transform if !panning && hint_at(p).is_none() => {
                     app.bone_sel = None;
-                    app.run("element.pick", json!({"x": sp.x, "y": sp.y, "add": shift}));
+                    app.run("element.pick", json!({"x": sp.x, "y": sp.y, "slop": pick_slop(zoom), "add": shift}));
                     if app.tool == Tool::Select && !shift {
                         pieces_hint_set = pieces_hint(app, sp, zoom);
                     }
@@ -1049,11 +1059,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         && let Some(p) = resp.interact_pointer_pos()
     {
         let sp = to_stage(p);
-        let under = app.s.hit_test(to_v(sp), 3.0 / zoom);
+        let under = app.s.hit_test(to_v(sp), pick_slop(zoom));
         // On the motion path, the menu is for its points: the selection stays.
         let on_path = !panning && crate::motion_path::secondary_click(app, p, xf);
         if !on_path && under.is_none_or(|(l, e)| !app.s.selection.contains(l, e)) {
-            app.run("element.pick", json!({"x": sp.x, "y": sp.y, "add": false}));
+            app.run("element.pick", json!({"x": sp.x, "y": sp.y, "slop": pick_slop(zoom), "add": false}));
         }
     }
     // Double-clicking text with the Selection tool edits it.
@@ -1064,7 +1074,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     {
         commit_text(app);
         let sp = to_stage(p);
-        let slop = double_click_slop(zoom);
+        let slop = pick_slop(zoom);
         if !open_text_at(app, sp, slop) {
             match app.s.hit_test(to_v(sp), slop) {
                 // A symbol instance (ADR 0045), a group (ADR 0073) or a drawing object (ADR 0080)
@@ -1541,15 +1551,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         crate::a11y::surface(ui, &resp, &tr!("Stage · previewing through the camera · {tool} tool · frame {frame}", tool = crate::i18n::t(app.tool.label()), frame = app.s.frame + 1));
         return;
     }
-    // Mask artwork is never painted; while its layer is unlocked (editable), its edge shows in
-    // the layer colour so it can be seen, picked and reshaped. Locking the mask hides the edge.
-    // Guide artwork never renders either: it always shows here, as a line in the guide's layer
-    // colour, so the path a tween follows is visible while animating.
+    // Mask artwork is never painted; while its mask layer on this timeline is unlocked, its
+    // edge shows in the layer colour so it can be seen, picked and reshaped. Locking the mask
+    // hides the edge. A mask inside a symbol is attributed to the instance's layer, which is
+    // not a mask here, so that edge stays off until the symbol is opened (#910). Guide artwork
+    // never renders either: it always shows here, as a line in the guide's layer colour.
     {
         let to_px = Affine::translate(origin.x, origin.y).mul(&Affine::scale(zoom, zoom));
         let dl = app.s.display_list();
         for item in dl.items.iter().filter(|i| i.masks.is_some() || i.guide).take(2_000) {
-            let Some(layer) = app.s.timeline().layer(item.layer).filter(|l| item.guide || !l.locked) else { continue };
+            let Some(layer) = app.s.timeline().layer(item.layer).filter(|l| layer_colour_edge(l, item)) else { continue };
             let stroke = Stroke::new(if item.guide { 2.0 } else { 1.5 }, to_color32(layer.color));
             for pl in item.path.flatten(&to_px.mul(&item.transform), 0.5) {
                 let pts: Vec<Pos2> = pl.points.iter().map(|p| pos2(p.x, p.y)).collect();
@@ -1569,7 +1580,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         && app.palette.is_none()
         && !app.modal_open()
         && let Some(sp) = app.cursor_stage
-            && let Some((layer, el)) = app.s.hit_test(to_v(sp), 3.0 / zoom)
+            && let Some((layer, el)) = app.s.hit_test(to_v(sp), pick_slop(zoom))
                 && !app.s.selection.contains(layer, el) && !raw.contains(&(layer, el)) {
                     let b = app.s.element_bounds_on(layer, el);
                     if !b.is_empty() {
@@ -1839,7 +1850,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         && !multi
         && !app.modal_open()
         && let Some(p) = pointer.filter(|p| canvas.contains(*p))
-        && let Some((_, grab)) = app.s.raw_grab(to_v(to_stage(p)), GRAB_EDGE / zoom, GRAB_POINT / zoom)
+        && let Some((_, grab)) = app.s.raw_grab(to_v(to_stage(p)), pick_slop(zoom), GRAB_POINT / zoom)
     {
         // With Ctrl (⌘) an edge takes a new corner point there: the corner mark (#200).
         let grab = match grab {
@@ -2032,7 +2043,7 @@ fn select_press(app: &mut App, sp: Pos2, shift: bool, corner: bool, copy: bool, 
         app.raw_touched.clear();
         Drag::RawPoint { at: pos2(at.x, at.y), off: pos2(at.x, at.y) - sp }
     };
-    match app.s.raw_grab(to_v(sp), GRAB_EDGE / zoom, GRAB_POINT / zoom) {
+    match app.s.raw_grab(to_v(sp), pick_slop(zoom), GRAB_POINT / zoom) {
         Some((_, Grab::Point { at })) => {
             app.s.begin_gesture(tr_noop!("Move Point"));
             point_drag(app, at)
@@ -2065,7 +2076,7 @@ fn select_press(app: &mut App, sp: Pos2, shift: bool, corner: bool, copy: bool, 
         }
         Some((layer, Grab::Fill { id } | Grab::Object { id })) => {
             if !app.s.selection.contains(layer, id) {
-                app.run("element.pick", json!({"x": sp.x, "y": sp.y, "add": shift}));
+                app.run("element.pick", json!({"x": sp.x, "y": sp.y, "slop": pick_slop(zoom), "add": shift}));
             }
             if copy {
                 // Alt (Option) drags a copy away and leaves the original whole (Animate, ADR 0073).
@@ -2080,9 +2091,9 @@ fn select_press(app: &mut App, sp: Pos2, shift: bool, corner: bool, copy: bool, 
     }
 }
 
-/// Stage-space hit slop for the Selection tool's double-click (3 screen points at the current zoom).
-fn double_click_slop(zoom: f32) -> f32 {
-    3.0 / zoom.max(1e-3)
+/// Use the same three screen points for hover, press, click and double-click.
+pub(crate) fn pick_slop(zoom: f32) -> f32 {
+    GRAB_EDGE / zoom.max(1e-3)
 }
 
 /// The first time a click with the Selection tool takes one piece of raw artwork that has others
@@ -2095,10 +2106,8 @@ fn pieces_hint(app: &mut App, sp: Pos2, zoom: f32) -> bool {
     }
     let picked = app.s.selected_elements();
     let [(layer, el)] = picked.as_slice() else { return false };
-    // `element.pick` uses a fixed tolerance of 2, whereas a double-click hit-tests with
-    // `double_click_slop(zoom)`. At high zoom a click can pick a piece that a double-click at
-    // the same point would miss (or hit another piece under); don't promise what won't work.
-    if app.s.hit_test(to_v(sp), double_click_slop(zoom)) != Some((*layer, el.id)) {
+    // A selection made with a different tolerance must still match the double-click target.
+    if app.s.hit_test(to_v(sp), pick_slop(zoom)) != Some((*layer, el.id)) {
         return false;
     }
     if app.s.connected_pieces(*layer, el.id).len() < 2 {
@@ -6430,9 +6439,37 @@ mod pointer_tests {
         (app, ctx, move |x, y| origin + vec2(x, y) * zoom)
     }
 
+    #[test]
+    fn clicking_small_adjoining_fills_matches_hover_at_high_zoom() {
+        for tool in [Tool::Select, Tool::Transform, Tool::Subselect] {
+            for zoom in [5.06, 16.0, 25.05] {
+                let (mut app, ctx, _) = scene();
+                app.tool = tool;
+                for (x, color) in [(400, "#00ff00"), (402, "#0000ff")] {
+                    app.run("draw.rect", json!({"x": x, "y": 100, "w": 2, "h": 8, "fill": color, "stroke": null, "object": true}));
+                }
+                app.run("edit.deselect", json!({}));
+                let size = vec2(app.s.doc.stage.width as f32, app.s.doc.stage.height as f32);
+                app.view.zoom = zoom;
+                app.view.pan = (size * 0.5 - vec2(401.5, 104.0)) * app.view.zoom;
+                run_frame(&ctx, &mut app, 0.5, Vec::new());
+                let p = app.stage_cache.canvas.center();
+                let at = Vec2::new(401.5, 104.0);
+                let (layer, inside) = app.s.hit_test(at, 0.0).unwrap();
+                assert_eq!(app.s.hit_test(at, pick_slop(zoom)), Some((layer, inside)));
+                run_frame(&ctx, &mut app, 1.0, vec![Event::PointerMoved(p)]);
+                run_frame(&ctx, &mut app, 1.05, vec![button(p, true)]);
+                run_frame(&ctx, &mut app, 1.1, vec![button(p, false)]);
+                assert!(app.s.selection.contains(layer, inside));
+                assert_eq!(app.s.selection.len(), 1);
+            }
+        }
+    }
+
     /// #343 (P-017): the first click that takes one piece of raw artwork with others joined to it
     /// says in the status bar that a double-click takes them all; later clicks don't say it again,
     /// and a click on artwork that is one piece never says it.
+
     #[test]
     fn the_first_click_on_one_raw_piece_says_a_double_click_takes_the_rest() {
         let (mut app, ctx, at) = scene();
@@ -6465,9 +6502,8 @@ mod pointer_tests {
         assert!(!said(&app), "said once only");
     }
 
-    /// #343 (P-017): at high zoom, `element.pick` (fixed tolerance 2) can pick a raw outline side
-    /// at a point where the double-click slop misses it (or hits the fill underneath). The hint
-    /// stays quiet there and waits for a click a double-click would match.
+    /// #343: a headless pick can still use a wider tolerance. Offer the hint only
+    /// when a Stage double-click would select the same piece.
     #[test]
     fn pieces_hint_waits_when_double_click_slop_would_miss_at_high_zoom() {
         let (mut app, ctx, _) = scene();
@@ -6490,16 +6526,17 @@ mod pointer_tests {
             run_frame(&ctx, app, t + 0.15, Vec::new());
         };
         let said = |app: &App| app.status.as_ref().is_some_and(|s| s.text.contains("Double-click"));
-        // 2.5 stage units outside the top edge: inside `element.pick` (1.5 + 2.0), outside
-        // `double_click_slop(10.0)` (1.5 + 0.3).
-        assert!(app.s.hit_test(Vec2::new(200.0, 97.5), double_click_slop(zoom)).is_none());
-        click(&mut app, at(200.0, 97.5));
+        // Outside the outline, only the legacy default reaches the stroke.
+        assert!(app.s.hit_test(Vec2::new(200.0, 97.5), pick_slop(zoom)).is_none());
+        app.run("element.pick", json!({"x": 200.0, "y": 97.5}));
+        assert!(!pieces_hint(&mut app, pos2(200.0, 97.5), zoom));
         assert_eq!(app.s.selection.len(), 1, "element.pick still selects the outline side");
         assert!(!said(&app) && !app.prefs.pieces_hint_shown, "double-click would miss: no hint");
-        // 2.5 stage units inside the top edge: `element.pick` takes the outline side, while
-        // `double_click_slop` misses the outline and hits the fill underneath (a different piece).
-        app.run("edit.deselect", json!({}));
-        click(&mut app, at(200.0, 102.5));
+        click(&mut app, at(200.0, 97.5));
+        assert!(app.s.selection.is_empty());
+        // A stale outline selection must not trigger a hint over the interior fill.
+        app.run("element.pick", json!({"x": 200.0, "y": 100.0}));
+        assert!(!pieces_hint(&mut app, pos2(200.0, 102.5), zoom));
         assert_eq!(app.s.selection.len(), 1, "element.pick selects the outline side");
         assert!(!said(&app) && !app.prefs.pieces_hint_shown, "double-click would hit a different piece: no hint");
         // Squarely on the outline side: double-click hits the same piece, so the hint shows.
@@ -6977,6 +7014,113 @@ mod hide_edges_tests {
         assert!(!app.s.selection.is_empty(), "the drawing is still selected");
         app.tool = Tool::Transform;
         assert!(marks(&mut app) > 0, "Free Transform still shows its handles");
+    }
+}
+
+#[cfg(test)]
+mod layer_edge_tests {
+    use super::*;
+    use anicraft_engine::doc::LayerKind;
+    use egui::accesskit::Toggled;
+
+    fn run(s: &mut anicraft_engine::Session, id: &str, p: serde_json::Value) -> serde_json::Value {
+        s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"))
+    }
+
+    fn paint(ctx: &egui::Context, app: &mut App) -> Vec<egui::epaint::ClippedShape> {
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 940.0))), ..Default::default() };
+        let mut frame = ctx.run_ui(input, |ui| show(app, ui));
+        frame.textures_delta.clear();
+        frame.shapes
+    }
+
+    fn edge_paths(shapes: &[egui::epaint::ClippedShape], color: Color32) -> usize {
+        shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Path(p) if p.stroke.color == egui::epaint::ColorMode::Solid(color) && p.stroke.width > 0.0)).count()
+    }
+
+    /// A symbol whose own timeline has an unlocked mask, placed on a normal unlocked layer.
+    fn symbol_with_inner_mask() -> anicraft_engine::Session {
+        let mut s = anicraft_engine::Session::default();
+        run(&mut s, "draw.rect", json!({"x": 40, "y": 40, "w": 120, "h": 80, "fill": "#cc8844", "stroke": null, "object": true}));
+        run(&mut s, "modify.convert_to_symbol", json!({"name": "Cloud"}));
+        let inst = s.selection.ids().next().expect("the instance");
+        run(&mut s, "symbol.edit", json!({"id": inst.0}));
+        let art = s.layer;
+        run(&mut s, "layer.new", json!({"name": "Mask"}));
+        let mask = s.layer;
+        run(&mut s, "draw.rect", json!({"x": 40, "y": 40, "w": 120, "h": 80, "fill": "#000000", "stroke": null, "object": true}));
+        run(&mut s, "layer.set_properties", json!({"layer": mask.0, "type": "mask"}));
+        run(&mut s, "layer.set_properties", json!({"layer": art.0, "type": "masked"}));
+        run(&mut s, "symbol.exit", json!({"all": true}));
+        run(&mut s, "layer.set_color", json!({"color": "#00cc00"}));
+        run(&mut s, "edit.deselect", json!({}));
+        s
+    }
+
+    /// #910: a mask inside a symbol instance is attributed to the instance's layer. That layer
+    /// is not a mask on this timeline, so its edge is not drawn in the layer colour. Outline
+    /// mode stays off, and the layer stays unlocked.
+    #[test]
+    fn a_mask_inside_a_symbol_does_not_outline_the_instance_layer() {
+        let s = symbol_with_inner_mask();
+        let layer_id = s.layer;
+        let (kind, outline, locked) = {
+            let layer = s.timeline().layer(layer_id).expect("the instance layer");
+            (layer.kind, layer.outline, layer.locked)
+        };
+        assert_eq!(kind, LayerKind::Normal);
+        assert!(!outline && !locked, "View as outlines off, unlocked");
+        let dl = s.display_list();
+        let inner_masks: Vec<_> = dl.items.iter().filter(|i| i.masks.is_some() && i.layer == layer_id).collect();
+        assert!(!inner_masks.is_empty(), "the symbol's mask artwork is on the instance's layer");
+        let layer = s.timeline().layer(layer_id).expect("the instance layer");
+        assert!(inner_masks.iter().all(|i| !layer_colour_edge(layer, i)), "its edge is not this timeline's mask overlay");
+
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = App::with_context(&ctx, s, Some(std::path::PathBuf::from("unused.png")));
+        let name = app.s.timeline().layer(layer_id).map(|l| l.name.clone()).expect("Layer 1");
+        let color = to_color32(app.s.timeline().layer(layer_id).expect("the layer").color);
+        for _ in 0..3 {
+            paint(&ctx, &mut app);
+        }
+        assert_eq!(edge_paths(&paint(&ctx, &mut app), color), 0, "no layer-colour edge on the stage");
+
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 940.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| app.frame(ui));
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("AccessKit tree");
+        let node = |label: &str| tree.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some(label)).unwrap_or_else(|| panic!("no {label}"));
+        let outline = node(&format!("Outline {name}"));
+        let lock = node(&format!("Lock {name}"));
+        assert_eq!(outline.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(lock.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(outline.toggled(), Some(Toggled::False), "View as outlines stays off");
+        assert_eq!(lock.toggled(), Some(Toggled::False), "the layer stays unlocked");
+    }
+
+    /// An unlocked mask on this timeline still shows its edge; locking it hides the edge.
+    #[test]
+    fn an_unlocked_mask_on_this_timeline_still_shows_its_edge() {
+        let mut s = anicraft_engine::Session::default();
+        run(&mut s, "draw.rect", json!({"x": 40, "y": 40, "w": 120, "h": 80, "fill": "#cc8844", "stroke": null, "object": true}));
+        let art = s.layer;
+        run(&mut s, "layer.new", json!({}));
+        let mask = s.layer;
+        run(&mut s, "draw.rect", json!({"x": 40, "y": 40, "w": 120, "h": 80, "fill": "#000000", "stroke": null, "object": true}));
+        run(&mut s, "layer.set_properties", json!({"layer": mask.0, "type": "mask"}));
+        run(&mut s, "layer.set_properties", json!({"layer": art.0, "type": "masked"}));
+        run(&mut s, "layer.set_color", json!({"layer": mask.0, "color": "#00cc00"}));
+        run(&mut s, "edit.deselect", json!({}));
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, s, Some(std::path::PathBuf::from("unused.png")));
+        let color = to_color32(app.s.timeline().layer(mask).expect("the mask").color);
+        for _ in 0..3 {
+            paint(&ctx, &mut app);
+        }
+        assert!(edge_paths(&paint(&ctx, &mut app), color) > 0, "the unlocked mask's edge shows");
+        assert!(app.run("layer.toggle_lock", json!({"layer": mask.0, "on": true})).is_some());
+        assert_eq!(edge_paths(&paint(&ctx, &mut app), color), 0, "locking the mask hides the edge");
     }
 }
 

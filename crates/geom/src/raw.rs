@@ -169,12 +169,17 @@ pub fn follow(path: &mut Path, old: &Cubic, new: &Cubic, tol: f32) -> usize {
 /// there but a segment passes within `tol` (another shape ends on this one's edge), the segment
 /// is split there first, so the point can move with the shapes that end on it.
 pub fn anchors_at(path: &mut Path, p: Vec2, tol: f32) -> Vec<usize> {
-    let near = |path: &Path| path.editable_anchors().into_iter().filter(|(_, q)| q.distance(p) <= tol).map(|(i, _)| i).collect::<Vec<_>>();
-    let found = near(path);
+    anchors_at_transformed(path, &Affine::IDENTITY, p, tol)
+}
+
+/// As [`anchors_at`], measuring both anchor and segment distances in the space of
+/// `p` and `tol`. Splitting at the resulting parameter keeps the path local.
+pub fn anchors_at_transformed(path: &mut Path, m: &Affine, p: Vec2, tol: f32) -> Vec<usize> {
+    let found: Vec<_> = path.editable_anchors().into_iter().filter(|(_, q)| m.apply(*q).distance(p) <= tol).map(|(i, _)| i).collect();
     if !found.is_empty() || path.cmds.len() >= MAX_CMDS {
         return found;
     }
-    match path.nearest_segment(p, &Affine::IDENTITY) {
+    match path.nearest_segment(p, m) {
         Some((cmd, t, d)) if d <= tol && t > 0.0 && t < 1.0 && path.split_segment(cmd, t) => vec![cmd],
         _ => Vec::new(),
     }

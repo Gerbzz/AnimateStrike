@@ -99,7 +99,7 @@ impl Templates {
         if let Some(tex) = self.thumbs.get(&key) {
             return tex.clone();
         }
-        let png = self.seeded.get(&key).cloned().or_else(|| t.thumbnail.as_deref().and_then(|p| std::fs::read(p).ok()));
+        let png = self.seeded.get(&key).cloned().or_else(|| t.thumbnail.as_deref().and_then(crate::platform::read_thumbnail_file));
         let tex = png.and_then(|png| texture(ctx, &key, &png));
         self.thumbs.insert(key, tex.clone());
         tex

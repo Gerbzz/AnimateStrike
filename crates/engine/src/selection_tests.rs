@@ -15,6 +15,59 @@ fn el_id(v: &Value) -> ElementId {
     ElementId(v["element"].as_u64().unwrap())
 }
 
+#[test]
+fn pick_respects_view_slop_and_keeps_the_headless_default() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    for (x, color) in [(0, "#00ff00"), (2, "#0000ff")] {
+        run(&mut s, "draw.rect", json!({"x": x, "y": 0, "w": 2, "h": 8, "fill": color, "stroke": null, "object": false}));
+    }
+    run(&mut s, "edit.deselect", json!({}));
+    let p = anicraft_geom::Vec2::new(1.5, 4.0);
+    let inside = s.hit_test(p, 0.0).unwrap().1;
+    let neighbour = s.hit_test(anicraft_geom::Vec2::new(2.5, 4.0), 0.0).unwrap().1;
+    assert_ne!(inside, neighbour);
+    // At 506% the top fill is half a unit away, within three screen points.
+    for zoom in [5.06, 25.05, 1.0, 4.0, 16.0, 32.0] {
+        let slop = 3.0 / zoom;
+        assert_eq!(s.hit_test(p, slop).unwrap().1, inside, "zoom {zoom}");
+        for view in ["stage", "camera"] {
+            let picked = run(&mut s, "element.pick", json!({"x": p.x, "y": p.y, "view": view, "slop": slop}));
+            assert_eq!(el_id(&picked), inside, "{view} at zoom {zoom}");
+        }
+    }
+    // Outside both fills the default still reaches two units. Explicit slop can narrow it.
+    assert_eq!(el_id(&run(&mut s, "element.pick", json!({"x": 5.5, "y": 4}))), neighbour);
+    assert!(run(&mut s, "element.pick", json!({"x": 5.5, "y": 4, "slop": 0.5}))["element"].is_null());
+}
+
+#[test]
+fn pick_keeps_stroke_reach_and_topmost_fill_at_normal_size() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    for x in [0, 50] {
+        run(&mut s, "draw.rect", json!({"x": x, "y": 0, "w": 100, "h": 100, "fill": "#00ff00", "stroke": null, "object": true}));
+    }
+    let front = s.visible_elements().last().unwrap().id;
+    let line = el_id(&run(&mut s, "draw.line", json!({"x0": 0, "y0": 50, "x1": 200, "y1": 50, "stroke": "#000000", "stroke_width": 4, "object": true})));
+    // Over both fills, the stroke wins only within its actual reach. Beyond the
+    // rectangles the same stroke is still selectable by its extra allowance.
+    for (x, y, expected) in [(75, 20.0, front), (75, 51.9, line), (75, 52.1, front), (75, 52.5, front), (175, 52.1, line)] {
+        assert_eq!(el_id(&run(&mut s, "element.pick", json!({"x": x, "y": y, "slop": 0.25}))), expected);
+    }
+    assert!(run(&mut s, "element.pick", json!({"x": 175, "y": 52.5, "slop": 0.25}))["element"].is_null());
+}
+
+#[test]
+fn a_direct_stroke_beats_a_tolerance_hit_but_misses_keep_stack_order() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    let mut line = |y| {
+        el_id(&run(&mut s, "draw.line", json!({"x0": 0, "y0": y, "x1": 100, "y1": y, "stroke": "#000000", "stroke_width": 2, "object": true})))
+    };
+    let back = line(10);
+    let front = line(13);
+    assert_eq!(el_id(&run(&mut s, "element.pick", json!({"x": 50, "y": 10.5}))), back);
+    assert_eq!(el_id(&run(&mut s, "element.pick", json!({"x": 50, "y": 11.25}))), front);
+}
+
 /// Two layers, "Top" over "Bottom", one drawing object on each: Top's at (0, 0) 100 × 100,
 /// Bottom's at (200, 100) 50 × 50. Both are selected; Top is active.
 fn two_layers() -> (Session, LayerId, LayerId, ElementId, ElementId) {

@@ -68,7 +68,7 @@ fn not_started(e: &std::io::Error) -> EngineError {
 /// Starts `cmd`, retrying a few times while the system says the program file is busy
 /// (`ETXTBSY`, 26 on Linux and macOS): a program written just now can still be open for
 /// writing in another process that forked meanwhile, which passes in milliseconds.
-fn spawn(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+pub(crate) fn spawn(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
     let mut tries = 0;
     loop {
         match cmd.spawn() {

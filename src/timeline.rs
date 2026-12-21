@@ -1797,9 +1797,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     {
         painter.rect_filled(footer, 0.0, T.panel_alt);
         painter.line_segment([footer.left_top(), footer.right_top()], Stroke::new(1.0, T.border));
-        // Icon buttons only (as the timeline header since #256), so they fit the layer column
-        // at any size and in any language: New Layer and Delete on the left as in Animate, New
-        // Folder, Up and Down on the right. Each is named by its tooltip for screen readers.
+        // Creation and deletion on the left, layer ordering on the right.
         let footer_button = |ui: &mut egui::Ui, icon: Icon, tip: &str, enabled: bool| -> bool {
             let (r, resp) = ui.allocate_exact_size(vec2(TARGET, TARGET), if enabled { Sense::click() } else { Sense::hover() });
             if enabled && resp.hovered() {
@@ -1816,20 +1814,26 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             a11y::control(ui, &resp, Role::Button, tip, None);
             resp.on_hover_text(tip).clicked()
         };
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(footer.shrink2(vec2(6.0, 4.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        child.spacing_mut().item_spacing.x = 2.0;
+        let gap = 2.0;
+        // At the narrowest width, keep all five targets and a gap between the groups.
+        let required = 5.0 * TARGET + 5.0 * gap;
+        let inset = ((footer.width() - required) * 0.5).clamp(0.0, 6.0);
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(footer.shrink2(vec2(inset, 4.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        child.spacing_mut().item_spacing.x = gap;
         if footer_button(&mut child, Icon::Plus, tr!("New layer"), true) {
             app.run("layer.new", json!({}));
+        }
+        if footer_button(&mut child, Icon::FolderPlus, tr!("New folder above the active layer (several selected layers go into it)"), true) {
+            app.request("layer.new_folder", json!({}));
         }
         if footer_button(&mut child, Icon::Trash, tr!("Delete layer"), layers.len() > 1) {
             app.request("layer.delete", json!({}));
         }
         child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().item_spacing.x = gap;
             for (icon, id, tip) in [
                 (Icon::ChevronDown, "layer.move_down", tr!("Move layer down")),
                 (Icon::ChevronUp, "layer.move_up", tr!("Move layer up")),
-                (Icon::FolderPlus, "layer.new_folder", tr!("New folder above the active layer (several selected layers go into it)")),
             ] {
                 if footer_button(ui, icon, tip, true) {
                     app.request(id, json!({}));
@@ -2490,6 +2494,52 @@ mod tests {
         app.s.timeline().layers.iter().map(|l| (l.id, l.end_frame())).collect()
     }
 
+    #[test]
+    fn ruler_onion_presets_enable_ghosts_and_keep_their_frame_ranges() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::new(anicraft_engine::doc::sample::demo()), Some(std::path::PathBuf::from("unused.png")));
+        app.s.frame = app.s.frame_count() / 2;
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(1600.0, 940.0) / app.prefs.ui_scale);
+        let frame = |app: &mut App, events: Vec<egui::Event>| {
+            let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| app.frame(ui));
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update
+        };
+        let center = |tree: &egui::accesskit::TreeUpdate, label: &str| {
+            let bounds = tree.nodes.iter().find(|(_, node)| node.label() == Some(label)).and_then(|(_, node)| node.bounds())
+                .unwrap_or_else(|| panic!("no accessible bounds for {label}"));
+            pos2((bounds.x0 + bounds.x1) as f32 / 2.0, (bounds.y0 + bounds.y1) as f32 / 2.0) / ctx.pixels_per_point()
+        };
+        let click = |app: &mut App, pos, button| {
+            frame(app, vec![egui::Event::PointerMoved(pos)]);
+            let press = |pressed| egui::Event::PointerButton { pos, button, pressed, modifiers: egui::Modifiers::NONE };
+            frame(app, vec![press(true)]);
+            frame(app, vec![press(false)])
+        };
+        let tree = frame(&mut app, Vec::new()).expect("initial accessibility tree");
+        let ruler = center(&tree, "Playhead (frame ruler)");
+        let playhead = app.s.frame;
+        let last = app.s.frame_count() - 1;
+
+        for (label, expected) in [
+            ("Onion 2", (playhead.saturating_sub(2), (playhead + 2).min(last))),
+            ("Onion 5", (playhead.saturating_sub(5), (playhead + 5).min(last))),
+            ("Onion All", (0, last)),
+        ] {
+            for enabled in [false, true] {
+                app.onion.ghosts = enabled;
+                click(&mut app, ruler, egui::PointerButton::Secondary);
+                let menu = frame(&mut app, Vec::new()).expect("ruler menu accessibility tree");
+                let preset = center(&menu, label);
+                click(&mut app, preset, egui::PointerButton::Primary);
+                assert_eq!(crate::onion::range(&app), expected, "{label}");
+                assert!(app.onion.ghosts, "{label} should enable onion skinning (was enabled: {enabled})");
+                assert!(!app.onion.edit_multiple);
+            }
+        }
+    }
+
     /// Issue 195: a click on the playhead (the frame ruler) leaves no frames selected, also
     /// when the playhead stays inside the selection, so F5 adds a frame to every layer; a click
     /// on one layer's frame goes back to that layer. (Outside PR #222's test, for the behaviour
@@ -2903,6 +2953,44 @@ mod tests {
                 assert!(!only.intersects(other), "View only the active layer ({only:?}) intersects {name} ({other:?}) at width {width}");
             }
             assert!(!parent.intersects(eye), "Parenting view ({parent:?}) intersects Hide/Show all layers ({eye:?}) at width {width}");
+        }
+    }
+
+    #[test]
+    fn timeline_context_menus_close_on_window_focus_loss() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+        app.show_panel(crate::dock::Panel::Timeline);
+        settle(&ctx, &mut app);
+        let (cells, x0, cell_w, scroll) = ctx.data(|d| d.get_temp::<(Rect, f32, f32, f32)>(egui::Id::unique("tl_geometry"))).expect("the timeline drew");
+        let x = x0 + (0.5 - scroll) * cell_w;
+
+        let focus = |app: &mut App, focused| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 940.0))),
+                focused,
+                events: vec![Event::WindowFocused(focused)],
+                ..Default::default()
+            };
+            eframe::App::raw_input_hook(app, &ctx, &mut input);
+            ctx.run_ui(input, |ui| app.frame(ui)).textures_delta.clear();
+        };
+
+        for (menu, y) in [("frame cell", cells.center().y), ("ruler", cells.top() - RULER_H / 2.0)] {
+            let at = pos2(x, y);
+            let secondary = |pressed| Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+            frame(&ctx, &mut app, vec![Event::PointerMoved(at)], Modifiers::NONE);
+            frame(&ctx, &mut app, vec![secondary(true)], Modifiers::NONE);
+            frame(&ctx, &mut app, vec![secondary(false)], Modifiers::NONE);
+            settle(&ctx, &mut app);
+            assert!(egui::Popup::is_any_open(&ctx), "{menu} menu opened");
+
+            let before = (app.s.frame, app.s.history_len());
+            focus(&mut app, false);
+            assert!(!egui::Popup::is_any_open(&ctx), "{menu} menu closed on focus loss");
+            focus(&mut app, true);
+            assert!(!egui::Popup::is_any_open(&ctx), "{menu} menu stayed closed on refocus");
+            assert_eq!((app.s.frame, app.s.history_len()), before);
         }
     }
 
