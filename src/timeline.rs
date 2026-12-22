@@ -406,7 +406,7 @@ pub fn has_frame_ops(app: &App, tweens: bool) -> bool {
 }
 
 /// Frame commands that act on the frame selection.
-pub const RANGE_COMMANDS: [&str; 7] = ["timeline.insert_frame", "timeline.remove_frame", "timeline.insert_keyframe", "timeline.insert_blank_keyframe", "timeline.clear_keyframe", "timeline.copy_frames", "timeline.cut_frames"];
+pub const RANGE_COMMANDS: [&str; 9] = ["timeline.insert_frame", "timeline.remove_frame", "timeline.insert_keyframe", "timeline.insert_blank_keyframe", "timeline.clear_keyframe", "timeline.copy_frames", "timeline.cut_frames", "timeline.create_tween", "timeline.create_shape_tween"];
 
 /// Params for Paste Frames: the selection's top layer and first frame.
 pub fn paste_params(app: &App) -> Option<serde_json::Value> {
@@ -2309,6 +2309,36 @@ mod tests {
         assert_eq!(remove_key_params(&app, "timeline.remove_frame"), None);
         app.invoke("timeline.remove_frame");
         assert_eq!((len(&app, a), len(&app, b)), (3, 2), "only the selected layer");
+    }
+
+    /// #985: Create Classic Tween and Create Shape Tween enable and act on every selected layer
+    /// when a frame selection is active.
+    #[test]
+    fn create_tween_acts_on_every_layer_in_frame_selection() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+        let a = app.s.layer;
+        app.run("layer.new", json!({}));
+        let b = app.s.layer;
+        // Created while the timeline is 1 frame long, so frames 1.. are empty on this layer.
+        app.run("layer.new", json!({}));
+        let empty = app.s.layer;
+        app.run("timeline.insert_keyframe", json!({"layer": a.0, "frame": 10}));
+        app.run("timeline.insert_keyframe", json!({"layer": b.0, "frame": 10}));
+        app.s.layer = empty;
+        app.s.set_frame(5);
+        assert!(!menus::enabled(&app, "timeline.create_tween"));
+        app.frame_sel = Some(FrameSel { anchor: (a, 3), head: (empty, 5) });
+        assert!(menus::enabled(&app, "timeline.create_tween"));
+        assert!(menus::enabled(&app, "timeline.create_shape_tween"));
+        app.invoke("timeline.create_tween");
+        let kind = |app: &App, id: LayerId| app.s.timeline().layer(id).and_then(|l| l.keyframes.first()).and_then(|k| k.tween.as_ref()).map(|t| t.kind);
+        assert_eq!(kind(&app, a), Some(TweenKind::Classic));
+        assert_eq!(kind(&app, b), Some(TweenKind::Classic));
+        assert_eq!(kind(&app, empty), None);
+        app.invoke("timeline.create_shape_tween");
+        assert_eq!(kind(&app, a), Some(TweenKind::Shape));
+        assert_eq!(kind(&app, b), Some(TweenKind::Shape));
     }
 
     /// #440: a layer named after a long file (an imported sound) ran under the row's eye, lock

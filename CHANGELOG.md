@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* **Create Classic Tween and Create Shape Tween act on every selected layer** (#985).
+  Selecting frames across layers and choosing **Insert › Create Classic Tween** or
+  **Insert › Create Shape Tween** now creates tweens on every selected layer whose span meets
+  the selection, in one undo step.
+
 ## 0.4.0 (2026-12-19)
 
 * Brush strokes respond to shared tablet pressure on Windows, macOS, X11, Xwayland,
