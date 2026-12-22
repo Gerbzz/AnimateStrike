@@ -25,7 +25,7 @@ var AniCraftFilters = (function () {
     return v < lo ? lo : v > hi ? hi : v;
   }
   function box(bx, by, q, scale) {
-    return { nx: Math.max(round(f32(num(bx, 0) * scale)), 0), ny: Math.max(round(f32(num(by, 0) * scale)), 0), passes: Math.max(num(q, 1) | 0, 1) };
+    return { nx: Math.max(round(f32(num(bx, 0) * scale)), 0), ny: Math.max(round(f32(num(by, 0) * scale)), 0), passes: Math.max(Math.trunc(num(q, 1)), 1) };
   }
   // Whole-pixel offset of `distance` (already scaled) along the unit vector `u` (the renderer's
   // own cosine and sine of the angle, so the products, and their rounding, are its own).
@@ -395,7 +395,7 @@ var AniCraftFilters = (function () {
         }
     }
     if (x1 < 0) return null;
-    const r = Math.max(num(reach, 0) | 0, 0);
+    const r = Math.max(Math.trunc(num(reach, 0)), 0);
     return [Math.max(x0 - r, 0), Math.max(y0 - r, 0), Math.min(x1 + 1 + r, w), Math.min(y1 + 1 + r, h)];
   }
 

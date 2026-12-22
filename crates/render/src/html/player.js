@@ -576,12 +576,15 @@ var AniCraft = (function () {
         return undefined;
     }
   }
+  // AS3 int wraps modulo 2^32 (ir.rs `to_int32`); an Int32Array store is exactly ECMAScript ToInt32.
+  const INT32 = new Int32Array(1);
   function coerce(t, v) {
     switch (t) {
       case "number":
         return +v;
       case "int":
-        return +v >> 0;
+        INT32[0] = +v;
+        return INT32[0];
       case "uint":
         return +v >>> 0;
       case "boolean":
@@ -2032,7 +2035,7 @@ var AniCraft = (function () {
         if (digits[0] === "x" || digits[0] === "X") {
           const hex = digits.slice(1);
           if (!/^[0-9A-Fa-f]+$/.test(hex)) return null;
-          code = parseInt(hex, 16);
+          code = Number.parseInt(hex, 16);
         } else {
           if (!/^[0-9]+$/.test(digits)) return null;
           code = Number(digits);
@@ -2142,7 +2145,7 @@ var AniCraft = (function () {
       } else if (k === "color") {
         const t = rustTrim(v);
         if (/^#[0-9A-Fa-f]{6}$/.test(t)) {
-          const x = parseInt(t.slice(1), 16);
+          const x = Number.parseInt(t.slice(1), 16);
           style.color = [(x >> 16) & 255, (x >> 8) & 255, x & 255];
         }
       } else if (k === "letterspacing") {
