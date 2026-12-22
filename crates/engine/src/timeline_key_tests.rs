@@ -293,6 +293,24 @@ fn create_tween_over_range_tweens_every_selected_layer() {
 }
 
 #[test]
+fn create_tween_over_a_range_longer_than_ten_thousand_frames() {
+    let mut s = Session::default();
+    let a = s.layer;
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 12_000}));    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 12_005}));
+    let tween_kind = |s: &Session, idx: usize| s.timeline().layer(a).unwrap().keyframes[idx].tween.as_ref().map(|t| t.kind);
+
+    // A 12,001-frame selection is above insertion's 10,000 cap but inside the timeline.
+    let v = run(&mut s, "timeline.create_tween", json!({"layers": [a.0], "frame": 0, "count": 12_001}));
+    assert_eq!(v["tweened"], json!(2));
+    assert_eq!(tween_kind(&s, 0), Some(anicraft_doc::TweenKind::Classic));
+
+    // Past the timeline length is still refused.
+    let err = s.execute("timeline.create_shape_tween", &json!({"layers": [a.0], "frame": 0, "count": crate::MAX_FRAME + 2})).unwrap_err();
+    assert!(matches!(err, EngineError::Param(_)), "expected param error, got {err:?}");
+}
+
+#[test]
 fn create_shape_tween_over_range_tweens_every_selected_layer_and_clears_hints_on_classic() {
     let mut s = Session::default();
     let a = s.layer;

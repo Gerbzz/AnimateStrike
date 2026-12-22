@@ -811,7 +811,12 @@ fn tween_of_kind(s: &mut Session, p: &Value, kind: TweenKind) -> Result<Value> {
         return Ok(json!({"tween": start, "easing": label, "kind": kind_name}));
     }
     let (_, frame) = target(s, p)?;
-    let count = count_param(p)?;
+    // A frame selection can span the whole timeline, and the loop below scans keyframes, not
+    // frames: the count is bounded by the timeline length, not by insertion's 10,000 cap.
+    let count = opt_u32(p, "count")?.unwrap_or(1);
+    if !(1..=MAX_FRAME + 1).contains(&count) {
+        return Err(EngineError::Param(format!("param 'count' must be between 1 and {}", MAX_FRAME + 1)));
+    }
     let last = frame.saturating_add(count.saturating_sub(1));
     let mut tweened = 0usize;
     let mut first_start = None;
