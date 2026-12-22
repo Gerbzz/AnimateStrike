@@ -67,7 +67,8 @@ impl Mode {
             Mode::Freehand => Icon::Lasso,
             Mode::Polygon => Icon::PolygonLasso,
             Mode::Wand => Icon::MagicWand,
-            Mode::Fill | Mode::FillPolygon => Icon::Bucket,
+            Mode::Fill => Icon::LassoFill,
+            Mode::FillPolygon => Icon::PolygonLassoFill,
         }
     }
 
@@ -109,8 +110,27 @@ pub fn smoothing_label(s: Smoothing) -> &'static str {
     }
 }
 
-/// The Lasso's options in Properties: its mode and, for the wand, threshold and smoothing.
+/// The Lasso's options in Properties: the fill swatch, Lock Fill, its mode and, for the wand,
+/// threshold and smoothing. The swatch is the Tools panel's Fill, the same state, and is enabled
+/// in every mode: the artist picks the colour before choosing a Fill mode. The swatch and Lock
+/// Fill sit above the modes, so switching mode moves nothing.
 pub fn props(app: &mut App, ui: &mut egui::Ui) {
+    let mut st = app.s.style.clone();
+    let bitmaps = crate::colour_panel::bitmaps(app);
+    let mut set = None;
+    crate::panels::row(ui, tr!("Fill"), |ui| set = crate::panels::fill_swatch(ui, &mut st, &bitmaps, false));
+    app.s.style = st;
+    // A type, stops or bitmap: the same command the Tools panel's Fill runs.
+    if let Some(edit) = set {
+        crate::colour_panel::apply_set(app, &edit, false);
+    }
+    // Lock Fill is the Paint Bucket's and the Brush's flag, shown in every mode so the layout holds.
+    let mut lock = app.s.style.lock_fill;
+    crate::panels::row_prose(ui, tr!("Lock fill"), |ui| {
+        if crate::theme::checkbox(ui, &mut lock, "").named(tr!("Lock fill")).on_hover_text(tr!("On: a gradient or bitmap is poured where it lies on the stage, so it runs on across shapes. Off: each shape gets it fitted to its own bounds.")).changed() {
+            app.run("paint.lock_fill", json!({"on": lock}));
+        }
+    });
     crate::panels::row_prose(ui, tr!("Mode"), |ui| {
         let side = ui.spacing().interact_size.y;
         for m in Mode::ALL {
@@ -286,8 +306,18 @@ pub fn finish(app: &mut App, points: Vec<[f32; 2]>, shift: bool, multi: bool) {
 /// (so Paint Selection clips it to the selected fills, as it clips a stroke). Says so when that
 /// mode leaves nothing to fill (rule 15: never a quiet no-op).
 fn fill(app: &mut App, points: Vec<[f32; 2]>) {
+    // The swatch is None: nothing is poured, and the status says why (rule 15). The engine
+    // refuses the same for the automation interface.
+    if !app.s.style.use_fill {
+        app.status_err(no_fill_text());
+        return;
+    }
     let mode = app.brush.mode;
     let Some(v) = app.run("paint.lasso_fill", json!({"points": points, "mode": mode.key()})) else { return };
+    // A fill that paints resolves an earlier No fill refusal: its message must not outlive that.
+    if app.status.as_ref().is_some_and(|s| s.error && s.text == no_fill_text()) {
+        app.status = None;
+    }
     if v["painted"].as_bool() == Some(false) {
         app.status_ok(match mode {
             PaintMode::Selection => tr!("Nothing filled: Paint Selection fills only inside the selected fills. Select them with the Selection tool first."),
@@ -295,6 +325,11 @@ fn fill(app: &mut App, points: Vec<[f32; 2]>) {
             _ => tr!("Nothing filled: the loop doesn't enclose an area to fill."),
         });
     }
+}
+
+/// The refusal when the Fill swatch is None: nothing is poured.
+fn no_fill_text() -> &'static str {
+    tr!("Nothing filled: the Fill swatch is set to No fill. Pick a colour in the Fill swatch, then fill again.")
 }
 
 /// Whether a polygon is being placed.
@@ -487,5 +522,84 @@ mod tests {
         assert!(Mode::Fill.freehand() && Mode::Fill.fills() && !Mode::Fill.polygon());
         assert!(Mode::FillPolygon.polygon() && Mode::FillPolygon.fills() && !Mode::FillPolygon.freehand());
         assert!(!Mode::Freehand.fills() && !Mode::Polygon.fills());
+    }
+
+    /// With the Fill swatch set to No fill, a closed Polygon Fill paints nothing and says so; the
+    /// swatch's colour is not poured in its place.
+    #[test]
+    fn a_fill_mode_with_no_fill_paints_nothing_and_says_so() {
+        let mut app = app();
+        app.lasso_mode = Mode::FillPolygon;
+        app.s.style.use_fill = false;
+        let before = app.s.visible_elements().len();
+        let revision = app.s.revision;
+        for (x, y) in [(400.0, 300.0), (500.0, 300.0), (500.0, 360.0), (400.0, 360.0)] {
+            click(&mut app, Vec2::new(x, y), XF, false, false);
+        }
+        click(&mut app, Vec2::new(401.0, 301.0), XF, false, false);
+        assert_eq!(app.s.visible_elements().len(), before, "nothing was filled");
+        assert_eq!(app.s.revision, revision, "no edit was made");
+        assert!(app.status.as_ref().is_some_and(|s| s.error && s.text.contains("No fill")), "{:?}", app.status.as_ref().map(|s| &s.text));
+    }
+
+    /// Closes a Polygon Fill loop round the square (400, 300)..(500, 360).
+    fn close_fill_square(app: &mut App) {
+        for (x, y) in [(400.0, 300.0), (500.0, 300.0), (500.0, 360.0), (400.0, 360.0)] {
+            click(app, Vec2::new(x, y), XF, false, false);
+        }
+        click(app, Vec2::new(401.0, 301.0), XF, false, false);
+    }
+
+    /// The No fill refusal does not outlive the retry: once the swatch is on again and a fill
+    /// paints, the status no longer says nothing was filled.
+    #[test]
+    fn a_refusal_is_cleared_by_the_next_fill_that_paints() {
+        let mut app = app();
+        app.lasso_mode = Mode::FillPolygon;
+        app.s.style.use_fill = false;
+        close_fill_square(&mut app);
+        assert!(app.status.as_ref().is_some_and(|s| s.error), "the refusal is shown");
+
+        app.s.style.use_fill = true;
+        let before = app.s.visible_elements().len();
+        close_fill_square(&mut app);
+        assert!(app.s.visible_elements().len() > before, "the retry paints");
+        assert!(!app.status.as_ref().is_some_and(|s| s.error), "{:?}", app.status.as_ref().map(|s| &s.text));
+    }
+
+    /// The Lasso options' accessibility tree: the Fill swatch says No fill as its value, Lock
+    /// fill is a checkbox, both Fill modes are named buttons with the current one selected, and
+    /// Tab reaches the swatch (its focus ring is drawn from that focus).
+    #[test]
+    fn lasso_options_expose_no_fill_lock_and_modes_to_assistive_technology() {
+        use egui::accesskit::Role;
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = app();
+        app.lasso_mode = Mode::FillPolygon;
+        app.s.style.use_fill = false;
+        let frame = |app: &mut App, events: Vec<egui::Event>| {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(360.0, 480.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| props(app, ui));
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.expect("the accessibility tree")
+        };
+        let tree = frame(&mut app, Vec::new());
+        let node = |label: &str| tree.nodes.iter().find(|(_, n)| n.label() == Some(label)).unwrap_or_else(|| panic!("no node named {label}: {:?}", tree.nodes.iter().filter_map(|(_, n)| n.label()).collect::<Vec<_>>()));
+        let (swatch_id, swatch) = node("Fill colour");
+        assert_eq!(swatch.role(), Role::ColorWell);
+        assert_eq!(swatch.value(), Some("No fill"));
+        assert_eq!(node("Lock fill").1.role(), Role::CheckBox);
+        assert_eq!(node("Lasso Fill").1.role(), Role::Button);
+        let (_, polygon_fill) = node("Polygon Fill");
+        assert_eq!(polygon_fill.role(), Role::Button);
+        assert_eq!(polygon_fill.toggled(), Some(egui::accesskit::Toggled::True), "the current mode is selected");
+        assert_eq!(node("Lasso Fill").1.toggled(), Some(egui::accesskit::Toggled::False));
+        let swatch_id = *swatch_id;
+        // Tab from no focus lands on the first control, the Fill swatch.
+        let tab = egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        let tree = frame(&mut app, vec![tab]);
+        let tree = if tree.focus == swatch_id { tree } else { frame(&mut app, Vec::new()) };
+        assert_eq!(tree.focus, swatch_id, "Tab focuses the Fill swatch");
     }
 }

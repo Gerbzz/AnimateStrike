@@ -104,6 +104,52 @@ fn a_loop_with_no_area_is_refused() {
     assert!(s.execute("paint.lasso_fill", &json!({"points": [[0, 0], [50, 0], [100, 0]]})).is_err());
 }
 
+/// With the fill swatch None, a lasso fill with no colour is refused and paints nothing; an
+/// explicit colour still paints, since the artist asked for it.
+#[test]
+fn a_lasso_fill_with_the_swatch_none_is_refused_not_painted() {
+    let mut s = Session::default();
+    s.style.use_fill = false;
+    let before = s.visible_elements().len();
+    let loop_pts = square(100.0, 100.0, 300.0, 200.0);
+    assert!(s.execute("paint.lasso_fill", &json!({"points": loop_pts.clone()})).is_err(), "no colour and the swatch is None");
+    assert_eq!(s.visible_elements().len(), before, "a refused fill paints nothing");
+    assert!(!covers(&s, Vec2::new(200.0, 150.0)));
+    run(&mut s, "paint.lasso_fill", json!({"points": loop_pts, "color": "#ff0000", "object": false}));
+    assert!(covers(&s, Vec2::new(200.0, 150.0)), "an explicit colour paints whatever the swatch says");
+}
+
+/// The stage-space x of a shape's gradient start and end.
+fn ramp_x(s: &Session, id: u64) -> (f32, f32) {
+    let els = s.visible_elements();
+    let e = els.iter().find(|e| e.id == ElementId(id)).expect("the filled element");
+    let ElementKind::Shape(sh) = &e.kind else { panic!("a shape") };
+    match &sh.fill {
+        Some(Paint::Linear { start, end, .. }) => (e.transform.apply(*start).x, e.transform.apply(*end).x),
+        _ => panic!("a linear gradient fill"),
+    }
+}
+
+/// With Lock Fill on, a Lasso Fill's gradient from the swatch runs on across the stage; off, it is
+/// fitted to its own loop. The locked ramp is wider than the loop, and starts left of it.
+#[test]
+fn a_lasso_fill_follows_the_swatch_lock_fill() {
+    let mut s = Session::default();
+    run(&mut s, "paint.set_fill", json!({"type": "linear", "selection": false}));
+    let fitted = run(&mut s, "paint.lasso_fill", json!({"points": square(100.0, 100.0, 300.0, 200.0), "object": true}))["element"].as_u64().unwrap();
+    run(&mut s, "paint.lock_fill", json!({"on": true}));
+    let locked = run(&mut s, "paint.lasso_fill", json!({"points": square(400.0, 300.0, 600.0, 400.0), "object": true}))["element"].as_u64().unwrap();
+    let width = |(a, b): (f32, f32)| (b - a).abs();
+    let (f0, f1) = ramp_x(&s, fitted);
+    let (l0, l1) = ramp_x(&s, locked);
+    assert!(width((l0, l1)) > width((f0, f1)), "the locked ramp runs across the stage, wider than the fitted one");
+    assert!(l0.min(l1) < 400.0, "the locked ramp starts left of its loop");
+    // Stage-anchored: another locked loop elsewhere gets the same ramp endpoints, not its own.
+    let locked2 = run(&mut s, "paint.lasso_fill", json!({"points": square(700.0, 100.0, 800.0, 200.0), "object": true}))["element"].as_u64().unwrap();
+    let (m0, m1) = ramp_x(&s, locked2);
+    assert!((m0 - l0).abs() < 0.01 && (m1 - l1).abs() < 0.01, "locked ramps share stage endpoints: ({l0}, {l1}) vs ({m0}, {m1})");
+}
+
 /// Whether a blue filled shape on the active layer covers `p`.
 fn blue_covers(s: &Session, p: Vec2) -> bool {
     s.visible_elements().iter().any(|e| {
