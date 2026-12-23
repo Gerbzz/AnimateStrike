@@ -10,6 +10,8 @@ use crate::app::App;
 use crate::dock::{Group, Layout, Panel, Place, Side, Target, Zone};
 use crate::icons::Icon;
 use crate::theme::{self, T, Type, font, text};
+use egui::accesskit::Action;
+use egui::containers::panel::PanelState;
 use egui::{Id, Pos2, Rect, Sense, Stroke, StrokeKind, Role, pos2, vec2};
 use std::collections::{HashMap, HashSet};
 
@@ -391,13 +393,16 @@ pub fn remember(app: &mut App) {
 // ----- the workspace ------------------------------------------------------------------------------
 
 /// The tools, the docks and the stage, and a dragged tab's drop target over them.
-pub fn workspace(app: &mut App, ui: &mut egui::Ui) {
+pub fn workspace(app: &mut App, ui: &mut egui::Ui) -> Vec<crate::tabs::Act> {
     let ctx = ui.ctx().clone();
     // Docks start at their usual size, but never take most of a small window or a large
     // interface scale (200 % on a laptop leaves under 1000 × 600 points), and the stage always
     // keeps room when the scale goes up later.
     let room = ui.available_rect_before_wrap();
-    let room = vec2(room.width(), room.height());
+    let edit_bar_height = theme::TARGET + 8.0;
+    let stage_header_height = crate::tabs::BAR_HEIGHT + edit_bar_height;
+    // Budget the docks as before, reserving the headers' height for the Stage.
+    let room = vec2(room.width(), (room.height() - stage_header_height).max(0.0));
     let (dock_w, dock_h) = ((room.x * 0.3).clamp(220.0, 292.0), (room.y * 0.42).clamp(200.0, 292.0));
     let layout = app.dock.clone();
     // Floating windows inside the editor were drawn after the docks last frame: keep them as
@@ -407,6 +412,13 @@ pub fn workspace(app: &mut App, ui: &mut egui::Ui) {
     if let Some(side) = layout.tools_bar {
         tools_bar(app, ui, side, &layout, &mut acts);
     }
+    let rows = [&layout.bottom, &layout.top].into_iter().filter(|zone| !zone.groups.is_empty());
+    let (strips, expanded) = rows.fold((0, 0), |(strips, expanded), zone| {
+        (strips + usize::from(zone.collapsed), expanded + usize::from(!zone.collapsed))
+    });
+    let stage_min = stage_header_height + theme::TARGET;
+    let row_budget = (ui.available_height() - strips as f32 * STRIP - stage_min).max(0.0);
+    let row_min = (row_budget / expanded.max(1) as f32).min(MIN_ROW);
     for side in [Side::Left, Side::Right, Side::Bottom, Side::Top] {
         let zone = layout.zone(side);
         if zone.groups.is_empty() {
@@ -417,21 +429,52 @@ pub fn workspace(app: &mut App, ui: &mut egui::Ui) {
             continue;
         }
         let id = Id::unique(("dock_zone", side, app.dock_view.epoch));
-        let (auto, max, min) = if side.stacks() { (dock_w, (room.x * 0.5).max(MIN_SIDE + 20.0), MIN_SIDE) } else { (dock_h, (room.y * 0.6).max(200.0), MIN_ROW) };
-        let size = zone.size.unwrap_or(auto).clamp(min, max);
+        // Keep the panel scope stable so its contents retain focus and scroll state.
+        let compressed = !side.stacks() && row_min < MIN_ROW;
+        let (auto, max, min) = if side.stacks() {
+            (dock_w, (room.x * 0.5).max(MIN_SIDE + 20.0), MIN_SIDE)
+        } else {
+            // The bottom dock is placed first. Leave room for the top dock, if any, and
+            // keep the Stage headers and a canvas strip usable on short, scaled windows.
+            let top_min = if side == Side::Bottom && !layout.top.groups.is_empty() {
+                if layout.top.collapsed { STRIP } else { row_min }
+            } else {
+                0.0
+            };
+            let available = ui.available_height() - top_min - stage_min;
+            (dock_h, available.clamp(row_min, (room.y * 0.6).max(200.0)), row_min)
+        };
+        let preferred = zone.size.unwrap_or(auto);
+        let size = preferred.clamp(min, max);
+        // egui salts the panel's memory and resize handle with the parent Ui's scope.
+        let panel_id = ui.scope_id().with(id);
+        let resize = panel_id.with("__resize");
+        let constrained_height = (!side.stacks())
+            .then(|| PanelState::load(&ctx, panel_id).map_or(preferred, |state| state.outer_rect.height()))
+            .filter(|&height| height > max);
         let panel = match side {
             Side::Left => egui::Panel::left(id),
             Side::Right => egui::Panel::right(id),
             Side::Top => egui::Panel::top(id),
             Side::Bottom => egui::Panel::bottom(id),
         };
-        let shown = panel.resizable(true).default_size(size).size_range(min..=max).frame(egui::Frame::NONE.fill(T.panel)).show(ui, |ui| zone_ui(app, ui, side, &zone.groups, &layout, &mut acts));
-        // egui 0.37 salts a panel's id with the parent Ui's scope, and its resize handle with that.
-        let resize = ui.scope_id().with(id).with("__resize");
-        if ctx.is_being_dragged(resize) {
-            let r = shown.response.rect;
-            app.dock.zone_mut(side).size = Some((if side.stacks() { r.width() } else { r.height() }).round());
+        let shown = panel.resizable(!compressed).default_size(size).size_range(min..=max).frame(egui::Frame::NONE.fill(T.panel)).show(ui, |ui| zone_ui(app, ui, side, &zone.groups, &layout, &mut acts));
+        let row_resized = !side.stacks() && !compressed && (ctx.drag_stopped_id() == Some(resize)
+            || ctx.input(|input| [Action::Increment, Action::Decrement, Action::SetValue].into_iter()
+                .any(|action| input.num_accesskit_action_requests(resize, action) > 0)));
+        let rect = shown.response.rect;
+        if !compressed && (ctx.is_being_dragged(resize) || row_resized) {
+            app.dock.zone_mut(side).size = Some((if side.stacks() { rect.width() } else { rect.height() }).round());
             app.dock_changed();
+        } else if let Some(height) = constrained_height {
+            // Panel::show saves the clamped height. Keep the preferred height in its memory
+            // so the same panel and resize handle can expand again when space returns.
+            let outer_rect = if side == Side::Bottom {
+                rect.with_min_y(rect.bottom() - height)
+            } else {
+                rect.with_max_y(rect.top() + height)
+            };
+            ctx.data_mut(|data| data.insert_persisted(panel_id, PanelState { outer_rect }));
         }
         let name = match side {
             Side::Left => tr!("Resize the left dock"),
@@ -439,10 +482,30 @@ pub fn workspace(app: &mut App, ui: &mut egui::Ui) {
             Side::Top => tr!("Resize the dock above the stage"),
             Side::Bottom => tr!("Resize the dock below the stage"),
         };
-        a11y::name_resize(&ctx, resize, name);
+        if !compressed {
+            a11y::name_resize(&ctx, resize, name);
+        }
     }
-    let stage = egui::CentralPanel::default().frame(egui::Frame::NONE.fill(T.pasteboard)).show(ui, |ui| crate::stage::show(app, ui));
-    app.dock_view.stage = Some(stage.response.rect);
+    let stage_region = ui.available_rect_before_wrap();
+    let stage = egui::CentralPanel::default().frame(egui::Frame::NONE.fill(T.pasteboard)).show(ui, |ui| {
+        let tabs = egui::Panel::top("stage_document_tabs").exact_size(crate::tabs::BAR_HEIGHT)
+            .frame(egui::Frame::NONE.fill(T.chrome)).show(ui, |ui| crate::tabs::bar(app, ui)).inner;
+        let frame = egui::Frame::NONE.fill(T.panel).inner_margin(egui::Margin::symmetric(8, 2));
+        egui::Panel::top("stage_edit_bar").exact_size(edit_bar_height).frame(frame).show(ui, |ui| {
+            if app.s.array_preview_active() {
+                crate::array_panel::edit_bar(app, ui);
+            } else {
+                crate::panels::edit_bar(app, ui);
+            }
+        });
+        let drawable = ui.available_rect_before_wrap().intersect(stage_region);
+        let mut canvas_ui = ui.new_child(egui::UiBuilder::new().id_salt("stage_canvas").max_rect(drawable));
+        canvas_ui.shrink_clip_rect(drawable);
+        crate::stage::show(app, &mut canvas_ui);
+        tabs
+    });
+    // Drop bands and flyouts use the whole central region, including its header.
+    app.dock_view.stage = Some(stage_region);
     app.dock_view.origin_from(&ctx);
     flyout(app, &ctx, (dock_w, dock_h), &layout, &mut acts);
     drag_and_drop(app, &ctx, &mut acts);
@@ -452,6 +515,7 @@ pub fn workspace(app: &mut App, ui: &mut egui::Ui) {
     let mut order = vec![Region::Stage];
     order.extend(app.dock.order().into_iter().filter(|p| inside || !app.dock.is_floating(*p)).map(region));
     a11y::set_order(&ctx, order);
+    stage.inner
 }
 
 impl DockView {
@@ -1684,6 +1748,294 @@ mod tests {
         // Its groups: four on the right, one below the stage.
         let sides: Vec<Over> = app.dock_view.drawn.iter().map(|d| d.over).collect();
         assert_eq!(sides, vec![Over::Group(Side::Right), Over::Group(Side::Right), Over::Group(Side::Right), Over::Group(Side::Right), Over::Group(Side::Bottom)]);
+    }
+
+    #[test]
+    fn stage_headers_and_canvas_stay_inside_the_docks() {
+        use egui::accesskit::Role;
+        for (tools, top, scale) in [
+            (Side::Left, &[][..], 1.0),
+            (Side::Right, &[Panel::Timeline][..], 1.0),
+            (Side::Top, &[Panel::Library, Panel::Timeline][..], 1.0),
+            (Side::Bottom, &[Panel::Properties][..], 2.0),
+        ] {
+            let (mut app, ctx) = app();
+            app.prefs.ui_scale = scale;
+            app.apply_prefs(&ctx);
+            app.dock.tools_bar = Some(tools);
+            for &panel in top {
+                app.dock.move_to(panel, Target::Split { side: Side::Top, before: None });
+            }
+            if top.len() > 1 {
+                let outer = app.s.doc.library[0].id.0;
+                let inner = app.s.doc.library[1].id.0;
+                assert!(app.run("symbol.edit", serde_json::json!({ "symbol": outer })).is_some());
+                assert!(app.run("library.place", serde_json::json!({ "symbol": inner })).is_some());
+                assert!(app.run("symbol.edit", serde_json::json!({})).is_some());
+                assert_eq!(app.s.editing.len(), 2);
+            }
+            ctx.enable_accesskit();
+            let mut tree = None;
+            for _ in 0..4 {
+                let mut input = input(Vec::new());
+                input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1100.0) / scale));
+                let mut out = ctx.run_ui(input, |ui| app.frame(ui));
+                out.textures_delta.clear();
+                tree = out.platform_output.accesskit_update;
+            }
+            let region = app.dock_view.stage.expect("Stage region");
+            let tabs = app.tabs.rects[0].1;
+            let canvas = app.stage_cache.canvas;
+            assert_eq!(tabs.left_top(), region.left_top());
+            assert!(region.contains_rect(canvas) && canvas.top() > tabs.bottom(), "{tools:?}, {top:?}, scale {scale}: region {region:?}, tabs {tabs:?}, canvas {canvas:?}");
+            assert!(canvas.height() > 10.0 && canvas.width() > 10.0);
+            for dock in app.dock_view.drawn.iter().filter(|d| matches!(d.over, Over::Group(Side::Top))) {
+                assert!(dock.rect.bottom() <= tabs.top());
+            }
+            let nodes = tree.expect("accessibility tree").nodes;
+            assert!(nodes.iter().any(|(_, n)| n.role() == Role::Tab && n.is_selected() == Some(true)));
+            if top.len() > 1 {
+                let outer = app.s.doc.library[0].name.as_str();
+                assert!(nodes.iter().any(|(_, n)| n.role() == Role::Link && n.label() == Some(outer)));
+            }
+            for name in ["Scene", "Zoom", "Zoom presets", "Clip content outside the stage"] {
+                let bounds = nodes.iter().find_map(|(_, n)| (n.label() == Some(name)).then(|| n.bounds()).flatten())
+                    .unwrap_or_else(|| panic!("Missing bounds for {name}"));
+                assert!(bounds.y0 as f32 >= tabs.bottom() && bounds.y1 as f32 <= canvas.top(), "{name}: {bounds:?}");
+                assert!(bounds.x0 as f32 >= region.left() && bounds.x1 as f32 <= region.right(), "{name}: {bounds:?}");
+            }
+        }
+    }
+
+    fn sideways(at: Pos2, delta: f32) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(delta, 0.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            },
+        ]
+    }
+
+    #[test]
+    fn timeline_scroll_survives_compressed_docks() {
+        let (mut app, ctx) = app();
+        app.dock.move_to(Panel::Properties, Target::Split { side: Side::Top, before: None });
+        app.dock.bottom.size = Some(155.0);
+        let render = |app: &mut App, height, events| {
+            let mut raw = input(events);
+            raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, height)));
+            ctx.run_ui(raw, |ui| app.frame(ui)).textures_delta.clear();
+            ctx.data(|d| d.get_temp::<(Rect, f32)>(Id::unique("test_timeline_scroll"))).unwrap()
+        };
+        let settle_at = |app: &mut App, height| {
+            for _ in 0..4 {
+                render(app, height, vec![]);
+            }
+            render(app, height, vec![])
+        };
+        let (area, _) = settle_at(&mut app, 650.0);
+        assert!(app.tl_header_spill > 0.0);
+        render(&mut app, 650.0, sideways(area.center(), -5.0));
+        let (_, scrolled) = settle_at(&mut app, 650.0);
+        assert!(scrolled > 0.0);
+        for height in [415.0, 310.0, 650.0] {
+            let (_, offset) = settle_at(&mut app, height);
+            assert!((offset - scrolled).abs() < 0.5, "{height}: {offset} versus {scrolled}");
+        }
+    }
+
+    #[test]
+    fn long_breadcrumbs_leave_view_controls_reachable() {
+        let (mut app, ctx) = app();
+        app.run("scene.rename", serde_json::json!({"name": "A long scene name ".repeat(8)})).unwrap();
+        let outer = app.s.doc.library[0].id.0;
+        let inner = app.s.doc.library[1].id.0;
+        app.run("symbol.edit", serde_json::json!({ "symbol": outer })).unwrap();
+        app.run("library.place", serde_json::json!({ "symbol": inner })).unwrap();
+        app.run("symbol.edit", serde_json::json!({})).unwrap();
+        let render = |app: &mut App, events| {
+            let mut raw = input(events);
+            raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 650.0)));
+            let mut out = ctx.run_ui(raw, |ui| app.frame(ui));
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update
+        };
+        for _ in 0..4 {
+            render(&mut app, vec![]);
+        }
+        let stage = app.dock_view.stage.unwrap();
+        let canvas = app.stage_cache.canvas;
+        let row = stage.with_min_y(app.tabs.rects[0].1.bottom()).with_max_y(canvas.top());
+        let zoom = || ctx.data(|d| d.get_temp::<Rect>(Id::unique("zoom_arrow"))).unwrap();
+        let last = || ctx.data(|d| d.get_temp::<(Rect, Rect)>(Id::unique("test_last_crumb"))).unwrap();
+        let link = ctx.data(|d| d.get_temp::<Id>(Id::unique("test_crumb_link"))).unwrap();
+        assert!(row.contains_rect(zoom()), "{row:?} zoom {:?}", zoom());
+        assert!(!last().1.contains_rect(last().0));
+        let arrow = ctx.data(|d| d.get_temp::<Id>(Id::unique("test_scene_arrow_id"))).unwrap();
+        ctx.memory_mut(|m| m.request_focus(arrow));
+        render(&mut app, vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        for _ in 0..25 {
+            render(&mut app, vec![]);
+        }
+        let focused = ctx.read_response(link).unwrap();
+        assert!(focused.has_focus() && last().1.contains_rect(focused.rect), "{focused:?}");
+        render(&mut app, sideways(last().1.center(), -2000.0));
+        for _ in 0..25 {
+            render(&mut app, vec![]);
+        }
+        ctx.enable_accesskit();
+        let nodes = render(&mut app, vec![]).expect("header accessibility tree").nodes;
+        let (end, clip) = last();
+        for name in ["Zoom presets", "Zoom", "Clip content outside the stage"] {
+            let bounds = nodes.iter().find_map(|(_, node)| (node.label() == Some(name)).then(|| node.bounds()).flatten())
+                .unwrap_or_else(|| panic!("Missing bounds for {name}"));
+            assert!(bounds.x0 as f32 >= clip.right() && bounds.x1 as f32 <= row.right(), "{name}: {bounds:?}");
+            assert!(bounds.y0 as f32 >= row.top() && bounds.y1 as f32 <= row.bottom(), "{name}: {bounds:?}");
+        }
+        assert!(clip.contains_rect(end) && row.contains_rect(end), "{clip:?} end {end:?}");
+        assert!(end.right() <= zoom().left() && row.contains_rect(zoom()));
+        assert!(end.y_range().intersects(zoom().y_range()));
+        assert_eq!(app.stage_cache.canvas, canvas);
+        assert_eq!(app.dock_view.stage, Some(stage));
+        assert!(drawn(&app, Over::Group(Side::Bottom)).unwrap().rect.top() >= stage.bottom());
+    }
+
+    #[test]
+    fn short_workspaces_reserve_stage_space_without_saving_compressed_docks() {
+        let (mut app, ctx) = app();
+        app.dock.move_to(Panel::Properties, Target::Split { side: Side::Top, before: None });
+        app.dock.top.size = Some(145.0);
+        app.dock.bottom.size = Some(155.0);
+        let layout = app.dock.clone();
+        app.prefs.ui_scale = 2.0;
+        app.apply_prefs(&ctx);
+        ctx.enable_accesskit();
+        let frame_at = |app: &mut App, height, events| {
+            let mut raw = input(events);
+            raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, height)));
+            let mut out = ctx.run_ui(raw, |ui| app.frame(ui));
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.expect("accessibility tree").nodes
+        };
+        let render = |app: &mut App, height| {
+            let mut nodes = Vec::new();
+            for _ in 0..4 {
+                nodes = frame_at(app, height, Vec::new());
+            }
+            nodes
+        };
+        let row_heights = |app: &App| [Side::Top, Side::Bottom].map(|side| {
+            drawn(app, Over::Group(side)).expect("dock group").rect.height()
+        });
+
+        render(&mut app, 650.0);
+        let normal = row_heights(&app);
+        assert!(normal.into_iter().all(|height| height >= MIN_ROW));
+
+        let nodes = render(&mut app, 415.0);
+        let constrained = row_heights(&app);
+        for name in ["Resize the dock above the stage", "Resize the dock below the stage"] {
+            assert!(nodes.iter().any(|(_, node)| node.label() == Some(name)), "{name} is present outside compressed mode");
+        }
+        assert!(constrained.into_iter().zip(normal).all(|(height, preferred)| height < preferred), "{constrained:?} versus {normal:?}");
+        assert_eq!(app.dock, layout);
+
+        let nodes = render(&mut app, 310.0);
+        let stage = app.dock_view.stage.expect("Stage region");
+        let canvas = app.stage_cache.canvas;
+        let tabs = app.tabs.rects[0].1;
+        assert!(stage.contains_rect(tabs) && stage.contains_rect(canvas));
+        assert!(canvas.height() >= theme::TARGET - 2.0, "{canvas:?}");
+        for name in ["Scene", "Zoom presets"] {
+            let bounds = nodes.iter().find(|(_, node)| node.label() == Some(name))
+                .and_then(|(_, node)| node.bounds()).expect("edit-bar control bounds");
+            assert!(bounds.y0 as f32 >= tabs.bottom() && bounds.y1 as f32 <= canvas.top(), "{name}: {bounds:?}");
+        }
+        assert!(row_heights(&app).into_iter().all(|height| height < MIN_ROW));
+        assert_eq!(app.dock, layout);
+
+        render(&mut app, 650.0);
+        assert_eq!(row_heights(&app), normal);
+        assert_eq!(app.dock, layout);
+
+        // Drag the lower dock's edge towards the Stage. Its new preferred height
+        // is saved in the workspace and survives the same window resize sequence.
+        let stage = app.dock_view.stage.expect("Stage region");
+        let from = pos2(stage.center().x, stage.bottom() + 1.0);
+        let to = from - vec2(0.0, 35.0);
+        frame_at(&mut app, 650.0, pointer(from, None));
+        frame_at(&mut app, 650.0, pointer(from, Some(true)));
+        frame_at(&mut app, 650.0, pointer(to, None));
+        frame_at(&mut app, 650.0, pointer(to, Some(false)));
+        render(&mut app, 650.0);
+        let resized = row_heights(&app);
+        assert_eq!(resized[0], normal[0]);
+        assert!(resized[1] > normal[1], "{resized:?} versus {normal:?}");
+        let saved = app.prefs.workspaces.layout().bottom.size.expect("saved dock height");
+        assert_eq!(app.dock.bottom.size, Some(saved));
+        assert!(saved > layout.bottom.size.expect("original preferred dock height"));
+        for height in [415.0, 310.0, 650.0] {
+            render(&mut app, height);
+            assert_eq!(app.prefs.workspaces.layout().bottom.size, Some(saved));
+        }
+        assert_eq!(row_heights(&app), resized);
+    }
+
+    #[test]
+    fn array_preview_replaces_the_stage_breadcrumbs_and_can_reveal_its_panel() {
+        let (mut app, ctx) = app();
+        crate::array_panel::screenshot(&mut app, "array");
+        assert!(app.s.array_preview_active());
+        apply(&mut app, vec![Act::Close(Panel::Array)]);
+        ctx.enable_accesskit();
+        settle(&ctx, &mut app);
+        let mut out = ctx.run_ui(input(Vec::new()), |ui| app.frame(ui));
+        out.textures_delta.clear();
+        let nodes = out.platform_output.accesskit_update.expect("accessibility tree").nodes;
+        assert!(!nodes.iter().any(|(_, n)| n.label() == Some("Scene")));
+        let show = nodes.iter().find(|(_, n)| n.label() == Some("Show Array"))
+            .and_then(|(_, n)| n.bounds()).expect("Show Array button");
+        let at = pos2(((show.x0 + show.x1) / 2.0) as f32, ((show.y0 + show.y1) / 2.0) as f32);
+        let stage = app.dock_view.stage.expect("Stage region");
+        assert!(stage.contains(at) && at.y < app.stage_cache.canvas.top());
+        click(&ctx, &mut app, at);
+        assert!(app.panel_visible(Panel::Array) && app.s.array_preview_active());
+    }
+
+    #[test]
+    fn clicking_a_stage_document_tab_repaints_and_restores_the_document_view() {
+        let (mut app, ctx) = app();
+        crate::tabs::sample(&mut app);
+        settle(&ctx, &mut app);
+        let first = app.tabs.rects[0];
+        let last = *app.tabs.rects.last().expect("active tab");
+        let center = |tab: (u64, Rect)| tab.1.left_center() + vec2(16.0, 0.0);
+        let zoom = app.view.zoom;
+        let pan = vec2(43.0, -19.0);
+        app.view.pan = pan;
+        app.view.fit = false;
+        let at = center(first);
+        frame(&ctx, &mut app, pointer(at, None));
+        frame(&ctx, &mut app, pointer(at, Some(true)));
+        let mut out = ctx.run_ui(input(pointer(at, Some(false))), |ui| app.frame(ui));
+        out.textures_delta.clear();
+        assert!(crate::tabs::infos(&app)[0].active);
+        assert_eq!(out.viewport_output[&egui::ViewportId::ROOT].repaint_delay, std::time::Duration::ZERO);
+        settle(&ctx, &mut app);
+        click(&ctx, &mut app, center(last));
+        assert!(crate::tabs::infos(&app).last().expect("active tab").active);
+        assert_eq!(app.view.zoom, zoom);
+        assert_eq!(app.view.pan, pan);
     }
 
     #[test]

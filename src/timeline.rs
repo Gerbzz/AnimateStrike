@@ -514,6 +514,8 @@ const VOLUME_W: f32 = 56.0;
 pub fn header_tools(app: &mut App, ui: &mut egui::Ui, width: f32) {
     crate::theme::toolbar_scroll_bars(ui);
     let out = egui::ScrollArea::horizontal().id_salt("tl_header").max_width(width.max(40.0)).show(ui, |ui| ui.horizontal(|ui| header(app, ui)));
+    #[cfg(test)]
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("test_timeline_scroll"), (out.inner_rect, out.state.clamped_offset().x)));
     app.tl_header_spill = out.content_size.x - out.inner_rect.width();
 }
 

@@ -640,20 +640,28 @@ pub(crate) fn history_shortcut(app: &mut App, ctx: &egui::Context) -> bool {
 
 /// Keep the transaction visible in the editor even when a different dock tab is shown.
 pub(crate) fn edit_bar(app: &mut App, ui: &mut Ui) {
-    ui.horizontal_centered(|ui| {
-        ui.label(text(Type::Label, tr!("Array preview")));
-        if (!app.panel_visible(Panel::Array) || app.dock.is_floating(Panel::Array))
-            && ui.button(tr!("Show Array")).clicked()
-        {
-            app.show_panel(Panel::Array);
-            if crate::dock_ui::own_windows(app, ui.ctx())
-                && let Some(Place::Floating { window, .. }) = app.dock.place(Panel::Array)
-                && let Some(float) = app.dock.floating.get(window)
-            {
-                let viewport = egui::ViewportId::from_hash_of(("dock_float", float.id));
-                ui.ctx().send_viewport_cmd_to(viewport, egui::ViewportCommand::Focus);
+    crate::theme::toolbar_scroll_bars(ui);
+    egui::ScrollArea::horizontal().min_scrolled_width(0.0).show(ui, |ui| {
+        ui.horizontal_centered(|ui| {
+            ui.label(text(Type::Label, tr!("Array preview")));
+            if !app.panel_visible(Panel::Array) || app.dock.is_floating(Panel::Array) {
+                let button = ui.button(tr!("Show Array"));
+                if button.gained_focus() {
+                    button.scroll_to_me(None);
+                }
+                if button.clicked() {
+                    app.show_panel(Panel::Array);
+                    ui.ctx().request_repaint();
+                    if crate::dock_ui::own_windows(app, ui.ctx())
+                        && let Some(Place::Floating { window, .. }) = app.dock.place(Panel::Array)
+                        && let Some(float) = app.dock.floating.get(window)
+                    {
+                        let viewport = egui::ViewportId::from_hash_of(("dock_float", float.id));
+                        ui.ctx().send_viewport_cmd_to(viewport, egui::ViewportCommand::Focus);
+                    }
+                }
             }
-        }
+        });
     });
 }
 
@@ -2078,11 +2086,16 @@ mod tests {
         let draft = app.array_panel.settings.clone();
         let doc = app.s.doc.clone();
         let steps = app.s.history_len();
-        let find = |app: &mut App, name| nodes(&ctx, app).into_iter()
-            .find(|(_, n)| n.label() == Some(name)).unwrap_or_else(|| panic!("missing {name}")).1;
         let center = |node: &Node| {
             let r = node.bounds().unwrap();
             pos2(((r.x0 + r.x1) / 2.0) as f32, ((r.y0 + r.y1) / 2.0) as f32)
+        };
+        let find = |app: &mut App, name| {
+            let controls = nodes(&ctx, app);
+            let modal = egui::AreaState::load(&ctx, Id::unique("array_timeline")).expect("timeline modal").rect();
+            // The docked Array panel also has a Cancel button in the accessibility tree.
+            controls.into_iter().find(|(_, n)| n.label() == Some(name) && n.bounds().is_some() && modal.contains(center(n)))
+                .unwrap_or_else(|| panic!("missing {name} in the timeline modal")).1
         };
 
         app.array_panel.request_commit(&mut app.s, false);

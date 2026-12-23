@@ -5456,15 +5456,18 @@ impl App {
         let menu = egui::Panel::top("menu_bar").frame(bar(T.chrome)).show(ui, |ui| menus::bar(self, ui));
         // Floating windows stay below the menu bar (crate::windows).
         crate::windows::set_work_area(&ctx, menu.response.rect.max.y);
-        if self.start.is_some() {
+        let tab_actions = if self.start.is_some() {
             // The start screen takes the workspace's place (ADR 0059); the menus stay.
             egui::Panel::bottom("status_bar").exact_size(28.0).frame(bar(T.chrome)).show(ui, |ui| panels::status_bar(self, ui));
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(T.pasteboard)).show(ui, |ui| crate::start::show(self, ui));
+            Vec::new()
         } else {
-            self.workspace(ui);
-        }
+            self.workspace(ui)
+        };
         self.windows(&ctx);
         crate::array_panel::finish_frame(self, &ctx);
+        // Finish this document's dock, canvas and floating-window interactions before swapping it.
+        crate::tabs::apply_bar_actions(self, &ctx, tab_actions);
         // A native close on a clean document can become a guarded close after this pass's edits.
         if native_close && !close_guarded && !self.allow_close {
             crate::ink::flush(self);
@@ -5485,23 +5488,11 @@ impl App {
         false
     }
 
-    /// The editor's panels (ADR 0075): the edit bar and status bar, then the tools, the docks
-    /// and the stage.
-    fn workspace(&mut self, ui: &mut egui::Ui) {
-        let bar = |fill| egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric(8, 2));
-        // The open documents' tabs, above the edit bar of the one shown (ADR 0112).
-        egui::Panel::top("document_tabs").exact_size(crate::tabs::BAR_HEIGHT).frame(egui::Frame::NONE.fill(T.chrome)).show(ui, |ui| crate::tabs::bar(self, ui));
-        // A tab opened here may last have been shown on a display with a different scale.
-        self.view.sync_display_scale(ui.ctx().pixels_per_point());
-        egui::Panel::top("edit_bar").exact_size(theme::TARGET + 8.0).frame(bar(T.panel)).show(ui, |ui| {
-            if self.s.array_preview_active() {
-                crate::array_panel::edit_bar(self, ui);
-            } else {
-                panels::edit_bar(self, ui);
-            }
-        });
-        egui::Panel::bottom("status_bar").exact_size(28.0).frame(bar(T.chrome)).show(ui, |ui| panels::status_bar(self, ui));
-        crate::dock_ui::workspace(self, ui);
+    /// The application-level status bar and the docked workspace.
+    fn workspace(&mut self, ui: &mut egui::Ui) -> Vec<crate::tabs::Act> {
+        let frame = egui::Frame::NONE.fill(T.chrome).inner_margin(egui::Margin::symmetric(8, 2));
+        egui::Panel::bottom("status_bar").exact_size(28.0).frame(frame).show(ui, |ui| panels::status_bar(self, ui));
+        crate::dock_ui::workspace(self, ui)
     }
 
     /// Dialogs and floating windows, the close guard and the end-of-frame upkeep.
