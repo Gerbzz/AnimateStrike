@@ -142,7 +142,7 @@ This page is generated from the command registry, so it always matches the versi
 - **Create Shape Tween** `timeline.create_shape_tween` · changes the document
   Parameters: `{layer? | layers?: [..], frame?, count?, easing? (as timeline.set_easing takes it)}`
 - **Remove Tween** `timeline.remove_tween` · changes the document
-  Parameters: `{layer?, frame?} (a motion tween leaves its object as it is on the first frame)`
+  Parameters: `{layer? | layers?: [..], frame?, count?} (a motion tween leaves its object as it is on the first frame)`
 - **New Layer** `layer.new` · Insert › Timeline · changes the document
   Parameters: `{name?}`
 - **New Folder** `layer.new_folder` · Insert › Timeline · changes the document

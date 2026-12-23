@@ -383,3 +383,100 @@ fn create_tween_single_layer_keeps_its_result_json() {
     let v = run(&mut s, "timeline.create_shape_tween", json!({"layer": a.0, "frame": 3, "easing": "QuadOut"}));
     assert_eq!(v, json!({"tween": 0, "easing": "Quad Out", "kind": "shape"}));
 }
+
+/// #985: Remove Tween acts on every selected layer whose span in range has a tween (classic,
+/// shape or motion), leaving untweened layers, out-of-range spans and folders alone, in one
+/// undo step.
+#[test]
+fn remove_tween_over_range_removes_tweens_from_every_selected_layer() {
+    let mut s = Session::default();
+    let a = s.layer;
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 10}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 15}));
+    run(&mut s, "timeline.create_tween", json!({"layer": a.0, "frame": 0}));
+    run(&mut s, "timeline.create_tween", json!({"layer": a.0, "frame": 10}));
+
+    let b = LayerId(run(&mut s, "layer.new", json!({}))["layer"].as_u64().unwrap());
+    s.layer = b;
+    s.set_frame(0);
+    run(&mut s, "draw.rect", json!({"x": 40, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_blank_keyframe", json!({"layer": b.0, "frame": 10}));
+    s.set_frame(10);
+    run(&mut s, "draw.ellipse", json!({"x": 100, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.create_shape_tween", json!({"layer": b.0, "frame": 0}));
+    s.set_frame(0);
+    run(&mut s, "tween.add_hint", json!({}));
+
+    let m = LayerId(run(&mut s, "layer.new", json!({}))["layer"].as_u64().unwrap());
+    s.layer = m;
+    s.set_frame(0);
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 40, "w": 20, "h": 20}));
+    run(&mut s, "timeline.create_motion_tween", json!({"layer": m.0, "frame": 0}));
+    run(&mut s, "motion.set_key", json!({"layer": m.0, "property": "x", "frame": 0, "value": 50}));
+    run(&mut s, "motion.set_key", json!({"layer": m.0, "property": "x", "frame": 10, "value": 150}));
+
+    // Untweened layer covering the range, empty layer ending before it, and a folder.
+    let plain = LayerId(run(&mut s, "layer.new", json!({}))["layer"].as_u64().unwrap());
+    s.layer = plain;
+    s.set_frame(0);
+    run(&mut s, "draw.rect", json!({"x": 80, "y": 40, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": plain.0, "frame": 10}));
+    let empty = layer_with(&mut s, &[(0, 1)]);
+    let folder = LayerId(run(&mut s, "layer.new_folder", json!({"wrap": false}))["layer"].as_u64().unwrap());
+
+    let plain_before = s.timeline().layer(plain).unwrap().clone();
+    let before = s.doc.clone();
+    let v = run(&mut s, "timeline.remove_tween", json!({"layers": [a.0, b.0, m.0, plain.0, empty.0, folder.0], "frame": 3, "count": 3}));
+    assert_eq!(v, json!({"removed": 0, "removed_count": 3}));
+    assert!(s.timeline().layer(a).unwrap().keyframes[0].tween.is_none(), "in-range classic tween removed");
+    assert!(s.timeline().layer(a).unwrap().keyframes[1].tween.is_some(), "out-of-range tween at frame 10 stays");
+    assert!(s.timeline().layer(b).unwrap().keyframes[0].tween.is_none(), "shape tween removed");
+    assert!(s.timeline().layer(b).unwrap().keyframes[0].hints.is_empty(), "shape hints cleared");
+    assert!(s.timeline().layer(m).unwrap().keyframes[0].motion.is_none(), "motion tween removed");
+    assert_eq!(s.timeline().layer(m).unwrap().keyframes[0].elements[0].transform.translation().x, 50.0, "motion tween baked its first frame");
+    assert_eq!(s.timeline().layer(plain).unwrap(), &plain_before, "untweened layer unchanged");
+
+    // One undo restores every removed tween, shape hint and motion tween.
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc, before, "one undo restores all removed tweens");
+
+    // A selection with no tween on any selected layer refuses and changes nothing.
+    let err = s.execute("timeline.remove_tween", &json!({"layers": [plain.0, empty.0, folder.0], "frame": 3, "count": 3})).unwrap_err();
+    assert!(matches!(err, EngineError::State(ref msg) if msg == "no tween in the selected frames to remove"), "got {err:?}");
+    assert_eq!(s.doc, before);
+
+    // Count bounds match create_tween, and a range spanning two tweens on one layer removes both.
+    assert!(matches!(s.execute("timeline.remove_tween", &json!({"layers": [a.0], "frame": 0, "count": 0})), Err(EngineError::Param(_))));
+    assert!(matches!(s.execute("timeline.remove_tween", &json!({"layers": [a.0], "frame": 0, "count": MAX_FRAME + 2})), Err(EngineError::Param(_))));
+    let v = run(&mut s, "timeline.remove_tween", json!({"layer": a.0, "frame": 3, "count": 10}));
+    assert_eq!(v, json!({"removed": 0, "removed_count": 2}));
+    assert!(s.timeline().layer(a).unwrap().keyframes[0].tween.is_none());
+    assert!(s.timeline().layer(a).unwrap().keyframes[1].tween.is_none());
+}
+
+#[test]
+fn remove_tween_single_layer_keeps_its_behaviour_and_errors() {
+    let mut s = Session::default();
+    let a = s.layer;
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 10}));
+    run(&mut s, "timeline.create_tween", json!({"layer": a.0, "frame": 0}));
+
+    let b = LayerId(run(&mut s, "layer.new", json!({}))["layer"].as_u64().unwrap());
+    s.layer = b;
+    s.set_frame(0);
+    run(&mut s, "draw.rect", json!({"x": 40, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": b.0, "frame": 10}));
+    run(&mut s, "timeline.create_tween", json!({"layer": b.0, "frame": 0}));
+
+    // Single-layer mode (no layers/count) returns {"removed": start} and leaves other layers alone.
+    let v = run(&mut s, "timeline.remove_tween", json!({"layer": a.0, "frame": 3}));
+    assert_eq!(v, json!({"removed": 0}));
+    assert!(s.timeline().layer(a).unwrap().keyframes[0].tween.is_none());
+    assert!(s.timeline().layer(b).unwrap().keyframes[0].tween.is_some());
+
+    // Calling again on the untweened keyframe still succeeds in single-layer mode, and an empty frame still errors.
+    assert_eq!(run(&mut s, "timeline.remove_tween", json!({"layer": a.0, "frame": 3})), json!({"removed": 0}));
+    assert!(matches!(s.execute("timeline.remove_tween", &json!({"layer": a.0, "frame": 25})), Err(EngineError::State(_))));
+}
