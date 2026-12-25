@@ -384,8 +384,8 @@ there today is in the status table below and in `parity.md`.
 | M7 | Advanced animation | Bones and shape armatures, Asset Warp, the camera and layer depth, variable-width strokes, the brush library, eases, layer parenting ([ADR 0018](adr/0018-variable-width-strokes.md), [ADR 0027](adr/0027-camera-layer.md), [ADR 0043](adr/0043-bones-and-inverse-kinematics.md), [ADR 0068](adr/0068-brush-library-pressure-curves-and-the-paint-brush.md), [ADR 0071](adr/0071-shape-armatures.md), [ADR 0079](adr/0079-asset-warp.md), [ADR 0081](adr/0081-ease-presets-and-custom-eases.md), [ADR 0113](adr/0113-layer-parenting.md)). |
 | M8 | Release quality | Several documents, autosave, accessibility, languages, themes, dockable panels, the user guide, installers, automation roots ([ADR 0015](adr/0015-crash-recovery-autosave.md), [ADR 0022](adr/0022-accessibility.md), [ADR 0026](adr/0026-packaging-and-signing.md), [ADR 0040](adr/0040-interface-languages.md), [ADR 0069](adr/0069-the-user-guide.md), [ADR 0075](adr/0075-dockable-panels-and-workspaces.md), [ADR 0112](adr/0112-several-documents-open-at-once.md), [ADR 0124](adr/0124-automation-roots.md)). |
 
-Releases: v0.1.0, v0.2.0 and v0.2.1 are tagged; `main` is 0.3.0 in development
-(`docs/release.md`).
+Published versions are listed on [GitHub Releases](https://github.com/storytold/anicraft/releases).
+The workspace version in `Cargo.toml` is the development version; see the [release process](release.md).
 
 ## Honest status by dimension
 
