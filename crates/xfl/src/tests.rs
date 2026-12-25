@@ -269,6 +269,188 @@ fn shapes_become_fills_and_strokes() {
     assert!(st.fill.is_none());
 }
 
+/// A DOMShape whose fill styles and edges both scale with the file: the old importer walked
+/// every edge once per fill style. Grouping once has to keep the same regions, including a
+/// style with no edges, a style an edge names that the shape doesn't define, a left-side fill
+/// (reversed segments), and a fill whose outline doesn't close.
+#[test]
+fn a_shape_with_many_fill_styles_imports_each_region_in_one_pass() {
+    let n = 80usize;
+    let mut fills = String::new();
+    let mut edge_xml = String::new();
+    for i in 1..=n {
+        fills.push_str(&format!(r##"<FillStyle index="{i}"><SolidColor color="#FF0000"/></FillStyle>"##));
+        let x = (i as i32 - 1) * 240;
+        edge_xml.push_str(&format!(r#"<Edge fillStyle1="{i}" edges="!{x} 0|{} 0|{} 200|{x} 200|{x} 0"/>"#, x + 200, x + 200));
+    }
+    fills.push_str(r##"<FillStyle index="200"><SolidColor color="#00FF00"/></FillStyle>"##);
+    fills.push_str(r#"<FillStyle index="201"><PatternFill tile="dots"/></FillStyle>"#);
+    fills.push_str(r##"<FillStyle index="202"><SolidColor color="#0000FF"/></FillStyle>"##);
+    fills.push_str(r##"<FillStyle index="203"><SolidColor color="#FFFF00"/></FillStyle>"##);
+    edge_xml.push_str(r#"<Edge fillStyle1="99" edges="!0 4000|200 4000|200 4200|0 4200|0 4000"/>"#);
+    edge_xml.push_str(r#"<Edge fillStyle1="202" edges="!0 5000|200 5000|200 5200|0 5200"/>"#);
+    edge_xml.push_str(r#"<Edge fillStyle0="203" edges="!400 5000|400 5200|600 5200|600 5000|400 5000"/>"#);
+    let xml = format!(
+        r#"<DOMDocument width="400" height="200"><timelines><DOMTimeline name="Scene 1"><layers><DOMLayer name="S"><frames><DOMFrame index="0"><elements>
+          <DOMShape><fills>{fills}</fills><edges>{edge_xml}</edges></DOMShape>
+        </elements></DOMFrame></frames></DOMLayer></layers></DOMTimeline></timelines></DOMDocument>"#
+    );
+    let n_edges = n + 3;
+    crate::edges::take_fill_edge_visits();
+    let document: &'static str = Box::leak(xml.into_boxed_str());
+    let files = HashMap::from([("DOMDocument.xml", document)]);
+    let (doc, report) = import(&files).unwrap();
+    let visits = crate::edges::take_fill_edge_visits();
+    assert_eq!(visits, n_edges, "grouping walks each <Edge> once, not once per fill style");
+    let els = &doc.timeline(0).layers[0].keyframes[0].elements;
+    let shapes: Vec<&anicraft_doc::Shape> = els.iter().filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s) } else { None }).collect();
+    assert_eq!(shapes.len(), n + 2, "80 squares, the gapped fill, the left-side fill; unused and unknown styles add nothing");
+    assert!(shapes.iter().take(n).all(|s| s.fill == Some(Paint::Solid(Rgba::hex(0xff0000)))));
+    let first = shapes[0].path.bounds();
+    assert!((first.min.x - 0.0).abs() < 0.01 && (first.max.x - 10.0).abs() < 0.01 && (first.max.y - 10.0).abs() < 0.01, "{first:?}");
+    let last = shapes[n - 1].path.bounds();
+    assert!((last.min.x - ((n as f32 - 1.0) * 12.0)).abs() < 0.01 && (last.max.x - last.min.x - 10.0).abs() < 0.01, "{last:?}");
+    assert_eq!(shapes[n].fill, Some(Paint::Solid(Rgba::hex(0x0000ff))));
+    assert_eq!(shapes[n + 1].fill, Some(Paint::Solid(Rgba::hex(0xffff00))));
+    let left = shapes[n + 1].path.bounds();
+    assert!((left.min.x - 20.0).abs() < 0.01 && (left.max.x - 30.0).abs() < 0.01, "{left:?}");
+    assert_eq!(report.skipped.get("fills in a style their shape doesn't have (left out)"), Some(&1));
+    assert_eq!(report.skipped.get("fills with a gap in their outline (closed straight across)"), Some(&1));
+    assert_eq!(report.skipped.get("fills of a kind AniCraft doesn't know (left out)"), Some(&1));
+}
+
+/// A DOMShape that lists one style index twice. The first definition decides, and the bucket
+/// for that index is emitted once, so its region or stroke and its gaps are counted once.
+#[test]
+fn a_repeated_style_index_emits_its_region_or_stroke_once() {
+    let import_shape = |shape: &str| {
+        let xml = format!(
+            r#"<DOMDocument width="400" height="200"><timelines><DOMTimeline name="Scene 1"><layers><DOMLayer name="S"><frames><DOMFrame index="0"><elements>{shape}</elements></DOMFrame></frames></DOMLayer></layers></DOMTimeline></timelines></DOMDocument>"#
+        );
+        let document: &'static str = Box::leak(xml.into_boxed_str());
+        import(&HashMap::from([("DOMDocument.xml", document)])).unwrap()
+    };
+    fn shapes_of(doc: &anicraft_doc::Document) -> Vec<&anicraft_doc::Shape> {
+        doc.timeline(0).layers[0].keyframes[0].elements.iter().filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s) } else { None }).collect()
+    }
+    let red = r##"<FillStyle index="1"><SolidColor color="#FF0000"/></FillStyle>"##;
+    let blue = r##"<FillStyle index="1"><SolidColor color="#0000FF"/></FillStyle>"##;
+    let closed = "!0 0|2000 0|2000 2000|0 2000|0 0";
+    let (doc, _) = import_shape(&format!(r#"<DOMShape><fills>{red}{blue}</fills><edges><Edge fillStyle1="1" edges="{closed}"/></edges></DOMShape>"#));
+    let shapes = shapes_of(&doc);
+    assert_eq!(shapes.len(), 1, "one region for the index, not one per definition");
+    assert_eq!(shapes[0].fill, Some(Paint::Solid(Rgba::hex(0xff0000))), "the first definition wins");
+    // An open outline is one gap, counted once however often its index is listed.
+    let (doc, report) = import_shape(&format!(r#"<DOMShape><fills>{red}{red}{blue}</fills><edges><Edge fillStyle1="1" edges="!0 0|2000 0|2000 2000"/></edges></DOMShape>"#));
+    assert_eq!(shapes_of(&doc).len(), 1);
+    assert_eq!(report.skipped.get("fills with a gap in their outline (closed straight across)"), Some(&1));
+    let stroke = |color: &str| format!(r##"<StrokeStyle index="1"><SolidStroke weight="3"><fill><SolidColor color="{color}"/></fill></SolidStroke></StrokeStyle>"##);
+    let (doc, _) = import_shape(&format!(
+        r#"<DOMShape><strokes>{}{}</strokes><edges><Edge strokeStyle="1" edges="!0 0|2000 0"/></edges></DOMShape>"#,
+        stroke("#112233"),
+        stroke("#445566"),
+    ));
+    let shapes = shapes_of(&doc);
+    assert_eq!(shapes.len(), 1, "one stroke for the index, not one per definition");
+    assert_eq!(shapes[0].stroke.as_ref().map(|s| s.color), Some(Rgba::hex(0x112233)), "the first definition wins");
+}
+
+/// Imports one DOMShape on a single frame and returns its document and report.
+fn import_one_shape(shape: &str) -> (anicraft_doc::Document, crate::Report) {
+    let xml = format!(
+        r#"<DOMDocument width="400" height="200"><timelines><DOMTimeline name="Scene 1"><layers><DOMLayer name="S"><frames><DOMFrame index="0"><elements>{shape}</elements></DOMFrame></frames></DOMLayer></layers></DOMTimeline></timelines></DOMDocument>"#
+    );
+    let document: &'static str = Box::leak(xml.into_boxed_str());
+    import(&HashMap::from([("DOMDocument.xml", document)])).unwrap()
+}
+
+/// A later definition of a style index that is never drawn is not converted, so an unsupported
+/// one adds no skip: the first definition decides, and only what it does is reported.
+#[test]
+fn a_duplicate_unsupported_definition_adds_no_skip() {
+    let red = r##"<FillStyle index="1"><SolidColor color="#FF0000"/></FillStyle>"##;
+    let pattern = r#"<FillStyle index="1"><PatternFill tile="dots"/></FillStyle>"#;
+    let closed = "!0 0|2000 0|2000 2000|0 2000|0 0";
+    let (doc, report) = import_one_shape(&format!(r#"<DOMShape><fills>{red}{pattern}</fills><edges><Edge fillStyle1="1" edges="{closed}"/></edges></DOMShape>"#));
+    let els = &doc.timeline(0).layers[0].keyframes[0].elements;
+    let ElementKind::Shape(fill) = &els[0].kind else { panic!() };
+    assert_eq!(fill.fill, Some(Paint::Solid(Rgba::hex(0xff0000))), "the first definition wins");
+    assert!(!report.skipped.contains_key("fills of a kind AniCraft doesn't know (left out)"), "{:?}", report.skipped);
+
+    let solid = r##"<StrokeStyle index="1"><SolidStroke weight="3"><fill><SolidColor color="#112233"/></fill></SolidStroke></StrokeStyle>"##;
+    let ragged = r#"<StrokeStyle index="1"><RaggedStroke weight="2"/></StrokeStyle>"#;
+    let (doc, report) = import_one_shape(&format!(r#"<DOMShape><strokes>{solid}{ragged}</strokes><edges><Edge strokeStyle="1" edges="!0 0|2000 0"/></edges></DOMShape>"#));
+    let els = &doc.timeline(0).layers[0].keyframes[0].elements;
+    let ElementKind::Shape(st) = &els[0].kind else { panic!() };
+    assert_eq!(st.stroke.as_ref().map(|s| s.color), Some(Rgba::hex(0x112233)), "the first definition wins");
+    assert!(!report.skipped.contains_key("ragged, stipple and hatched strokes (drawn solid)"), "{:?}", report.skipped);
+}
+
+/// An unusable first definition of a fill index doesn't consume the index: the later renderable
+/// one is kept and emitted once. In the other order the renderable first definition is kept, and
+/// the unusable later one is never converted, so it adds no skip.
+#[test]
+fn a_repeated_fill_index_keeps_the_first_usable_definition_in_either_order() {
+    let red = r##"<FillStyle index="1"><SolidColor color="#FF0000"/></FillStyle>"##;
+    let pattern = r#"<FillStyle index="1"><PatternFill tile="dots"/></FillStyle>"#;
+    let closed = "!0 0|2000 0|2000 2000|0 2000|0 0";
+    let fill_shapes = |doc: &anicraft_doc::Document| -> Vec<Option<Paint>> {
+        doc.timeline(0).layers[0].keyframes[0].elements.iter().filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s.fill.clone()) } else { None }).collect()
+    };
+
+    let (doc, report) = import_one_shape(&format!(r#"<DOMShape><fills>{pattern}{red}</fills><edges><Edge fillStyle1="1" edges="{closed}"/></edges></DOMShape>"#));
+    assert_eq!(fill_shapes(&doc), vec![Some(Paint::Solid(Rgba::hex(0xff0000)))], "unusable first, renderable later: the later one is kept, once");
+    assert_eq!(report.skipped.get("fills of a kind AniCraft doesn't know (left out)"), Some(&1), "the unusable one is still reported");
+
+    let (doc, report) = import_one_shape(&format!(r#"<DOMShape><fills>{red}{pattern}</fills><edges><Edge fillStyle1="1" edges="{closed}"/></edges></DOMShape>"#));
+    assert_eq!(fill_shapes(&doc), vec![Some(Paint::Solid(Rgba::hex(0xff0000)))], "renderable first, unusable later: the first is kept, once");
+    assert!(!report.skipped.contains_key("fills of a kind AniCraft doesn't know (left out)"), "{:?}", report.skipped);
+}
+
+/// A stroke index with no definition element doesn't consume the index either: a later stroke
+/// definition of the same index is kept, and the reverse order keeps the first one only.
+#[test]
+fn a_repeated_stroke_index_keeps_the_first_usable_definition_in_either_order() {
+    let solid = |color: &str| format!(r##"<StrokeStyle index="1"><SolidStroke weight="3"><fill><SolidColor color="{color}"/></fill></SolidStroke></StrokeStyle>"##);
+    let empty = r#"<StrokeStyle index="1"/>"#;
+    let edges = r#"<edges><Edge strokeStyle="1" edges="!0 0|2000 0"/></edges>"#;
+    let stroke_colors = |doc: &anicraft_doc::Document| -> Vec<Option<Rgba>> {
+        doc.timeline(0).layers[0].keyframes[0].elements.iter().filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s.stroke.as_ref().map(|st| st.color)) } else { None }).collect()
+    };
+
+    let (doc, _) = import_one_shape(&format!("<DOMShape><strokes>{empty}{}</strokes>{edges}</DOMShape>", solid("#112233")));
+    assert_eq!(stroke_colors(&doc), vec![Some(Rgba::hex(0x112233))], "no definition first, usable later: the later one is kept, once");
+
+    let (doc, _) = import_one_shape(&format!("<DOMShape><strokes>{}{}</strokes>{edges}</DOMShape>", solid("#112233"), solid("#445566")));
+    assert_eq!(stroke_colors(&doc), vec![Some(Rgba::hex(0x112233))], "usable first: the first is kept, once");
+}
+
+/// Many stroke styles, each drawn by its own edge, plus a second edge for the first style after
+/// the others. Each style imports once, in first-definition order, and its path keeps its edges
+/// in drawing order: the second edge is a separate run because it doesn't continue the first.
+#[test]
+fn a_shape_with_many_stroke_styles_imports_each_stroke_once_in_order() {
+    let n = 80usize;
+    let mut strokes = String::new();
+    let mut edge_xml = String::new();
+    for i in 1..=n {
+        strokes.push_str(&format!(r##"<StrokeStyle index="{i}"><SolidStroke weight="1"><fill><SolidColor color="#00FF00"/></fill></SolidStroke></StrokeStyle>"##));
+        let x = (i as i32 - 1) * 240;
+        edge_xml.push_str(&format!(r#"<Edge strokeStyle="{i}" edges="!{x} 0|{} 0|{} 200"/>"#, x + 200, x + 200));
+    }
+    edge_xml.push_str(r#"<Edge strokeStyle="1" edges="!0 4000|200 4000"/>"#);
+    let (doc, _) = import_one_shape(&format!(r#"<DOMShape><strokes>{strokes}</strokes><edges>{edge_xml}</edges></DOMShape>"#));
+    let els = &doc.timeline(0).layers[0].keyframes[0].elements;
+    let shapes: Vec<&anicraft_doc::Shape> = els.iter().filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s) } else { None }).collect();
+    assert_eq!(shapes.len(), n, "one stroke per style, none repeated");
+    assert_eq!(shapes[0].path.flatten(&anicraft_geom::Affine::IDENTITY, 0.1).len(), 2, "style 1's two edges are two runs");
+    for (k, shape) in shapes.iter().enumerate().skip(1) {
+        let b = shape.path.bounds();
+        assert!((b.min.x - k as f32 * 12.0).abs() < 0.01 && (b.max.x - k as f32 * 12.0 - 10.0).abs() < 0.01, "style {}: {b:?}", k + 1);
+        assert_eq!(shape.path.flatten(&anicraft_geom::Affine::IDENTITY, 0.1).len(), 1, "style {}: one run", k + 1);
+    }
+}
+
 #[test]
 fn a_fla_archive_imports_the_same() {
     let z = crate::zip::pack::write(&[crate::zip::pack::Raw::new("DOMDocument.xml", DOC.as_bytes(), true), crate::zip::pack::Raw::new("LIBRARY/Characters/Ball.xml", BALL.as_bytes(), true)], false);
