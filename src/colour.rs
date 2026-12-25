@@ -16,7 +16,7 @@
 use crate::a11y::Named;
 use crate::theme::{T, Type, text, to_color32, with_type};
 use anicraft_engine::doc::Rgba;
-use egui::{Color32, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, pos2, vec2};
+use egui::{Color32, Id, Key, Pos2, Rect, Response, Sense, Stroke, StrokeKind, pos2, vec2};
 
 /// One palette cell, in points.
 const CELL: f32 = 14.0;
@@ -299,45 +299,22 @@ pub(crate) fn picker(ui: &mut egui::Ui, popup: Id, c: &mut [u8; 4], alpha: bool,
     // under the pointer while there is one (#434, #435); at the right end, No Colour and the one
     // button that turns the palette into the mixer and back (#437).
     let hover_id = popup.with("hovered");
-    let hovered: Option<[u8; 3]> = if view == View::Swatches { ui.data(|d| d.get_temp(hover_id)) } else { None };
-    let shown = hovered.map_or(*c, |h| [h[0], h[1], h[2], c[3]]);
     let width = CELL * (COLS + 1) as f32 + CELL * 0.5;
-    ui.allocate_ui_with_layout(vec2(width, ui.spacing().interact_size.y), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(CELL * 2.5, ui.spacing().interact_size.y), Sense::hover());
-        egui::color_picker::show_color_at(ui.painter(), c32(shown), r);
-        ui.painter().rect_stroke(r, T.rc(), Stroke::new(1.0, T.border), StrokeKind::Inside);
-        if let Some(h) = hex_field(ui, popup, c, shown, alpha) {
-            *c = h;
-            remember(ui.ctx(), popup, [h[0], h[1], h[2]]);
-            changed = true;
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if view_toggle(ui, view).clicked() {
-                view = if view == View::Swatches { View::Mixer } else { View::Swatches };
-                ui.data_mut(|d| d.insert_temp(view_id, view));
-            }
-            if let Some(none) = none
-                && ui.selectable_label(*none, tr!("No colour")).on_hover_text(tr!("Draw without this colour")).clicked()
-            {
-                *none = !*none;
-                changed = true;
-            }
-        });
-    });
+    // Reserve the top row, then draw the body first: the preview in the top row must reflect
+    // this frame's pointer and arrow movement at once, not the previous frame's (#990).
+    let (top_rect, _) = ui.allocate_exact_size(vec2(width, ui.spacing().interact_size.y), Sense::hover());
     ui.add_space(4.0);
+    let mut over: Option<[u8; 3]> = None;
     match view {
         View::Swatches => {
-            let (picked, over) = swatches(ui, [c[0], c[1], c[2]]);
-            if over != hovered {
-                // The top row follows the pointer from the next frame.
-                ui.data_mut(|d| match over {
-                    Some(o) => {
-                        d.insert_temp(hover_id, o);
-                    }
-                    None => d.remove::<[u8; 3]>(hover_id),
-                });
-                ui.ctx().request_repaint();
-            }
+            let (picked, o) = swatches(ui, [c[0], c[1], c[2]]);
+            over = o;
+            ui.data_mut(|d| match over {
+                Some(o) => {
+                    d.insert_temp(hover_id, o);
+                }
+                None => d.remove::<[u8; 3]>(hover_id),
+            });
             if let Some(p) = picked {
                 *c = [p[0], p[1], p[2], c[3]];
                 changed = true;
@@ -348,9 +325,7 @@ pub(crate) fn picker(ui: &mut egui::Ui, popup: Id, c: &mut [u8; 4], alpha: bool,
         }
         View::Mixer => {
             // No swatch under the pointer in the mixer: nothing to preview (#436).
-            if hovered.is_some() || ui.data(|d| d.get_temp::<[u8; 3]>(hover_id)).is_some() {
-                ui.data_mut(|d| d.remove::<[u8; 3]>(hover_id));
-            }
+            ui.data_mut(|d| d.remove::<[u8; 3]>(hover_id));
             let mut m = c32(*c);
             ui.spacing_mut().slider_width = (CELL * (COLS + 1) as f32).max(200.0);
             let a = if alpha { egui::color_picker::Alpha::OnlyBlend } else { egui::color_picker::Alpha::Opaque };
@@ -361,6 +336,31 @@ pub(crate) fn picker(ui: &mut egui::Ui, popup: Id, c: &mut [u8; 4], alpha: bool,
                 changed = true;
             }
         }
+    }
+    let shown = over.map_or(*c, |h| [h[0], h[1], h[2], c[3]]);
+    {
+    let mut top = ui.new_child(egui::UiBuilder::new().max_rect(top_rect).layout(egui::Layout::left_to_right(egui::Align::Center)).id_salt("picker_top"));
+    let ui = &mut top;
+    let (r, _) = ui.allocate_exact_size(vec2(CELL * 2.5, ui.spacing().interact_size.y), Sense::hover());
+    egui::color_picker::show_color_at(ui.painter(), c32(shown), r);
+    ui.painter().rect_stroke(r, T.rc(), Stroke::new(1.0, T.border), StrokeKind::Inside);
+    if let Some(h) = hex_field(ui, popup, c, shown, alpha) {
+        *c = h;
+        remember(ui.ctx(), popup, [h[0], h[1], h[2]]);
+        changed = true;
+    }
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if view_toggle(ui, view).clicked() {
+            view = if view == View::Swatches { View::Mixer } else { View::Swatches };
+            ui.data_mut(|d| d.insert_temp(view_id, view));
+        }
+        if let Some(none) = none
+            && ui.selectable_label(*none, tr!("No colour")).on_hover_text(tr!("Draw without this colour")).clicked()
+        {
+            *none = !*none;
+            changed = true;
+        }
+    });
     }
     ui.add_space(4.0);
     ui.label(text(Type::Caption, tr!("Or click anything on the stage to take its colour.")));
@@ -480,8 +480,29 @@ fn document_colours(ctx: &egui::Context) -> Vec<([u8; 3], String)> {
         .collect()
 }
 
+/// The cell in the row above or below cell `i`, in the same column (or the last one of a shorter
+/// row). `cells` run row by row from the top; at the first and last row the cell stays.
+fn row_step(cells: &[(Rect, [u8; 3])], i: usize, down: bool) -> usize {
+    let Some(y) = cells.get(i).map(|(r, _)| r.min.y) else { return i };
+    let col = i - cells.iter().position(|(r, _)| r.min.y == y).unwrap_or(i);
+    let next = if down { cells.iter().find(|(r, _)| r.min.y > y) } else { cells.iter().rev().find(|(r, _)| r.min.y < y) };
+    let Some(to) = next.map(|(r, _)| r.min.y) else { return i };
+    cells.iter().enumerate().filter(|(_, (r, _))| r.min.y == to).map(|(j, _)| j).take(col + 1).last().unwrap_or(i)
+}
+
+/// The cell left or right of cell `i` in its row; at either end of the row the cell stays.
+fn side_step(cells: &[(Rect, [u8; 3])], i: usize, right: bool) -> usize {
+    let j = if right { i + 1 } else { i.saturating_sub(1) };
+    match (cells.get(i), cells.get(j)) {
+        (Some((a, _)), Some((b, _))) if a.min.y == b.min.y => j,
+        _ => i,
+    }
+}
+
 /// The palette grid (side column, a gap, the web-safe cube), the recent row under it, and the
-/// document's swatches under that. Returns the colour clicked, and the one under the pointer.
+/// document's swatches under that. Returns the colour picked, and the one under the pointer or
+/// else the keyboard's cursor. With the grid focused the arrows move the cursor from cell to
+/// cell, and Enter or Space picks the cell it is on.
 fn swatches(ui: &mut egui::Ui, current: [u8; 3]) -> (Option<[u8; 3]>, Option<[u8; 3]>) {
     let recent: Vec<[u8; 3]> = ui.data(|d| d.get_temp::<Recent>(recent_id())).map(|r| r.colours).unwrap_or_default();
     let doc = document_colours(ui.ctx());
@@ -541,10 +562,92 @@ fn swatches(ui: &mut egui::Ui, current: [u8; 3]) -> (Option<[u8; 3]>, Option<[u8
         };
         resp.clone().on_hover_text(text(Type::Data, tip));
     }
+    // The keyboard's cursor starts on the current colour each time the grid takes the focus.
+    let cursor_id = resp.id.with("cursor");
+    // Once an arrow walks the cursor, it leads the top row's preview until the pointer really
+    // moves (#990): a pointer resting over another swatch does not take the preview back.
+    let keys_id = resp.id.with("keys");
+    // Where the pointer was last frame, kept by the grid itself: egui's own delta is zero when
+    // either frame had no position (a pointer coming into the window), so it cannot see that move.
+    let pointer_id = resp.id.with("pointer");
+    let now = ui.input(|i| i.pointer.latest_pos());
+    let moved = ui.data_mut(|d| {
+        let was = d.get_temp::<Option<Pos2>>(pointer_id);
+        d.insert_temp(pointer_id, now);
+        was.is_some_and(|was| was != now)
+    });
+    // A primary click on a cell is the pointer's choice, as a move onto one is (#990).
+    let clicked = if resp.clicked_by(egui::PointerButton::Primary) { resp.interact_pointer_pos().and_then(|p| cells.iter().position(|(r, _)| r.contains(p))) } else { None };
+    let hovered_cell = hovered.and_then(|i| cells.get(i)).copied();
+    let cursor = if resp.has_focus() {
+        // The arrows walk the cells; egui's own focus moves stay out of it.
+        let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
+        let last = cells.len().saturating_sub(1);
+        let start = ui.data(|d| d.get_temp::<usize>(cursor_id)).or_else(|| cells.iter().position(|(_, c)| *c == current)).unwrap_or(0).min(last);
+        // A pointer that moved onto a cell, or clicked one, takes the lead back from the arrows:
+        // the cursor goes to the swatch under it, and the arrows wait for the next frame (#990).
+        // Movement off the grid, or the pointer leaving, takes nothing: an arrow pressed on that
+        // frame still walks.
+        let pointed = clicked.or(hovered.filter(|_| moved));
+        let pointer_took = pointed.is_some();
+        let gained = resp.gained_focus();
+        let arrowed = !pointer_took && ui.input(|i| [Key::ArrowRight, Key::ArrowLeft, Key::ArrowDown, Key::ArrowUp].iter().any(|k| i.key_pressed(*k)));
+        let to = match pointed {
+            Some(p) => p,
+            None if pointer_took => start,
+            None => ui.input(|i| {
+                if i.key_pressed(Key::ArrowRight) {
+                    side_step(&cells, start, true)
+                } else if i.key_pressed(Key::ArrowLeft) {
+                    side_step(&cells, start, false)
+                } else if i.key_pressed(Key::ArrowDown) {
+                    row_step(&cells, start, true)
+                } else if i.key_pressed(Key::ArrowUp) {
+                    row_step(&cells, start, false)
+                } else {
+                    start
+                }
+            }),
+        };
+        ui.data_mut(|d| {
+            if pointer_took {
+                d.remove::<bool>(keys_id);
+            } else if arrowed || gained {
+                // Focus arriving (Tab) also gives the cursor the preview at once: a pointer
+                // resting over another swatch does not keep the top row stale until an arrow.
+                d.insert_temp(keys_id, true);
+            }
+            d.insert_temp(cursor_id, to);
+        });
+        cells.get(to).copied()
+    } else {
+        ui.data_mut(|d| {
+            d.remove::<usize>(cursor_id);
+            d.remove::<bool>(keys_id);
+        });
+        None
+    };
+    let keys = ui.data(|d| d.get_temp::<bool>(keys_id)).unwrap_or(false);
+    if let Some((r, _)) = cursor {
+        painter.rect_stroke(r.expand(2.0), 0.0, Stroke::new(2.0, T.text), StrokeKind::Middle);
+    }
     // One control for the whole grid (a click picks the cell under the pointer).
     crate::a11y::control(ui, &resp, egui::Role::Button, if doc.is_empty() { tr!("Colour swatches") } else { tr!("Colour swatches and the document's swatches") }, None);
-    let over = hovered.and_then(|i| cells.get(i)).map(|(_, c)| *c);
-    (if resp.clicked() { resp.interact_pointer_pos().and_then(hit).map(|(_, c)| c) } else { None }, over)
+    // A screen reader hears the swatch the cursor is on.
+    if let Some((_, c)) = cursor {
+        ui.ctx().accesskit_node_builder(resp.id, |node| node.set_value(to_hex([c[0], c[1], c[2], 255], false)));
+    }
+    let over = if keys { cursor.or(hovered_cell) } else { hovered_cell.or(cursor) }.map(|(_, c)| c);
+    // A click that isn't the pointer's (Enter, Space) takes the cursor's cell.
+    let picked = if resp.clicked_by(egui::PointerButton::Primary) {
+        resp.interact_pointer_pos().and_then(hit)
+    } else if resp.clicked() {
+        cursor
+    } else {
+        None
+    };
+    (picked.map(|(_, c)| c), over)
 }
 
 #[cfg(test)]
@@ -696,6 +799,379 @@ mod tests {
         frame(&ctx, &mut c, vec![Event::PointerGone]);
         let (over, _) = frame(&ctx, &mut c, Vec::new());
         assert_eq!(over, None, "gone with the pointer");
+    }
+
+    /// #990: with the palette focused by Tab, the arrows walk the swatches and Enter or Space
+    /// picks the one they are on.
+    #[test]
+    fn the_arrow_keys_walk_the_swatches() {
+        use egui::accesskit::TreeUpdate;
+        use egui::{Event, Key, Modifiers, Pos2};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::apply(&ctx);
+        let id = Id::unique("fill_popup");
+        let mut c = [0, 0, 0, 255];
+        let frame = |ctx: &egui::Context, c: &mut [u8; 4], events: Vec<Event>| -> TreeUpdate {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 500.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                picker(ui, id, c, false, None, false);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.expect("the accessibility tree")
+        };
+        let press = |ctx: &egui::Context, c: &mut [u8; 4], key: Key| -> TreeUpdate {
+            let event = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+            frame(ctx, c, vec![event(true)]);
+            frame(ctx, c, vec![event(false)]);
+            frame(ctx, c, Vec::new())
+        };
+        let on_palette = |t: &TreeUpdate| t.nodes.iter().any(|(node, n)| *node == t.focus && n.label() == Some("Colour swatches"));
+        frame(&ctx, &mut c, Vec::new());
+        assert!((0..10).any(|_| on_palette(&press(&ctx, &mut c, Key::Tab))), "Tab reaches the palette");
+        press(&ctx, &mut c, Key::ArrowRight);
+        press(&ctx, &mut c, Key::ArrowRight);
+        let t = press(&ctx, &mut c, Key::ArrowDown);
+        assert!(on_palette(&t), "the arrows stay in the palette");
+        let hex = t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Hex colour")).and_then(|n| n.value());
+        assert_eq!(hex, Some("#003333"), "the top row shows the swatch the arrows are on");
+        let grid = t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Colour swatches")).and_then(|n| n.value());
+        assert_eq!(grid, hex, "and the palette tells a screen reader");
+        assert_eq!(c, [0, 0, 0, 255], "moving picks nothing");
+        press(&ctx, &mut c, Key::Enter);
+        assert_eq!(c, [0, 0x33, 0x33, 255]);
+        press(&ctx, &mut c, Key::ArrowUp);
+        press(&ctx, &mut c, Key::Space);
+        assert_eq!(c, [0, 0x33, 0, 255]);
+        press(&ctx, &mut c, Key::ArrowLeft);
+        press(&ctx, &mut c, Key::Enter);
+        assert_eq!(c, [0, 0, 0, 255]);
+        // Left and Right stop at the ends of the row: from the second row's first swatch, Left
+        // does not reach the row above, nor does Right from its last reach the row below.
+        press(&ctx, &mut c, Key::ArrowLeft);
+        press(&ctx, &mut c, Key::ArrowDown);
+        press(&ctx, &mut c, Key::ArrowLeft);
+        press(&ctx, &mut c, Key::Enter);
+        assert_eq!(c, [0x33, 0x33, 0x33, 255]);
+        for _ in 0..COLS + 2 {
+            press(&ctx, &mut c, Key::ArrowRight);
+        }
+        press(&ctx, &mut c, Key::Enter);
+        assert_eq!(c, [0x66, 0xff, 0x33, 255]);
+    }
+
+    /// #990: a pointer resting over one swatch does not take the top row's preview from the
+    /// arrows; Enter picks the keyboard's swatch, and the pointer's preview returns on a real move.
+    #[test]
+    fn the_keyboard_walk_outranks_a_stationary_pointer() {
+        use egui::accesskit::TreeUpdate;
+        use egui::{Event, Key, Modifiers, Pos2};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::apply(&ctx);
+        let id = Id::unique("fill_popup");
+        let mut c = [0, 0, 0, 255];
+        let frame = |ctx: &egui::Context, c: &mut [u8; 4], events: Vec<Event>| -> TreeUpdate {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 500.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                picker(ui, id, c, false, None, false);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.expect("the accessibility tree")
+        };
+        let press = |ctx: &egui::Context, c: &mut [u8; 4], key: Key| -> TreeUpdate {
+            let event = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+            frame(ctx, c, vec![event(true)]);
+            frame(ctx, c, vec![event(false)]);
+            frame(ctx, c, Vec::new())
+        };
+        let on_palette = |t: &TreeUpdate| t.nodes.iter().any(|(node, n)| *node == t.focus && n.label() == Some("Colour swatches"));
+        let hex_of = |t: &TreeUpdate| t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Hex colour")).and_then(|n| n.value()).map(str::to_owned);
+        let first = frame(&ctx, &mut c, Vec::new());
+        let grid = first.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Colour swatches")).and_then(|n| n.bounds()).expect("the palette");
+        let top_left = Pos2::new(grid.x0 as f32, grid.y0 as f32);
+        // The first block's top right cell (pure green), where the pointer comes to rest. It rests
+        // there before the palette takes the focus: a pointer that moves onto a swatch while the
+        // palette has the focus takes the cursor there (see the test below).
+        let green = top_left + vec2(CELL + CELL * 0.5 + CELL * 5.5, CELL * 0.5);
+        frame(&ctx, &mut c, vec![Event::PointerMoved(green)]);
+        frame(&ctx, &mut c, Vec::new());
+        assert!((0..10).any(|_| on_palette(&press(&ctx, &mut c, Key::Tab))), "Tab reaches the palette");
+        // The pointer stays put while the arrows walk to #003333 (as in the test above).
+        press(&ctx, &mut c, Key::ArrowRight);
+        press(&ctx, &mut c, Key::ArrowRight);
+        let t = press(&ctx, &mut c, Key::ArrowDown);
+        assert_eq!(hex_of(&t).as_deref(), Some("#003333"), "the top row shows the keyboard's swatch, not the one under the resting pointer");
+        press(&ctx, &mut c, Key::Enter);
+        assert_eq!(c, [0, 0x33, 0x33, 255], "Enter picks the keyboard's swatch");
+        // A real move of the pointer hands the top row back to it.
+        frame(&ctx, &mut c, vec![Event::PointerMoved(Pos2::new(590.0, 490.0))]);
+        frame(&ctx, &mut c, vec![Event::PointerMoved(green)]);
+        let t = frame(&ctx, &mut c, Vec::new());
+        assert_eq!(hex_of(&t).as_deref(), Some("#00ff00"), "moved: the pointer's swatch shows again");
+    }
+
+    /// #990: a pointer that comes into the palette over another swatch, from no position (egui's
+    /// own delta is zero then), takes the top row from the arrows' cursor.
+    #[test]
+    fn a_pointer_entering_over_another_swatch_takes_the_lead_back() {
+        use egui::accesskit::TreeUpdate;
+        use egui::{Event, Key, Modifiers, Pos2};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::apply(&ctx);
+        let id = Id::unique("fill_popup");
+        let mut c = [0, 0, 0, 255];
+        let frame = |ctx: &egui::Context, c: &mut [u8; 4], events: Vec<Event>| -> TreeUpdate {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 500.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                picker(ui, id, c, false, None, false);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.expect("the accessibility tree")
+        };
+        let press = |ctx: &egui::Context, c: &mut [u8; 4], key: Key| -> TreeUpdate {
+            let event = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+            frame(ctx, c, vec![event(true)]);
+            frame(ctx, c, vec![event(false)]);
+            frame(ctx, c, Vec::new())
+        };
+        let on_palette = |t: &TreeUpdate| t.nodes.iter().any(|(node, n)| *node == t.focus && n.label() == Some("Colour swatches"));
+        let hex_of = |t: &TreeUpdate| t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Hex colour")).and_then(|n| n.value()).map(str::to_owned);
+        frame(&ctx, &mut c, Vec::new());
+        assert!((0..10).any(|_| on_palette(&press(&ctx, &mut c, Key::Tab))), "Tab reaches the palette");
+        let t = frame(&ctx, &mut c, Vec::new());
+        let grid = t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Colour swatches")).and_then(|n| n.bounds()).expect("the palette");
+        let green = Pos2::new(grid.x0 as f32, grid.y0 as f32) + vec2(CELL + CELL * 0.5 + CELL * 5.5, CELL * 0.5);
+        press(&ctx, &mut c, Key::ArrowRight);
+        press(&ctx, &mut c, Key::ArrowRight);
+        let t = press(&ctx, &mut c, Key::ArrowDown);
+        assert_eq!(hex_of(&t).as_deref(), Some("#003333"), "the arrows lead while no pointer is in the window");
+        // The pointer comes into the palette over green, with no position the frame before.
+        frame(&ctx, &mut c, vec![Event::PointerMoved(green)]);
+        let t = frame(&ctx, &mut c, Vec::new());
+        assert_eq!(hex_of(&t).as_deref(), Some("#00ff00"), "the swatch the pointer entered over takes the top row");
+    }
+
+    /// #990: in the gradient's stop picker (which stays open on a pick), a click with the pointer
+    /// resting still takes the colour clicked, and the top row and hex show that colour rather
+    /// than the swatch the arrows were on.
+    #[test]
+    fn a_stationary_click_shows_the_colour_it_takes() {
+        use egui::accesskit::TreeUpdate;
+        use egui::{Event, Key, Modifiers, PointerButton, Pos2};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::apply(&ctx);
+        let id = Id::unique("fill_popup");
+        let mut c = [0, 0, 0, 255];
+        let frame = |ctx: &egui::Context, c: &mut [u8; 4], events: Vec<Event>| -> TreeUpdate {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 500.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                picker(ui, id, c, false, None, false);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.expect("the accessibility tree")
+        };
+        let press = |ctx: &egui::Context, c: &mut [u8; 4], key: Key| -> TreeUpdate {
+            let event = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+            frame(ctx, c, vec![event(true)]);
+            frame(ctx, c, vec![event(false)]);
+            frame(ctx, c, Vec::new())
+        };
+        let on_palette = |t: &TreeUpdate| t.nodes.iter().any(|(node, n)| *node == t.focus && n.label() == Some("Colour swatches"));
+        let hex_of = |t: &TreeUpdate| t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Hex colour")).and_then(|n| n.value()).map(str::to_owned);
+        let first = frame(&ctx, &mut c, Vec::new());
+        let grid = first.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Colour swatches")).and_then(|n| n.bounds()).expect("the palette");
+        let green = Pos2::new(grid.x0 as f32, grid.y0 as f32) + vec2(CELL + CELL * 0.5 + CELL * 5.5, CELL * 0.5);
+        // The pointer comes to rest over green before the palette takes the focus. One that enters
+        // over a swatch once the palette has the focus takes the lead (see
+        // a_pointer_entering_over_another_swatch_takes_the_lead_back), so it must not come after Tab.
+        frame(&ctx, &mut c, vec![Event::PointerMoved(green)]);
+        frame(&ctx, &mut c, Vec::new());
+        assert!((0..10).any(|_| on_palette(&press(&ctx, &mut c, Key::Tab))), "Tab reaches the palette");
+        press(&ctx, &mut c, Key::ArrowRight);
+        press(&ctx, &mut c, Key::ArrowRight);
+        let t = press(&ctx, &mut c, Key::ArrowDown);
+        assert_eq!(hex_of(&t).as_deref(), Some("#003333"), "the arrows lead over the resting pointer");
+        // The pointer is still over green; press and release there without moving.
+        let button = |pressed| Event::PointerButton { pos: green, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        frame(&ctx, &mut c, vec![button(true)]);
+        frame(&ctx, &mut c, vec![button(false)]);
+        assert_eq!(c, [0, 0xff, 0, 255], "the click takes the colour clicked");
+        let t = frame(&ctx, &mut c, Vec::new());
+        assert_eq!(hex_of(&t).as_deref(), Some("#00ff00"), "and the top row and hex show that colour");
+    }
+
+    /// #990: a pointer that moves onto a swatch while the arrows lead takes the lead: the cursor,
+    /// the palette's accessibility value and Enter all go to the swatch under it, not to where the
+    /// arrows left the cursor.
+    #[test]
+    fn a_pointer_move_hands_the_cursor_to_the_swatch_under_it() {
+        use egui::accesskit::TreeUpdate;
+        use egui::{Event, Key, Modifiers, Pos2};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::apply(&ctx);
+        let id = Id::unique("fill_popup");
+        let mut c = [0, 0, 0, 255];
+        let frame = |ctx: &egui::Context, c: &mut [u8; 4], events: Vec<Event>| -> TreeUpdate {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 500.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                picker(ui, id, c, false, None, false);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.expect("the accessibility tree")
+        };
+        let press = |ctx: &egui::Context, c: &mut [u8; 4], key: Key| -> TreeUpdate {
+            let event = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+            frame(ctx, c, vec![event(true)]);
+            frame(ctx, c, vec![event(false)]);
+            frame(ctx, c, Vec::new())
+        };
+        let on_palette = |t: &TreeUpdate| t.nodes.iter().any(|(node, n)| *node == t.focus && n.label() == Some("Colour swatches"));
+        let hex_of = |t: &TreeUpdate| t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Hex colour")).and_then(|n| n.value()).map(str::to_owned);
+        // The pointer rests off the grid first, so its move onto a swatch is a move, not an entry.
+        frame(&ctx, &mut c, vec![Event::PointerMoved(Pos2::new(590.0, 490.0))]);
+        frame(&ctx, &mut c, Vec::new());
+        assert!((0..10).any(|_| on_palette(&press(&ctx, &mut c, Key::Tab))), "Tab reaches the palette");
+        let t = frame(&ctx, &mut c, Vec::new());
+        let grid = t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Colour swatches")).and_then(|n| n.bounds()).expect("the palette");
+        let green = Pos2::new(grid.x0 as f32, grid.y0 as f32) + vec2(CELL + CELL * 0.5 + CELL * 5.5, CELL * 0.5);
+        press(&ctx, &mut c, Key::ArrowRight);
+        press(&ctx, &mut c, Key::ArrowRight);
+        let t = press(&ctx, &mut c, Key::ArrowDown);
+        assert_eq!(hex_of(&t).as_deref(), Some("#003333"), "the arrows lead before the pointer moves");
+        frame(&ctx, &mut c, vec![Event::PointerMoved(green)]);
+        let t = frame(&ctx, &mut c, Vec::new());
+        assert_eq!(hex_of(&t).as_deref(), Some("#00ff00"), "the top row shows the swatch under the pointer");
+        let value = t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Colour swatches")).and_then(|n| n.value());
+        assert_eq!(value, Some("#00ff00"), "and the palette tells a screen reader");
+        press(&ctx, &mut c, Key::Enter);
+        assert_eq!(c, [0, 0xff, 0, 255], "Enter picks the swatch under the pointer");
+    }
+
+    /// #990: an arrow pressed on the frame the pointer leaves the grid (or the window) still walks
+    /// the cursor; only a pointer on a cell takes the lead from the arrows.
+    #[test]
+    fn an_arrow_on_the_frame_the_pointer_leaves_the_grid_still_walks() {
+        use egui::accesskit::TreeUpdate;
+        use egui::{Event, Key, Modifiers, Pos2};
+        let off_grid = Pos2::new(590.0, 490.0);
+        for leave in [Event::PointerMoved(Pos2::new(595.0, 495.0)), Event::PointerGone] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            crate::theme::apply(&ctx);
+            let id = Id::unique("fill_popup");
+            let mut c = [0, 0, 0, 255];
+            let frame = |ctx: &egui::Context, c: &mut [u8; 4], events: Vec<Event>| -> TreeUpdate {
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 500.0))), events, ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    picker(ui, id, c, false, None, false);
+                });
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.expect("the accessibility tree")
+            };
+            let key_event = |key: Key, pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+            let press = |ctx: &egui::Context, c: &mut [u8; 4], key: Key| -> TreeUpdate {
+                frame(ctx, c, vec![key_event(key, true)]);
+                frame(ctx, c, vec![key_event(key, false)]);
+                frame(ctx, c, Vec::new())
+            };
+            let on_palette = |t: &TreeUpdate| t.nodes.iter().any(|(node, n)| *node == t.focus && n.label() == Some("Colour swatches"));
+            let hex_of = |t: &TreeUpdate| t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Hex colour")).and_then(|n| n.value()).map(str::to_owned);
+            // The pointer is in the window, off the grid, before the palette takes the focus.
+            frame(&ctx, &mut c, vec![Event::PointerMoved(off_grid)]);
+            frame(&ctx, &mut c, Vec::new());
+            assert!((0..10).any(|_| on_palette(&press(&ctx, &mut c, Key::Tab))), "Tab reaches the palette");
+            let before = hex_of(&frame(&ctx, &mut c, Vec::new()));
+            // The pointer leaves, and ArrowDown is pressed in that same frame.
+            // The preview reflects the arrow in the same frame it is pressed.
+            let t = frame(&ctx, &mut c, vec![leave.clone(), key_event(Key::ArrowDown, true)]);
+            frame(&ctx, &mut c, vec![key_event(Key::ArrowDown, false)]);
+            assert_ne!(hex_of(&t), before, "{leave:?}: the arrow walks the cursor on the frame the pointer leaves");
+        }
+    }
+
+    /// #990: Tab can land the focus on the palette while the pointer rests over another swatch. The
+    /// top row shows the swatch the focus is on at once, not the one under the resting pointer.
+    #[test]
+    fn tab_focus_shows_the_focused_swatch_over_a_resting_pointer() {
+        use egui::accesskit::TreeUpdate;
+        use egui::{Event, Key, Modifiers, Pos2};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::apply(&ctx);
+        let id = Id::unique("fill_popup");
+        let mut c = [0, 0, 0, 255];
+        let frame = |ctx: &egui::Context, c: &mut [u8; 4], events: Vec<Event>| -> TreeUpdate {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 500.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                picker(ui, id, c, false, None, false);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.expect("the accessibility tree")
+        };
+        let press = |ctx: &egui::Context, c: &mut [u8; 4], key: Key| -> TreeUpdate {
+            let event = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+            frame(ctx, c, vec![event(true)]);
+            frame(ctx, c, vec![event(false)]);
+            frame(ctx, c, Vec::new())
+        };
+        let on_palette = |t: &TreeUpdate| t.nodes.iter().any(|(node, n)| *node == t.focus && n.label() == Some("Colour swatches"));
+        let hex_of = |t: &TreeUpdate| t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Hex colour")).and_then(|n| n.value()).map(str::to_owned);
+        let first = frame(&ctx, &mut c, Vec::new());
+        let grid = first.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Colour swatches")).and_then(|n| n.bounds()).expect("the palette");
+        // Pure green, where the pointer rests before the palette takes the focus.
+        let green = Pos2::new(grid.x0 as f32, grid.y0 as f32) + vec2(CELL + CELL * 0.5 + CELL * 5.5, CELL * 0.5);
+        frame(&ctx, &mut c, vec![Event::PointerMoved(green)]);
+        frame(&ctx, &mut c, Vec::new());
+        let t = (0..10).map(|_| press(&ctx, &mut c, Key::Tab)).find(on_palette).expect("Tab reaches the palette");
+        assert_eq!(hex_of(&t).as_deref(), Some("#000000"), "the focused swatch (the current colour) shows at once, not the one under the resting pointer");
+    }
+
+    /// The first arrow after Tab lands the focus on the palette walks the cursor and keeps the
+    /// focus there, with no settled frame in between: the focus lock is in place from the frame
+    /// the focus arrives, not only once the palette has kept the focus for a pass.
+    #[test]
+    fn an_arrow_on_the_frame_after_tab_lands_walks_and_keeps_the_focus() {
+        use egui::accesskit::TreeUpdate;
+        use egui::{Event, Key, Modifiers, Pos2};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::apply(&ctx);
+        let id = Id::unique("fill_popup");
+        let mut c = [0, 0, 0, 255];
+        let frame = |ctx: &egui::Context, c: &mut [u8; 4], events: Vec<Event>| -> TreeUpdate {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 500.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                picker(ui, id, c, false, None, false);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.expect("the accessibility tree")
+        };
+        let key_event = |key: Key, pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+        let on_palette = |t: &TreeUpdate| t.nodes.iter().any(|(node, n)| *node == t.focus && n.label() == Some("Colour swatches"));
+        let hex_of = |t: &TreeUpdate| t.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Hex colour")).and_then(|n| n.value()).map(str::to_owned);
+        // The pointer rests off the grid, so nothing but the keys moves the cursor.
+        frame(&ctx, &mut c, vec![Event::PointerMoved(Pos2::new(590.0, 490.0))]);
+        frame(&ctx, &mut c, Vec::new());
+        // Tab presses until the focus lands; the release comes on the next frame, with the arrow.
+        let mut landed = None;
+        for _ in 0..10 {
+            let t = frame(&ctx, &mut c, vec![key_event(Key::Tab, true)]);
+            if on_palette(&t) {
+                landed = Some(t);
+                break;
+            }
+            frame(&ctx, &mut c, vec![key_event(Key::Tab, false)]);
+        }
+        let landed = landed.expect("Tab reaches the palette");
+        let before = hex_of(&landed);
+        let t = frame(&ctx, &mut c, vec![key_event(Key::Tab, false), key_event(Key::ArrowDown, true)]);
+        assert!(on_palette(&t), "the arrow keeps the focus on the palette");
+        assert_ne!(hex_of(&t), before, "the arrow walks the cursor on the first frame after Tab lands");
+        frame(&ctx, &mut c, vec![key_event(Key::ArrowDown, false)]);
     }
 
     #[test]

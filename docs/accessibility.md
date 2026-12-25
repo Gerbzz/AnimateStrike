@@ -50,6 +50,8 @@ frames, the keyboard menu bar, the system's contrast setting); the rules for con
   (Ctrl+Alt+Shift+G) or **Add Guide** lists the scene's guides by direction and position. Type a
   new position or delete a guide there, or add one with the direction, position and **Add
   guide**. The rulers are named *Horizontal ruler* and *Vertical ruler*.
+* **The colour picker's swatches.** Tab to the palette, move from swatch to swatch with the
+  arrow keys, and pick with **Enter** or **Space**.
 * **The timeline from the keyboard.** With the timeline focused, **Left** and **Right** move
   the playhead a frame, and **Up** and **Down** move to the layer above or below.
   * Each move is announced: "Frame 12 · Ball · Frames 1–24: keyframe · motion tween".
