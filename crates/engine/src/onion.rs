@@ -19,11 +19,34 @@
 //! program; nothing was copied.
 
 use crate::{CommandSpec, MAX_FRAME, Result, Session};
-use anicraft_doc::{ColorTransform, DisplayList, Document, ElementId, LayerId, LayerKind, Rgba, Timeline};
-use anicraft_geom::{Rect, Vec2};
+use anicraft_doc::{ColorTransform, DisplayItem, DisplayList, Document, Element, ElementId, LayerId, LayerKind, Rgba, Timeline};
+use anicraft_geom::{Affine, Rect, Vec2};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_GHOST_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Faint press-position snapshot of the selected artwork while a move drag is in progress
+/// (#586, #592). Kept in shell view state and composited under the live artwork on each layer
+/// through the onion-skin path, so both GPU and CPU stage renderers draw it without mutating
+/// the document.
+#[derive(Clone, Debug)]
+pub struct MoveGhost {
+    /// Unique id for render-cache keying (equal ids mean the same press snapshot).
+    pub id: u64,
+    /// Scene the drag began in.
+    pub scene: usize,
+    /// Playhead frame when the drag began.
+    pub frame: u32,
+    /// Selected elements as they were at press, with their layers (`Arc`-shared).
+    pub elements: Vec<(LayerId, Arc<Element>)>,
+    /// Pre-evaluated, pre-faded display list of the selected artwork at press (built once at
+    /// press from the cached scene display list so dragging never re-evaluates the ghost).
+    pub display_list: Arc<DisplayList>,
+}
 
 /// Most frames onion skin or Edit Multiple Frames draws besides the playhead's (the nearest
 /// ones are kept): each is one more evaluation of the scene.
@@ -351,18 +374,38 @@ fn interleave(tl: &Timeline, parts: Vec<DisplayList>) -> (DisplayList, Vec<usize
 /// or Edit Multiple Frames' keyframes, each under the playhead's artwork on its own layer.
 /// `eval` evaluates one frame of the scene (with or without its camera).
 pub fn compose(doc: &Document, scene: usize, local: u32, skin: Option<&OnionSkin>, eval: impl Fn(usize, u32) -> DisplayList + Sync) -> DisplayList {
-    compose_timeline(doc.timeline(scene), local, skin, |f| eval(scene, f))
+    compose_with_ghost(doc, scene, local, skin, None, eval)
+}
+
+/// [`compose`] with an optional [`MoveGhost`] drawn faintly under the live artwork on each layer.
+pub fn compose_with_ghost(doc: &Document, scene: usize, local: u32, skin: Option<&OnionSkin>, ghost: Option<&MoveGhost>, eval: impl Fn(usize, u32) -> DisplayList + Sync) -> DisplayList {
+    compose_timeline_with_ghost(doc.timeline(scene), local, skin, ghost, |f| eval(scene, f))
 }
 
 /// [`compose`] for any timeline: `tl` at its frame `local`, `eval` evaluating one of its frames
 /// (a scene's, or a symbol's open in place, ADR 0051). Pure: the same inputs give the same list.
 pub fn compose_timeline(tl: &Timeline, local: u32, skin: Option<&OnionSkin>, eval: impl Fn(u32) -> DisplayList + Sync) -> DisplayList {
+    compose_timeline_with_ghost(tl, local, skin, None, eval)
+}
+
+/// [`compose_timeline`] with an optional [`MoveGhost`] drawn faintly under the live artwork on
+/// each element's own layer, over lower layers so an opaque background never hides it.
+pub fn compose_timeline_with_ghost(tl: &Timeline, local: u32, skin: Option<&OnionSkin>, ghost: Option<&MoveGhost>, eval: impl Fn(u32) -> DisplayList + Sync) -> DisplayList {
     let now = eval(local);
-    let Some(skin) = skin.filter(|s| s.shows()) else { return now };
+    let ghost_dl = ghost.filter(|g| !g.display_list.items.is_empty()).map(|g| (*g.display_list).clone());
+    let Some(skin) = skin.filter(|s| s.shows()) else {
+        return match ghost_dl {
+            Some(g) => interleave(tl, vec![g, now]).0,
+            None => now,
+        };
+    };
     let (first, last) = skin.range(local, tl.frame_count());
     let extras = if skin.edit_multiple { multi_frames(tl, local, first, last) } else { onion_frames(tl, local, skin) };
     if extras.is_empty() {
-        return now;
+        return match ghost_dl {
+            Some(g) => interleave(tl, vec![g, now]).0,
+            None => now,
+        };
     }
     // The frames are independent: evaluated in parallel, kept in order.
     use rayon::prelude::*;
@@ -380,8 +423,138 @@ pub fn compose_timeline(tl: &Timeline, local: u32, skin: Option<&OnionSkin>, eva
             }
         }
     }
+    if let Some(g) = ghost_dl {
+        // In Edit Multiple Frames, dragged artwork moves across all shown keyframes, so the
+        // press-position ghost sits under every live keyframe; otherwise right under the
+        // playhead's frame (above other onion frames).
+        if skin.edit_multiple {
+            parts.insert(0, g);
+        } else {
+            parts.push(g);
+        }
+    }
     parts.push(now);
     interleave(tl, parts).0
+}
+
+/// Builds a faded `DisplayList` holding only the items matching `keep` (plus any clips, masks
+/// and groups they depend on), transformed into stage space by `xf` when editing inside a
+/// symbol or group.
+fn extract_ghost_display_list(src: &DisplayList, keep: impl Fn(usize, &DisplayItem) -> bool, alpha: f32, xf: Option<Affine>) -> DisplayList {
+    let alpha = if alpha.is_finite() { alpha.clamp(0.0, 1.0) } else { 0.0 };
+    if alpha <= 0.0 {
+        return DisplayList::default();
+    }
+    let selected: Vec<bool> = src.items.iter().enumerate().map(|(i, item)| item.masks.is_none() && !item.guide && keep(i, item)).collect();
+    if !selected.iter().any(|&s| s) {
+        return DisplayList::default();
+    }
+    let mut used_groups = vec![false; src.groups.len()];
+    let mut used_clips = vec![false; src.clip_parents.len()];
+    let mark_clip = |mut c: Option<u32>, used_clips: &mut [bool]| {
+        for _ in 0..src.clip_parents.len() {
+            let Some(id) = c.map(|id| id as usize).filter(|&id| id < used_clips.len()) else { break };
+            if used_clips[id] {
+                break;
+            }
+            used_clips[id] = true;
+            c = src.clip_parents.get(id).copied().flatten();
+        }
+    };
+    let mark_group = |mut g: Option<u32>, used_groups: &mut [bool], used_clips: &mut [bool]| {
+        for _ in 0..src.groups.len() {
+            let Some(id) = g.map(|id| id as usize).filter(|&id| id < used_groups.len()) else { break };
+            if used_groups[id] {
+                break;
+            }
+            used_groups[id] = true;
+            let Some(grp) = src.groups.get(id) else { break };
+            mark_clip(grp.clip, used_clips);
+            g = grp.parent;
+        }
+    };
+    for (item, &sel) in src.items.iter().zip(&selected) {
+        if sel {
+            mark_clip(item.clip, &mut used_clips);
+            mark_group(item.group, &mut used_groups, &mut used_clips);
+        }
+    }
+    // Mask items for kept clips may themselves reference parent clips or groups.
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for item in &src.items {
+            let Some(m) = item.masks.map(|m| m as usize).filter(|&m| m < used_clips.len()) else { continue };
+            if !used_clips[m] {
+                continue;
+            }
+            let clips_before = used_clips.iter().filter(|&&b| b).count();
+            let groups_before = used_groups.iter().filter(|&&b| b).count();
+            mark_clip(item.clip, &mut used_clips);
+            mark_group(item.group, &mut used_groups, &mut used_clips);
+            if used_clips.iter().filter(|&&b| b).count() != clips_before || used_groups.iter().filter(|&&b| b).count() != groups_before {
+                changed = true;
+            }
+        }
+    }
+    let mut clip_map: Vec<Option<u32>> = vec![None; src.clip_parents.len()];
+    let mut out = DisplayList::default();
+    for (old, &used) in used_clips.iter().enumerate() {
+        if !used {
+            continue;
+        }
+        let new_id = out.clip_parents.len() as u32;
+        clip_map[old] = Some(new_id);
+        let parent = src.clip_parents.get(old).copied().flatten().and_then(|p| clip_map.get(p as usize).copied().flatten());
+        out.clip_parents.push(parent);
+        out.set_clip_mode(new_id, src.clip_mode(old as u32));
+    }
+    let remap_clip = |c: Option<u32>| c.and_then(|c| clip_map.get(c as usize).copied().flatten());
+
+    let mut group_map: Vec<Option<u32>> = vec![None; src.groups.len()];
+    for (old, &used) in used_groups.iter().enumerate() {
+        if !used {
+            continue;
+        }
+        let Some(grp) = src.groups.get(old) else { continue };
+        let new_id = out.groups.len() as u32;
+        group_map[old] = Some(new_id);
+        let parent = grp.parent.and_then(|p| group_map.get(p as usize).copied().flatten());
+        // Top-level groups fade as a whole unit so overlapping parts and filters inside them
+        // don't double-fade.
+        let grp_alpha = if parent.is_none() { grp.alpha * alpha } else { grp.alpha };
+        out.groups.push(anicraft_doc::Group { parent, alpha: grp_alpha, blend: grp.blend, filters: grp.filters.clone(), clip: remap_clip(grp.clip) });
+    }
+    let remap_group = |g: Option<u32>| g.and_then(|g| group_map.get(g as usize).copied().flatten());
+
+    let fade = ColorTransform::alpha(alpha);
+    let mut prev_kept: Option<LayerId> = None;
+    for (item, &sel) in src.items.iter().zip(&selected) {
+        let is_mask = item.masks.is_some_and(|m| used_clips.get(m as usize).copied().unwrap_or(false));
+        if !sel && !is_mask {
+            prev_kept = None;
+            continue;
+        }
+        let mut it = item.clone();
+        it.clip = remap_clip(it.clip);
+        it.masks = remap_clip(it.masks);
+        it.group = remap_group(it.group);
+        if let Some(m) = xf {
+            it.transform = m.mul(&it.transform);
+        }
+        if !is_mask && it.group.is_none() {
+            it.color = it.color.concat(&fade);
+            if let Some(c) = it.outline {
+                it.outline = Some(c.with_alpha(c.a * alpha));
+            }
+        }
+        if is_mask || prev_kept != Some(it.layer) {
+            it.joins = false;
+        }
+        prev_kept = (!is_mask).then_some(it.layer);
+        out.items.push(it);
+    }
+    out
 }
 
 // ----- Edit Multiple Frames: artwork, picking and moves ------------------------------------
@@ -459,6 +632,51 @@ impl Session {
         let i = crate::pick_index(&dl, p, slop, |i, _| frames.get(i).copied().flatten().is_some())?;
         let item = dl.items.get(i)?;
         Some(FrameItem { layer: item.layer, frame: frames.get(i).copied().flatten()?, element: item.element })
+    }
+
+    /// Faint press-position snapshot of the current selection (#586, #592), built once from the
+    /// cached scene display list. `None` when nothing drawn is selected.
+    pub fn move_ghost(&self, alpha: f32) -> Option<MoveGhost> {
+        let elements = self.selected_elements();
+        if elements.is_empty() {
+            return None;
+        }
+        let xf = self.edit_view().map(|v| Affine::translate(v.origin.x, v.origin.y).mul(&Affine::scale(v.scale, v.scale)));
+        let dl = self.display_list();
+        let ghost_dl = extract_ghost_display_list(&dl, |_, item| self.selection.contains(item.layer, item.element), alpha, xf);
+        if ghost_dl.items.is_empty() {
+            return None;
+        }
+        Some(MoveGhost { id: NEXT_GHOST_ID.fetch_add(1, Ordering::Relaxed), scene: self.scene, frame: self.frame, elements, display_list: Arc::new(ghost_dl) })
+    }
+
+    /// Faint press-position snapshot of Edit Multiple Frames' selection across `first..=last`
+    /// (#586, #592). `None` when nothing drawn is selected.
+    pub fn multi_frame_ghost(&self, first: u32, last: u32, sel: &[FrameItem], alpha: f32) -> Option<MoveGhost> {
+        if sel.is_empty() {
+            return None;
+        }
+        let (first, last) = (first.min(last), first.max(last));
+        let tl = self.timeline();
+        let elements: Vec<(LayerId, Arc<Element>)> = sel
+            .iter()
+            .filter_map(|it| {
+                let l = tl.layer(it.layer)?;
+                let k = l.keyframe_starting_at(it.frame).and_then(|i| l.keyframes.get(i))?;
+                let e = k.elements.iter().find(|e| e.id == it.element)?;
+                Some((it.layer, e.clone()))
+            })
+            .collect();
+        if elements.is_empty() {
+            return None;
+        }
+        let xf = self.edit_view().map(|v| Affine::translate(v.origin.x, v.origin.y).mul(&Affine::scale(v.scale, v.scale)));
+        let (dl, frames) = self.multi_list(first, last);
+        let ghost_dl = extract_ghost_display_list(&dl, |i, item| frames.get(i).copied().flatten().is_some_and(|frame| sel.contains(&FrameItem { layer: item.layer, frame, element: item.element })), alpha, xf);
+        if ghost_dl.items.is_empty() {
+            return None;
+        }
+        Some(MoveGhost { id: NEXT_GHOST_ID.fetch_add(1, Ordering::Relaxed), scene: self.scene, frame: self.frame, elements, display_list: Arc::new(ghost_dl) })
     }
 }
 

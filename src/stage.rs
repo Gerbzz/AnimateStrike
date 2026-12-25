@@ -113,6 +113,9 @@ pub struct Cache {
     pub service: Option<RenderService>,
     /// Document state of the picture on screen (an edit makes it differ).
     pub shown_state: Option<anicraft_engine::StateId>,
+    /// Move-drag ghost id of the picture on screen (clearing the ghost on release renders a fresh
+    /// picture even though `shown_state` didn't change).
+    shown_ghost: Option<u64>,
     /// Movie frame of the picture on screen (playing or scrubbing makes it differ).
     shown_frame: Option<u32>,
     playback: Option<Playback>,
@@ -133,7 +136,25 @@ pub struct Cache {
 
 impl Default for Cache {
     fn default() -> Self {
-        Cache { tiles: Vec::new(), tick: 0, ms: 0.0, ready: (0, 0), canvas: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)), canvas_pixels_per_point: 1.0, laid_out: false, service: None, shown_state: None, shown_frame: None, playback: None, last_scale: None, gpu: Default::default(), drawn_by: None, pattern: None, array_tiles: None, filtered_array: Default::default(),
+        Cache {
+            tiles: Vec::new(),
+            tick: 0,
+            ms: 0.0,
+            ready: (0, 0),
+            canvas: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
+            canvas_pixels_per_point: 1.0,
+            laid_out: false,
+            service: None,
+            shown_state: None,
+            shown_ghost: None,
+            shown_frame: None,
+            playback: None,
+            last_scale: None,
+            gpu: Default::default(),
+            drawn_by: None,
+            pattern: None,
+            array_tiles: None,
+            filtered_array: Default::default(),
             #[cfg(test)]
             disable_filtered_array: false,
         }
@@ -158,6 +179,7 @@ impl Cache {
         self.array_tiles = None;
         self.filtered_array = Default::default();
         self.shown_state = None;
+        self.shown_ghost = None;
         self.shown_frame = None;
         self.playback = None;
         self.last_scale = None;
@@ -303,6 +325,39 @@ fn tiles_for(z: f32, stage_px: (u32, u32), px: [f32; 4], margin: u32, bg: Option
 
 /// Most selected elements whose own transformation points Free Transform marks (ADR 0109).
 const MAX_ORIGIN_MARKS: usize = 400;
+/// Radius (screen points) of the small unfilled circle shown at a symbol instance or group's
+/// transformation point while its selection box is hidden during a move drag (#592).
+pub(crate) const DRAG_PIVOT_RADIUS: f32 = 3.5;
+
+/// Whether `drag` is moving selected artwork as a whole: keeps a faint press-position ghost under
+/// the live artwork (#586, #592). Scale/rotate/skew/pivot handle drags return `false`.
+pub(crate) fn is_move_drag(drag: Drag) -> bool {
+    matches!(drag, Drag::Move { .. } | Drag::SnapMove { .. } | Drag::MultiMove { .. } | Drag::Transform { kind: XfKind::Move, .. } | Drag::MultiTransform { kind: XfKind::Move, .. })
+}
+
+/// Whether selection boxes and raw-shape stipple show on the stage: hidden while a Selection-tool
+/// move holds the artwork (#592), shown again on release. Free Transform keeps its box and
+/// handles while its body is dragged, as Animate does; only the ghost marks the move there.
+pub(crate) fn show_selection_chrome(drag: Drag) -> bool {
+    !matches!(drag, Drag::Move { .. } | Drag::SnapMove { .. } | Drag::MultiMove { .. })
+}
+
+/// Captures a faint press-position snapshot of the selected artwork when a move drag begins
+/// (#586, #592). Returns `None` for non-move drags, Alt-drag copies (where the original stays
+/// put), or while previewing through the camera.
+fn capture_move_ghost(app: &App, multi: bool, preview: bool, copied: bool) -> Option<std::sync::Arc<anicraft_engine::onion::MoveGhost>> {
+    if copied || preview || !is_move_drag(app.drag) {
+        return None;
+    }
+    let alpha = crate::theme::MOVE_GHOST_ALPHA;
+    let ghost = if multi && matches!(app.drag, Drag::MultiMove { .. } | Drag::MultiTransform { kind: XfKind::Move, .. }) {
+        let (first, last) = crate::onion::range(app);
+        app.s.multi_frame_ghost(first, last, &app.onion_ui.sel, alpha)
+    } else {
+        app.s.move_ghost(alpha)
+    };
+    ghost.map(std::sync::Arc::new)
+}
 
 fn to_v(p: Pos2) -> Vec2 {
     Vec2::new(p.x, p.y)
@@ -604,6 +659,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if resp.drag_started() {
         let press = ui.input(|i| i.pointer.press_origin()).unwrap_or(canvas.center());
         let sp = to_stage(press);
+        let mut copied = false;
         app.drag = if panning {
             Drag::Pan
         } else if paused {
@@ -639,7 +695,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 Tool::Select | Tool::Transform if multi => crate::onion::drag_start(app, sp, shift, zoom),
                 // On an armature, a drag poses it (ADR 0043).
                 Tool::Select if let Some(d) = crate::bone_tool::select_drag_start(app, xf, press) => d,
-                Tool::Select => select_press(app, sp, shift, command, alt, zoom),
+                Tool::Select => {
+                    let (drag, is_copy) = select_press(app, sp, shift, command, alt, zoom);
+                    copied = is_copy;
+                    drag
+                }
                 Tool::Transform => {
                     let zone = xf_frame.and_then(|f| f.zone(to_screen, press));
                     match (zone, xf_frame) {
@@ -647,7 +707,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             // Moving an instance's transformation point changes the document;
                             // a point held for the selection doesn't.
                             if kind == XfKind::Move && alt {
-                                begin_transform_move(app, true);
+                                copied = begin_transform_move(app, true);
                             } else if kind != XfKind::Pivot {
                                 app.s.begin_gesture(tr_noop!("Free Transform"));
                             } else if frame.keeps {
@@ -662,7 +722,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                 app.run("element.pick", json!({"x": sp.x, "y": sp.y, "slop": pick_slop(zoom), "add": shift}));
                                 match bounds_arr(app.s.selection_bounds()) {
                                     Some(bounds) => {
-                                        begin_transform_move(app, alt);
+                                        copied = begin_transform_move(app, alt);
                                         app.xf.drag = Some(crate::xform::Frame::upright(bounds));
                                         Drag::Transform { kind: XfKind::Move, start: sp, bounds, applied: Affine::IDENTITY }
                                     }
@@ -703,6 +763,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 Tool::Zoom => Drag::None,
             }
         };
+        // Snapshot the selected artwork at its press position before `resp.dragged()` moves it
+        // (#586, #592). Alt-drag copies leave the original in place and show no ghost.
+        app.move_ghost = capture_move_ghost(app, multi, preview, copied);
     }
 
     if resp.dragged()
@@ -962,6 +1025,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             Drag::Pan | Drag::None | Drag::CameraWheel { .. } => {}
         }
         app.drag = Drag::None;
+        app.move_ghost = None;
         app.snap_ring = None;
     }
 
@@ -1212,6 +1276,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         // Onion skin is off while a symbol is open in place (`stage_skin`, ADR 0045).
         let onion = crate::onion::stage_skin(app).copied();
         let onion = onion.as_ref();
+        if !is_move_drag(app.drag) || preview {
+            app.move_ghost = None;
+        }
+        let ghost = app.move_ghost.clone();
+        let ghost_id = ghost.as_ref().map(|g| g.id);
         let state = pic.state;
         // Render jobs take movie frames: the current scene starts at `start`.
         let start = app.s.doc.scene_start(app.s.scene);
@@ -1237,7 +1306,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let reference = crate::video_import::stage_frames(app, ui.ctx(), &pic.doc, pic.frame, true);
         let job_for_frame = |t: &TileSpec, frame, reference| {
             make_job_for(raster, state, &pic.doc, frame, t.view, onion)
-                .through_camera(preview).inside(pic.front.clone()).with_reference(reference).dim_around(focus.clone())
+                .through_camera(preview).inside(pic.front.clone()).with_reference(reference).with_ghost(ghost.clone()).dim_around(focus.clone())
         };
         let tile_job = |t: &TileSpec| {
             let mut job = job_for_frame(t, pic.frame, reference.clone());
@@ -1318,7 +1387,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             // when they were cheap last time. Pans, zooms, playback and heavy scenes go to the
             // background worker as one batch; older tiles cover the gap meanwhile.
             // The very first picture has nothing older to stand in for it, so it counts too.
-            let edited = app.stage_cache.shown_state != Some(state);
+            let edited = app.stage_cache.shown_state != Some(state) || app.stage_cache.shown_ghost != ghost_id;
             let immediate = !app.playing
                 && edited
                 && match app.prefs.render_mode {
@@ -1330,7 +1399,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             // Moving around the picture already on screen (a pan, a zoom come to rest): with
             // no render thread the tiles come a few a frame, nearest the centre first, so the
             // frame stays short. An edit or another frame is one whole picture, drawn at once.
-            let moving = app.stage_cache.shown_state == Some(state) && app.stage_cache.shown_frame == Some(target_frame);
+            let moving = app.stage_cache.shown_state == Some(state) && app.stage_cache.shown_frame == Some(target_frame) && app.stage_cache.shown_ghost == ghost_id;
             let started = web_time::Instant::now();
             let results: Vec<Option<std::sync::Arc<FrameImage>>> = if immediate {
                 svc.render_now_batch(batch).into_iter().map(Some).collect()
@@ -1387,6 +1456,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.stage_cache.ready = (ready, keys.len());
         if ready == keys.len() {
             app.stage_cache.shown_state = Some(state);
+            app.stage_cache.shown_ghost = ghost_id;
             app.stage_cache.shown_frame = Some(target_frame);
             // Prune obsolete textures once the view is whole. An Array edit can reuse
             // a tile keyed by its contents even when that tile belongs to an older set.
@@ -1591,9 +1661,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let transforming = app.tool == Tool::Transform;
     // An open envelope (ADR 0080) shows its mesh instead of boxes.
     let enveloped = crate::shape_envelope::shown(app).is_some() || crate::shape_distort::shown(app).is_some();
+    // Hide selection boxes and stipple during a Selection-tool move drag (#592).
+    let show_chrome = show_selection_chrome(app.drag);
     // Selected raw fills and strokes (ADRs 0031, 0041) show an
     // Animate-style stipple overlay instead of a bounding box.
-    if show_edges && matches!(app.tool, Tool::Select | Tool::Lasso) && !preview {
+    if show_edges && show_chrome && matches!(app.tool, Tool::Select | Tool::Lasso) && !preview {
         let gap = dot_gap_points(ppp);
         let to_px = Affine::translate(origin.x, origin.y)
             .mul(&Affine::scale(zoom, zoom));
@@ -1693,6 +1765,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         crate::onion::draw(app, &painter, to_screen, hover, zoom);
         crate::onion::stage_badge(app, &painter, canvas);
     }
+    // Free transform box: recomputed every frame so it follows the artwork while you drag.
+    // One element shows its own box, turned, scaled and skewed as it is (ADR 0111, #175);
+    // several, or Edit Multiple Frames' selection, the upright box round them all.
+    let xf_box = if multi { crate::onion::selection_bounds(app).map(crate::xform::Frame::upright) } else if preview { None } else { crate::xform::frame(app) };
     // Every selected element, on whichever layer it is (ADR 0044).
     let marked = if show_edges { app.s.selected_elements() } else { Vec::new() };
     for (layer, e) in marked {
@@ -1705,8 +1781,27 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         // depth (ADR 0082).
         if preview {
             let v = app.s.camera_view(layer).unwrap_or(Affine::IDENTITY);
+            if !show_chrome {
+                // Dragging to move hides the box here too; a symbol or group keeps its transformation
+                // point, through the camera (#592).
+                if matches!(e.kind, anicraft_engine::doc::ElementKind::Symbol { .. } | anicraft_engine::doc::ElementKind::Group { .. }) {
+                    let at = e.pivot().map(|p| e.transform.apply(p)).filter(|p| p.is_finite()).unwrap_or_else(|| b.center());
+                    painter.circle_stroke(to_screen(v.apply(at)), DRAG_PIVOT_RADIUS, Stroke::new(1.0, T.ink));
+                }
+                continue;
+            }
             let q = [b.min, Vec2::new(b.max.x, b.min.y), b.max, Vec2::new(b.min.x, b.max.y)].map(|p| to_screen(v.apply(p)));
             painter.add(egui::Shape::closed_line(q.to_vec(), sel_stroke));
+            continue;
+        }
+        if !show_chrome {
+            // While dragging to move, hide the bounding box and registration dot; for a symbol
+            // instance or group draw a small unfilled circle at its transformation point so the
+            // artist still sees what moves (#592).
+            if matches!(e.kind, anicraft_engine::doc::ElementKind::Symbol { .. } | anicraft_engine::doc::ElementKind::Group { .. }) {
+                let at = e.pivot().map(|p| e.transform.apply(p)).filter(|p| p.is_finite()).unwrap_or_else(|| b.center());
+                painter.circle_stroke(to_screen(at), DRAG_PIVOT_RADIUS, Stroke::new(1.0, T.ink));
+            }
             continue;
         }
         let r = Rect::from_min_max(to_screen(b.min), to_screen(b.max)).expand(1.0);
@@ -1747,11 +1842,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let o = to_screen(e.transform.translation());
         crate::theme::registration_mark(&painter, o);
     }
-    // Free transform box: recomputed every frame so it follows the artwork while you drag.
-    // One element shows its own box, turned, scaled and skewed as it is (ADR 0111, #175);
-    // several, or Edit Multiple Frames' selection, the upright box round them all.
-    let xf_box = if multi { crate::onion::selection_bounds(app).map(crate::xform::Frame::upright) } else if preview { None } else { crate::xform::frame(app) };
-    if transforming && !enveloped && let Some(frame) = xf_box {
+    if transforming && !enveloped && show_chrome && let Some(frame) = xf_box {
         let corners: Vec<Pos2> = frame.corners().into_iter().map(to_screen).collect();
         painter.add(egui::Shape::closed_line(corners, Stroke::new(1.5, T.selection)));
         for (hx, hy) in crate::xform::HANDLES {
@@ -2018,25 +2109,27 @@ fn move_raw_point(app: &mut App, c: Pos2, zoom: f32) {
 
 /// Starts a Free Transform move. With `copy`, Alt-drag duplicates the selection into the same
 /// gesture, so the following transform moves the copy and one undo removes it again (#643).
-fn begin_transform_move(app: &mut App, copy: bool) {
+/// Returns whether a copy was made.
+fn begin_transform_move(app: &mut App, copy: bool) -> bool {
     if copy {
         app.s.begin_gesture(tr_noop!("Copy"));
         // A copy that could not be made (the status bar says why) leaves a plain move: the
         // step is then named for what it does.
-        if app.run("edit.duplicate", json!({"dx": 0, "dy": 0})).is_none() {
-            app.s.end_gesture();
-            app.s.begin_gesture(tr_noop!("Free Transform"));
+        if app.run("edit.duplicate", json!({"dx": 0, "dy": 0})).is_some() {
+            return true;
         }
-    } else {
-        app.s.begin_gesture(tr_noop!("Free Transform"));
+        app.s.end_gesture();
     }
+    app.s.begin_gesture(tr_noop!("Free Transform"));
+    false
 }
 
 /// A Selection-tool press at `sp` (stage) on raw shapes (ADR 0041): an unselected corner or end
 /// moves, an unselected segment or fill edge bends; anything else is picked (unless it already
 /// is) and moved. With `corner` (Ctrl, ⌘ on macOS), as in Animate, an edge gets a corner point
 /// where it was pressed and the drag pulls that point, so the edge peaks there (#200).
-fn select_press(app: &mut App, sp: Pos2, shift: bool, corner: bool, copy: bool, zoom: f32) -> Drag {
+/// Returns the started drag and whether an Alt-drag copy was created.
+fn select_press(app: &mut App, sp: Pos2, shift: bool, corner: bool, copy: bool, zoom: f32) -> (Drag, bool) {
     let point_drag = |app: &mut App, at: Vec2| {
         app.raw_points = serde_json::Value::Null;
         app.raw_with.clear();
@@ -2046,7 +2139,7 @@ fn select_press(app: &mut App, sp: Pos2, shift: bool, corner: bool, copy: bool, 
     match app.s.raw_grab(to_v(sp), pick_slop(zoom), GRAB_POINT / zoom) {
         Some((_, Grab::Point { at })) => {
             app.s.begin_gesture(tr_noop!("Move Point"));
-            point_drag(app, at)
+            (point_drag(app, at), false)
         }
         Some((layer, Grab::Segment { id, cmd, t, at })) => {
             if layer != app.s.layer {
@@ -2065,29 +2158,36 @@ fn select_press(app: &mut App, sp: Pos2, shift: bool, corner: bool, copy: bool, 
                         let _ = app.s.execute("raw.convert_points", &json!({"points": [[x, y]], "smooth": false}));
                         let drag = point_drag(app, Vec2::new(x, y));
                         touched(app, &v["changed"]);
-                        return drag;
+                        return (drag, false);
                     }
                 }
                 app.s.end_gesture();
             }
             app.s.begin_gesture(tr_noop!("Bend"));
             app.raw_touched.clear();
-            Drag::Bend { id, cmd, t, last: sp }
+            (Drag::Bend { id, cmd, t, last: sp }, false)
         }
         Some((layer, Grab::Fill { id } | Grab::Object { id })) => {
             if !app.s.selection.contains(layer, id) {
                 app.run("element.pick", json!({"x": sp.x, "y": sp.y, "slop": pick_slop(zoom), "add": shift}));
             }
-            if copy {
+            let copied = if copy {
                 // Alt (Option) drags a copy away and leaves the original whole (Animate, ADR 0073).
                 app.s.begin_gesture(tr_noop!("Copy"));
-                app.run("edit.duplicate", json!({"dx": 0, "dy": 0}));
+                if app.run("edit.duplicate", json!({"dx": 0, "dy": 0})).is_some() {
+                    true
+                } else {
+                    app.s.end_gesture();
+                    app.s.begin_gesture(tr_noop!("Move"));
+                    false
+                }
             } else {
                 app.s.begin_gesture(tr_noop!("Move"));
-            }
-            Drag::SnapMove { start: sp, applied: egui::Vec2::ZERO }
+                false
+            };
+            (Drag::SnapMove { start: sp, applied: egui::Vec2::ZERO }, copied)
         }
-        None => Drag::Marquee { start: sp, cur: sp },
+        None => (Drag::Marquee { start: sp, cur: sp }, false),
     }
 }
 
@@ -5614,7 +5714,7 @@ mod draw_tests {
         app.s.style.object_drawing = false;
         app.run("draw.rect", json!({"x": 0, "y": 0, "w": 100, "h": 80, "fill": "#ff0000", "stroke": "#000000"}));
         app.run("edit.deselect", json!({}));
-        app.drag = select_press(&mut app, pos2(50.0, 0.0), false, ctrl, false, 1.0);
+        app.drag = select_press(&mut app, pos2(50.0, 0.0), false, ctrl, false, 1.0).0;
         let to = pos2(50.0, -30.0);
         match app.drag {
             Drag::RawPoint { .. } => move_raw_point(&mut app, to, 1.0),
@@ -6988,6 +7088,362 @@ mod pointer_tests {
         app.invoke("edit.delete");
         assert!(app.s.visible_elements().is_empty(), "delete removed marqueed artwork across frames");
         assert!(app.s.selection.is_empty() && app.onion_ui.sel.is_empty());
+    }
+
+    /// #592 / #586 (P-057): dragging a symbol instance with the Selection tool leaves a faint
+    /// ghost at its press position, hides the selection box, shows a small unfilled pivot circle,
+    /// and restores the box (clearing the ghost) on release.
+    #[test]
+    fn selection_move_drag_shows_ghost_hides_box_and_keeps_pivot_circle() {
+        let (mut app, ctx, at) = scene();
+        app.run("edit.select_all", json!({}));
+        app.run("edit.delete", json!({}));
+        app.run("draw.rect", json!({"x": 160, "y": 120, "w": 120, "h": 80, "fill": "#3366ff", "stroke": null, "object": true}));
+        app.run("modify.convert_to_symbol", json!({"name": "Hero"}));
+        app.tool = Tool::Select;
+
+        let mut t = 2.0;
+        let mut frame = |app: &mut App, events: Vec<Event>| {
+            t += 0.05;
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 940.0))), time: Some(t), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| app.frame(ui));
+            out.textures_delta.clear();
+            let sel_boxes = out.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.stroke.color == T.selection)).count();
+            let pivot_circles = out
+                .shapes
+                .iter()
+                .filter(|s| matches!(&s.shape, egui::Shape::Circle(c) if c.fill == Color32::TRANSPARENT && c.stroke == Stroke::new(1.0, T.ink) && (c.radius - DRAG_PIVOT_RADIUS).abs() < 1e-3))
+                .count();
+            (sel_boxes, pivot_circles)
+        };
+
+        let (boxes_rest, pivots_rest) = frame(&mut app, Vec::new());
+        assert!(boxes_rest > 0, "selection box shows at rest");
+        assert_eq!(pivots_rest, 0, "drag-only pivot circle is not drawn at rest");
+        assert!(show_selection_chrome(app.drag));
+        assert!(app.move_ghost.is_none());
+
+        let press_pos = at(220.0, 160.0);
+        let moved_pos = at(340.0, 220.0);
+        frame(&mut app, vec![Event::PointerMoved(press_pos)]);
+        frame(&mut app, vec![button(press_pos, true)]);
+        let (boxes_drag, pivots_drag) = frame(&mut app, vec![Event::PointerMoved(moved_pos)]);
+
+        assert!(is_move_drag(app.drag), "in a move drag: {:?}", app.drag);
+        assert!(!show_selection_chrome(app.drag), "selection box predicate is false during move drag");
+        assert_eq!(boxes_drag, 0, "selection box is hidden while dragging");
+        assert_eq!(pivots_drag, 1, "symbol instance keeps an unfilled pivot circle while dragging");
+        let ghost = app.move_ghost.as_ref().expect("move ghost captured at press");
+        let ghost_pos = ghost.elements[0].1.transform.translation();
+        let live_pos = app.s.selected_elements()[0].1.transform.translation();
+        assert!(ghost_pos.distance(live_pos) > 10.0, "ghost stays at press position ({ghost_pos:?}) while live moved ({live_pos:?})");
+        assert!(!ghost.display_list.items.is_empty(), "ghost display list holds the symbol's artwork");
+
+        frame(&mut app, vec![button(moved_pos, false)]);
+        let (boxes_after, pivots_after) = frame(&mut app, Vec::new());
+        assert!(app.move_ghost.is_none(), "ghost clears on release");
+        assert!(show_selection_chrome(app.drag), "selection chrome predicate returns on release");
+        assert!(boxes_after > 0, "selection box comes back on release");
+        assert_eq!(pivots_after, 0, "drag-only pivot circle hides on release");
+    }
+
+    /// A multi-frame raw move in progress, made with the pointer as a user makes it: the right raw
+    /// rectangle (on keyframes 0 and 2) is marqueed, then pressed and dragged left onto the other,
+    /// the button still down. The stage starts the move on that press, so a release later goes
+    /// through the stage's own release branch.
+    struct RawMove {
+        app: App,
+        ctx: egui::Context,
+        t: f64,
+        /// The undo steps and the document before the move.
+        steps: usize,
+        before: anicraft_engine::doc::Document,
+        /// The document with the move still in progress, before its finish merges anything.
+        unmerged: anicraft_engine::doc::Document,
+        /// Where the pointer is when the move is finished.
+        end: Pos2,
+    }
+
+    fn tick(ctx: &egui::Context, app: &mut App, t: &mut f64, events: Vec<Event>) {
+        *t += 0.05;
+        run_frame(ctx, app, *t, events);
+    }
+
+    /// `copied` is an Alt-drag copy, which shows no ghost: the ghost is cleared by hand, as the
+    /// copy would have left it, because a multi-frame drag through Select does not reach the
+    /// copy path.
+    fn raw_move_in_progress(copied: bool) -> RawMove {
+        let (mut app, ctx, at) = scene();
+        // A second raw rectangle to the right of the first, then a second keyframe holding both.
+        app.run("draw.rect", json!({"x": 330, "y": 100, "w": 60, "h": 40, "fill": "#00ff00", "stroke": "#000000", "stroke_width": 3}));
+        app.run("edit.deselect", json!({}));
+        app.run("timeline.goto", json!({"frame": 2}));
+        app.run("timeline.insert_keyframe", json!({}));
+        app.run("timeline.goto", json!({"frame": 0}));
+        crate::onion::toggle_edit_multiple(&mut app);
+        // The right-hand shape, on both keyframes.
+        let right: Vec<_> = crate::onion::items(&mut app).iter().filter(|(_, b)| b.min.x > 320.0).map(|(it, _)| *it).collect();
+        assert!(right.iter().any(|it| it.frame == 0) && right.iter().any(|it| it.frame == 2), "the right shape on both keyframes: {right:?}");
+
+        let steps = app.s.history_len();
+        let before = app.s.doc.clone();
+        let mut t = 1.0;
+        // Select the right shape on both keyframes with a marquee around it (the left shape's
+        // bounds reach left of the marquee, so it stays out). A press on the shape then keeps that
+        // selection: a press on a shape not yet selected would select only its one keyframe's copy.
+        let (corner, far) = (at(320.0, 90.0), at(400.0, 160.0));
+        tick(&ctx, &mut app, &mut t, vec![Event::PointerMoved(corner)]);
+        tick(&ctx, &mut app, &mut t, vec![button(corner, true)]);
+        tick(&ctx, &mut app, &mut t, vec![Event::PointerMoved(far)]);
+        tick(&ctx, &mut app, &mut t, vec![button(far, false)]);
+        for it in &right {
+            assert!(app.onion_ui.sel.contains(it), "the marquee selects the right shape on every keyframe: {it:?}");
+        }
+        // Long enough after the marquee's release that the press is not a double-click.
+        t += 2.0;
+        let press = at(360.0, 120.0);
+        let mid = at(310.0, 120.0);
+        let end = at(260.0, 120.0);
+        tick(&ctx, &mut app, &mut t, vec![Event::PointerMoved(press)]);
+        tick(&ctx, &mut app, &mut t, vec![button(press, true)]);
+        tick(&ctx, &mut app, &mut t, vec![Event::PointerMoved(mid)]);
+        tick(&ctx, &mut app, &mut t, vec![Event::PointerMoved(end)]);
+        assert!(matches!(app.drag, Drag::MultiMove { .. }), "the press on the right shape starts a multi-frame move: {:?}", app.drag);
+        if copied {
+            app.move_ghost = None;
+        }
+        let unmerged = app.s.doc.clone();
+        RawMove { app, ctx, t, steps, before, unmerged, end }
+    }
+
+    /// Changing tool to the Pen, as the user does mid-drag: the tool-change path of the frame.
+    fn finish_by_tool_change(m: &mut RawMove) {
+        m.app.tool = Tool::Pen;
+        tick(&m.ctx, &mut m.app, &mut m.t, Vec::new());
+    }
+
+    /// The button let go where the pointer was: the stage's release branch.
+    fn finish_by_release(m: &mut RawMove) {
+        let end = m.end;
+        tick(&m.ctx, &mut m.app, &mut m.t, vec![button(end, false)]);
+    }
+
+    /// After a multi-frame raw move is finished, on keyframes 0 and 2 the left shape's span holds
+    /// (no shape is left out to the right of it), and the finish changed the document from the
+    /// move still in progress: the merge ran. A skipped merge leaves the document as it was.
+    fn assert_merged_on_both_keyframes(app: &mut App, unmerged: &anicraft_engine::doc::Document) {
+        for frame in [0_u32, 2] {
+            let shown = crate::onion::items(app);
+            let on_frame: Vec<_> = shown.iter().filter(|(it, _)| it.frame == frame).collect();
+            assert!(!on_frame.is_empty() && on_frame.iter().all(|(_, b)| b.max.x < 320.0), "frame {frame} keeps only the left shape's span");
+        }
+        assert!(app.s.doc != *unmerged, "the finish merged the moved shapes where they landed: the document changed from the move in progress");
+    }
+
+    /// The same move, from an identical setup, finished by the button's release instead of a tool
+    /// change: the two documents match, so a tool change finishes a move as a release does.
+    fn assert_same_document_as_release(tool_changed: &RawMove, copied: bool) {
+        let mut released = raw_move_in_progress(copied);
+        assert!(released.unmerged == tool_changed.unmerged, "the identical setups match before the finish");
+        finish_by_release(&mut released);
+        assert_eq!(released.app.drag, Drag::None, "the release finishes the drag");
+        assert!(!released.app.s.in_gesture(), "the release closes the move's step");
+        assert_eq!(released.app.s.history_len(), released.steps + 1, "the release makes the move one undo step");
+        assert_merged_on_both_keyframes(&mut released.app, &released.unmerged);
+        assert!(released.app.s.doc == tool_changed.app.s.doc, "a tool change leaves the same document as a release");
+    }
+
+    /// Changing tool during a multi-frame raw move finishes it as a release does: the moved raw
+    /// shapes merge where they land on each keyframe, the move is one undo step, and the drag and
+    /// its ghost clear. A release after that adds no step, and one undo restores the document from
+    /// before the move. Before, the tool change dropped the drag without merging.
+    #[test]
+    fn changing_tool_during_a_multi_frame_raw_move_finishes_it_like_a_release() {
+        let mut m = raw_move_in_progress(false);
+        assert!(m.app.move_ghost.is_some(), "the move's ghost is showing");
+
+        // Switching tool mid-drag finishes the move.
+        finish_by_tool_change(&mut m);
+        assert_eq!(m.app.drag, Drag::None, "the drag is finished");
+        assert!(m.app.move_ghost.is_none(), "the ghost is cleared");
+        assert!(!m.app.s.in_gesture(), "the move's step is closed");
+        assert_eq!(m.app.s.history_len(), m.steps + 1, "the move is one undo step");
+        assert_merged_on_both_keyframes(&mut m.app, &m.unmerged);
+        assert_same_document_as_release(&m, false);
+
+        // A release after the tool change finishes nothing more.
+        finish_by_release(&mut m);
+        assert_eq!(m.app.drag, Drag::None, "the release leaves no drag");
+        assert_eq!(m.app.s.history_len(), m.steps + 1, "the release adds no undo step");
+
+        // One undo takes the whole move back.
+        m.app.run("edit.undo", json!({}));
+        assert!(m.app.s.doc == m.before, "one undo restores the document from before the move");
+    }
+
+    /// The same finish with no ghost to clear, as an Alt-drag copy has (`copied`): a tool change
+    /// still merges the moved shapes where they land on each keyframe, in one undo step, matches a
+    /// release from the same setup, and a release after it adds nothing.
+    #[test]
+    fn changing_tool_during_a_multi_frame_raw_move_without_a_ghost_still_finishes_it() {
+        let mut m = raw_move_in_progress(true);
+        assert!(m.app.move_ghost.is_none(), "an Alt-drag copy shows no ghost");
+
+        finish_by_tool_change(&mut m);
+        assert_eq!(m.app.drag, Drag::None, "the drag is finished");
+        assert!(!m.app.s.in_gesture(), "the move's step is closed");
+        assert_eq!(m.app.s.history_len(), m.steps + 1, "the move is one undo step");
+        assert_merged_on_both_keyframes(&mut m.app, &m.unmerged);
+        assert_same_document_as_release(&m, true);
+
+        finish_by_release(&mut m);
+        assert_eq!(m.app.drag, Drag::None, "the release leaves no drag");
+        assert_eq!(m.app.s.history_len(), m.steps + 1, "the release adds no undo step");
+
+        m.app.run("edit.undo", json!({}));
+        assert!(m.app.s.doc == m.before, "one undo restores the document from before the move");
+    }
+
+    /// #592 / #586: dragging a Free Transform box by its body (`XfKind::Move`) keeps the box and
+    /// handles, as Animate does, and captures a move ghost; dragging a scale handle keeps the box
+    /// and captures no ghost.
+    #[test]
+    fn free_transform_body_move_keeps_box_and_ghost_while_scale_handle_keeps_box() {
+        let (mut app, ctx, at) = scene();
+        app.run("edit.select_all", json!({}));
+        app.run("edit.delete", json!({}));
+        app.run("draw.rect", json!({"x": 200, "y": 140, "w": 160, "h": 100, "fill": "#3366ff", "stroke": null, "object": true}));
+        app.run("modify.convert_to_symbol", json!({"name": "Card"}));
+        app.tool = Tool::Transform;
+
+        let mut t = 2.0;
+        let mut frame = |app: &mut App, events: Vec<Event>| {
+            t += 0.05;
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 940.0))), time: Some(t), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| app.frame(ui));
+            out.textures_delta.clear();
+            let handles = out.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.stroke.color == T.selection)).count();
+            let pivots = out
+                .shapes
+                .iter()
+                .filter(|s| matches!(&s.shape, egui::Shape::Circle(c) if c.fill == Color32::TRANSPARENT && c.stroke == Stroke::new(1.0, T.ink) && (c.radius - DRAG_PIVOT_RADIUS).abs() < 1e-3))
+                .count();
+            (handles, pivots)
+        };
+
+        let (handles_rest, _) = frame(&mut app, Vec::new());
+        assert!(handles_rest >= 8, "Free Transform handles show at rest: {handles_rest}");
+
+        // Drag inside the box (clear of the centre pivot circle): `XfKind::Move`.
+        let inside = at(240.0, 175.0);
+        let moved = at(320.0, 215.0);
+        frame(&mut app, vec![Event::PointerMoved(inside)]);
+        frame(&mut app, vec![button(inside, true)]);
+        let (handles_move, pivots_move) = frame(&mut app, vec![Event::PointerMoved(moved)]);
+        assert!(matches!(app.drag, Drag::Transform { kind: XfKind::Move, .. }), "body drag is XfKind::Move: {:?}", app.drag);
+        assert!(show_selection_chrome(app.drag), "body move keeps selection chrome");
+        assert!(handles_move >= 8, "Free Transform box and handles stay during body move: {handles_move}");
+        assert_eq!(pivots_move, 0, "the box stays, so no drag-only pivot circle");
+        let ghost = app.move_ghost.as_ref().expect("body move captures ghost");
+        assert!(ghost.elements[0].1.transform.translation().distance(app.s.selected_elements()[0].1.transform.translation()) > 10.0);
+
+        frame(&mut app, vec![button(moved, false)]);
+        let (handles_after, _) = frame(&mut app, Vec::new());
+        assert!(app.move_ghost.is_none());
+        assert!(handles_after >= 8, "handles return after body move");
+
+        // Drag a corner scale handle: box stays visible and no move ghost is captured.
+        let b = crate::xform::frame(&app).expect("transform frame");
+        let corner = b.handle(1, 1);
+        let corner_s = at(corner.x, corner.y);
+        let stretched = at(corner.x + 50.0, corner.y + 30.0);
+        frame(&mut app, vec![Event::PointerMoved(corner_s)]);
+        frame(&mut app, vec![button(corner_s, true)]);
+        let (handles_scale, _) = frame(&mut app, vec![Event::PointerMoved(stretched)]);
+        assert!(matches!(app.drag, Drag::Transform { kind: XfKind::Scale { .. }, .. }), "corner drag is Scale: {:?}", app.drag);
+        assert!(show_selection_chrome(app.drag), "scale drag keeps selection chrome");
+        assert!(app.move_ghost.is_none(), "scale drag has no move ghost");
+        assert!(handles_scale >= 8, "scale handle drag keeps the transform box and handles: {handles_scale}");
+
+        frame(&mut app, vec![button(stretched, false)]);
+        frame(&mut app, Vec::new());
+    }
+
+    /// #592 / #586: Alt-drag copies leave the original in place, so they show no move ghost
+    /// (both Selection and Free Transform); plain moves still capture a ghost.
+    #[test]
+    fn alt_drag_copy_skips_ghost_while_plain_move_keeps_it() {
+        let (mut app, ctx, at) = scene();
+        app.run("edit.select_all", json!({}));
+        app.run("edit.delete", json!({}));
+        app.run("draw.rect", json!({"x": 160, "y": 120, "w": 120, "h": 80, "fill": "#3366ff80", "stroke": null, "object": true}));
+        app.run("modify.convert_to_symbol", json!({"name": "Card"}));
+        app.tool = Tool::Select;
+
+        let mut t = 2.0;
+        let mut frame = |app: &mut App, modifiers: Modifiers, events: Vec<Event>| {
+            t += 0.05;
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 940.0))), time: Some(t), events: std::iter::once(Event::ModifiersChanged(modifiers)).chain(events).collect(), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| app.frame(ui));
+            out.textures_delta.clear();
+        };
+        let btn = |pos: Pos2, pressed: bool, modifiers: Modifiers| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers };
+
+        frame(&mut app, Modifiers::NONE, Vec::new());
+        assert_eq!(app.s.visible_elements().len(), 1);
+
+        // Selection tool Alt-drag copy: duplicates and captures no ghost.
+        let press = at(220.0, 160.0);
+        let moved = at(380.0, 220.0);
+        frame(&mut app, Modifiers::ALT, vec![Event::PointerMoved(press)]);
+        frame(&mut app, Modifiers::ALT, vec![btn(press, true, Modifiers::ALT)]);
+        frame(&mut app, Modifiers::ALT, vec![Event::PointerMoved(moved)]);
+        assert!(is_move_drag(app.drag), "Selection Alt-drag is a move drag: {:?}", app.drag);
+        assert_eq!(app.s.visible_elements().len(), 2, "Selection Alt-drag created a copy");
+        assert!(app.move_ghost.is_none(), "Selection Alt-drag copy shows no ghost");
+        frame(&mut app, Modifiers::ALT, vec![btn(moved, false, Modifiers::ALT)]);
+        frame(&mut app, Modifiers::NONE, Vec::new());
+
+        // Selection tool plain move on the original: still captures a ghost.
+        let moved_plain = at(260.0, 200.0);
+        frame(&mut app, Modifiers::NONE, vec![Event::PointerMoved(press)]);
+        frame(&mut app, Modifiers::NONE, vec![btn(press, true, Modifiers::NONE)]);
+        frame(&mut app, Modifiers::NONE, vec![Event::PointerMoved(moved_plain)]);
+        assert!(is_move_drag(app.drag), "Selection plain drag is a move drag: {:?}", app.drag);
+        assert_eq!(app.s.visible_elements().len(), 2, "plain drag does not duplicate");
+        assert!(app.move_ghost.is_some(), "Selection plain move still captures a ghost");
+        frame(&mut app, Modifiers::NONE, vec![btn(moved_plain, false, Modifiers::NONE)]);
+        frame(&mut app, Modifiers::NONE, Vec::new());
+
+        // Undo back to one instance, then check Free Transform Alt-drag copy vs plain body move.
+        app.invoke("edit.undo");
+        app.invoke("edit.undo");
+        assert_eq!(app.s.visible_elements().len(), 1);
+        app.run("edit.select_all", json!({}));
+        app.tool = Tool::Transform;
+        frame(&mut app, Modifiers::NONE, Vec::new());
+
+        let inside = at(190.0, 145.0);
+        let xf_moved = at(350.0, 205.0);
+        frame(&mut app, Modifiers::ALT, vec![Event::PointerMoved(inside)]);
+        frame(&mut app, Modifiers::ALT, vec![btn(inside, true, Modifiers::ALT)]);
+        frame(&mut app, Modifiers::ALT, vec![Event::PointerMoved(xf_moved)]);
+        assert!(matches!(app.drag, Drag::Transform { kind: XfKind::Move, .. }), "Free Transform Alt-drag is XfKind::Move: {:?}", app.drag);
+        assert_eq!(app.s.visible_elements().len(), 2, "Free Transform Alt-drag created a copy");
+        assert!(app.move_ghost.is_none(), "Free Transform Alt-drag copy shows no ghost");
+        frame(&mut app, Modifiers::ALT, vec![btn(xf_moved, false, Modifiers::ALT)]);
+        frame(&mut app, Modifiers::NONE, Vec::new());
+
+        // Plain Free Transform body move on the selected copy: still captures a ghost.
+        let copy_inside = at(350.0, 205.0);
+        let copy_moved = at(410.0, 245.0);
+        frame(&mut app, Modifiers::NONE, vec![Event::PointerMoved(copy_inside)]);
+        frame(&mut app, Modifiers::NONE, vec![btn(copy_inside, true, Modifiers::NONE)]);
+        frame(&mut app, Modifiers::NONE, vec![Event::PointerMoved(copy_moved)]);
+        assert!(matches!(app.drag, Drag::Transform { kind: XfKind::Move, .. }), "Free Transform plain body drag is XfKind::Move: {:?}", app.drag);
+        assert!(app.move_ghost.is_some(), "Free Transform plain body move still captures a ghost");
+        frame(&mut app, Modifiers::NONE, vec![btn(copy_moved, false, Modifiers::NONE)]);
+        frame(&mut app, Modifiers::NONE, Vec::new());
     }
 }
 

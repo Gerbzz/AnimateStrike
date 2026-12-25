@@ -438,6 +438,9 @@ pub struct App {
     pub view: StageView,
     pub stage_cache: stage::Cache,
     pub drag: Drag,
+    /// Faint press-position snapshot shown under the live artwork while a move drag is active
+    /// (#586, #592); cleared on release, tool change or document change.
+    pub move_ghost: Option<std::sync::Arc<anicraft_engine::onion::MoveGhost>>,
     /// The shape hint a right-click landed on (its menu is showing).
     pub hint_menu: Option<usize>,
     pub playing: bool,
@@ -922,6 +925,7 @@ impl App {
             view: StageView { zoom: 1.0, pixels_per_point: None, pan: egui::Vec2::ZERO, fit: true, fitted: None, clip_to_stage: false },
             stage_cache: stage::Cache::default(),
             drag: Drag::None,
+            move_ghost: None,
             hint_menu: None,
             playing: false,
             looping: true,
@@ -5503,6 +5507,30 @@ impl App {
             if self.drag == Drag::Lasso {
                 self.drag = Drag::None;
             }
+        }
+        // Changing tool ends a move drag as a release would (stage.rs), whether or not a ghost is
+        // showing: an Alt-drag copy shows none. Moved raw shapes float over what they landed on,
+        // or on several keyframes merge where they landed (onion::drag_end). Each path closes the
+        // gesture exactly once.
+        if self.tool != self.last_tool && stage::is_move_drag(self.drag) {
+            match self.drag {
+                Drag::Move { .. } | Drag::SnapMove { .. } => {
+                    self.drop_raw();
+                    self.s.end_gesture();
+                }
+                // onion::drag_end closes the gesture itself.
+                Drag::MultiMove { .. } | Drag::MultiTransform { .. } => crate::onion::drag_end(self),
+                _ => self.s.end_gesture(),
+            }
+            self.drag = Drag::None;
+            self.snap_ring = None;
+            self.xf.drag = None;
+        }
+        // The ghost is visual only: it clears once its move has ended.
+        if let Some(g) = &self.move_ghost
+            && (!stage::is_move_drag(self.drag) || self.tool != self.last_tool || self.playing || self.s.scene != g.scene || self.s.frame != g.frame)
+        {
+            self.move_ghost = None;
         }
         crate::lasso::upkeep(self);
         pathtools::upkeep(self);

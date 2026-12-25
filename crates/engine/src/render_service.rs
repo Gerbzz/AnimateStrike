@@ -31,7 +31,7 @@
 
 use crate::editing::Front;
 use crate::history::StateId;
-use crate::onion::OnionSkin;
+use crate::onion::{MoveGhost, OnionSkin};
 use anicraft_doc::{ColorTransform, DisplayList, Document, ElementId, evaluate_scene, evaluate_scene_camera};
 use anicraft_render::{RenderStats, View, render};
 use rayon::prelude::*;
@@ -71,9 +71,29 @@ pub struct FrameJob {
     /// The reference videos' pictures for this frame (ADR 0116): the stage's alone, never an
     /// export's. Set with [`FrameJob::with_reference`].
     pub reference: Option<Arc<Vec<crate::video::RefFrame>>>,
+    /// Faint press-position ghost while a move drag is in progress (#586, #592): the stage's
+    /// alone, never an export's. Set with [`FrameJob::with_ghost`].
+    pub ghost: Option<Arc<MoveGhost>>,
 }
 
 impl FrameJob {
+    /// The same job with the faint move-drag ghost `ghost` composited under the live artwork on
+    /// each element's layer, keyed apart from no-ghost pictures so release evicts ghost tiles.
+    pub fn with_ghost(mut self, ghost: Option<Arc<MoveGhost>>) -> FrameJob {
+        if let Some(g) = ghost.filter(|g| !g.display_list.items.is_empty()) {
+            let mix = |k: u64| {
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                (k, "ghost", g.id).hash(&mut h);
+                h.finish()
+            };
+            self.key = mix(self.key);
+            self.scene = mix(self.scene);
+            self.set = mix(self.set);
+            self.ghost = Some(g);
+        }
+        self
+    }
+
     pub fn preview_tile(mut self, preview: bool) -> Self {
         if preview && !self.preview {
             let mut hash = std::collections::hash_map::DefaultHasher::new();
@@ -167,16 +187,17 @@ impl FrameJob {
         self
     }
 
-    /// What the job draws: its frame with what its onion settings add (ADR 0047), on the open
-    /// symbol's own timeline when there is one (ADR 0051).
+    /// What the job draws: its frame with what its onion settings and move ghost add (ADR 0047,
+    /// #586, #592), on the open symbol's own timeline when there is one (ADR 0051).
     pub fn display_list(&self) -> DisplayList {
         if let Some(list) = &self.prepared {
             return list.as_ref().clone();
         }
         let onion = self.onion.as_ref().filter(|o| o.shows());
-        let mut list = match (&self.front, onion) {
-            (Some(front), Some(skin)) => display_list_inside(&self.doc, self.frame, front, skin),
-            _ => display_list_for(&self.doc, self.frame, self.onion.as_ref(), self.camera),
+        let ghost = self.ghost.as_deref();
+        let mut list = match (&self.front, onion, ghost) {
+            (Some(front), Some(_), _) | (Some(front), _, Some(_)) => display_list_inside_with_ghost(&self.doc, self.frame, front, onion, ghost),
+            _ => display_list_for_ghost(&self.doc, self.frame, self.onion.as_ref(), ghost, self.camera),
         };
         if let Some(frames) = &self.reference {
             crate::video::fill(&mut list, frames);
@@ -275,15 +296,19 @@ fn foreground_array(list: &mut DisplayList, focus: &[ElementId]) {
 /// onion skin on (not Edit Multiple Frames), the timeline the symbol was opened from shows its
 /// own onion frames too, dimmed with it (ADR 0061).
 pub fn display_list_inside(doc: &Document, frame: u32, front: &Front, skin: &OnionSkin) -> DisplayList {
+    display_list_inside_with_ghost(doc, frame, front, Some(skin), None)
+}
+
+fn display_list_inside_with_ghost(doc: &Document, frame: u32, front: &Front, skin: Option<&OnionSkin>, ghost: Option<&MoveGhost>) -> DisplayList {
     let (scene, local) = doc.locate(frame);
     let tl = &front.timeline;
-    let parent = front.parent.as_ref().filter(|_| skin.ghosts && !skin.edit_multiple);
+    let parent = front.parent.as_ref().filter(|_| skin.is_some_and(|s| s.ghosts && !s.edit_multiple));
     let mut dl = DisplayList::default();
     // Back to front: the picture's layers from the bottom up, each its own timeline.
     for l in doc.timeline(scene).layers.iter().rev() {
         if l.id == front.layer {
-            dl.append(crate::onion::compose_timeline(tl, front.frame, Some(skin), |f| anicraft_doc::evaluate_timeline_at(doc, tl, f, front.at)));
-        } else if let Some(p) = parent.filter(|p| p.layer == l.id) {
+            dl.append(crate::onion::compose_timeline_with_ghost(tl, front.frame, skin, ghost, |f| anicraft_doc::evaluate_timeline_at(doc, tl, f, front.at)));
+        } else if let (Some(p), Some(skin)) = (parent.filter(|p| p.layer == l.id), skin) {
             dl.append(parent_onion(doc, p, front, skin));
         } else {
             dl.append(anicraft_doc::evaluate_timeline(doc, &anicraft_doc::Timeline { layers: vec![l.clone()] }, local));
@@ -398,7 +423,7 @@ pub fn frame_key(state: StateId, frame: u32, view: &View, onion: Option<&OnionSk
 /// A job whose `scene` is derived from the same inputs as its key.
 pub fn make_job(state: StateId, doc: &Document, frame: u32, view: View, onion: Option<&OnionSkin>) -> FrameJob {
     let onion = onion.filter(|o| o.shows()).copied();
-    FrameJob { key: frame_key(state, frame, &view, onion.as_ref()), raster: 0, set: set_key(state, &view), scene: scene_key(state, frame, onion.as_ref()), doc: doc.clone(), frame, view, onion, camera: false, front: None, focus: None, prepared: None, preview: false, reference: None }
+    FrameJob { key: frame_key(state, frame, &view, onion.as_ref()), raster: 0, set: set_key(state, &view), scene: scene_key(state, frame, onion.as_ref()), doc: doc.clone(), frame, view, onion, camera: false, front: None, focus: None, prepared: None, preview: false, reference: None, ghost: None }
 }
 
 /// A job for rasterizer `raster` (from [`RenderService::raster_id`]; 0 is the CPU oracle, and
@@ -422,8 +447,12 @@ pub fn display_list_with_onion(doc: &Document, frame: u32, onion: Option<&OnionS
 
 /// [`display_list_with_onion`], seen through the scene's camera when `camera` (ADR 0027).
 pub fn display_list_for(doc: &Document, frame: u32, onion: Option<&OnionSkin>, camera: bool) -> DisplayList {
+    display_list_for_ghost(doc, frame, onion, None, camera)
+}
+
+fn display_list_for_ghost(doc: &Document, frame: u32, onion: Option<&OnionSkin>, ghost: Option<&MoveGhost>, camera: bool) -> DisplayList {
     let (scene, local) = doc.locate(frame);
-    crate::onion::compose(doc, scene, local, onion, |scene, f| if camera { evaluate_scene_camera(doc, scene, f) } else { evaluate_scene(doc, scene, f) })
+    crate::onion::compose_with_ghost(doc, scene, local, onion, ghost, |scene, f| if camera { evaluate_scene_camera(doc, scene, f) } else { evaluate_scene(doc, scene, f) })
 }
 
 /// Renders a job against an already evaluated scene, on the CPU oracle.

@@ -341,6 +341,7 @@ fn settle(app: &mut App) {
     }
     app.drag = Drag::None;
     app.lasso.clear();
+    app.move_ghost = None;
     app.tl_drag = crate::timeline::TlDrag::None;
     app.tl_layer_drag = None;
     app.me_drag = None;

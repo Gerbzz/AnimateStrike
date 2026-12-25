@@ -1346,6 +1346,10 @@ pub fn dock_drop() -> Color32 {
 /// pointer finds the button, light enough to see the state under it.
 pub const HIT_AREA_ALPHA: f32 = 0.35;
 
+/// Opacity of the faint picture left behind at the press position while a selection is dragged
+/// (#586, #592): clear enough to align against, faint enough to stay behind the live artwork.
+pub const MOVE_GHOST_ALPHA: f32 = 0.30;
+
 /// The tint and opacity a button's hit area is drawn in (ADR 0057).
 pub fn hit_area() -> (anicraft_engine::doc::Rgba, f32) {
     (to_rgba(T.hit_area), HIT_AREA_ALPHA)

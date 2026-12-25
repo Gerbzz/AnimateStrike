@@ -432,3 +432,44 @@ fn extra_frames_sit_on_their_own_layer_over_an_opaque_background() {
     let without = render(&evaluate_scene(&doc, 0, 12), &view).unwrap().0.to_premul_rgba8();
     assert_ne!(px(&with, 1280, 200, 260), px(&without, 1280, 200, 260), "the ball on frame 1 is visible");
 }
+
+#[test]
+fn move_ghost_composes_faintly_under_live_artwork_on_its_layer() {
+    use crate::render_service::make_job;
+    use std::sync::Arc;
+
+    let mut s = Session::default();
+    // Bottom background layer, then an upper artwork layer.
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 300, "h": 200, "fill": "#cccccc", "stroke": null, "object": true}));
+    run(&mut s, "layer.new", json!({"name": "Art"}));
+    run(&mut s, "draw.rect", json!({"x": 40, "y": 40, "w": 60, "h": 60, "fill": "#ff0000", "stroke": null, "object": true}));
+
+    let ghost = Arc::new(s.move_ghost(0.30).expect("selected artwork produces a move ghost"));
+    assert_eq!(ghost.frame, s.frame);
+    assert_eq!(ghost.elements.len(), 1);
+    let press_x = ghost.elements[0].1.transform.translation().x;
+
+    run(&mut s, "element.translate", json!({"dx": 90, "dy": 0}));
+    let live_x = s.selected_elements()[0].1.transform.translation().x;
+    assert_ne!(press_x, live_x, "ghost keeps press position while live element moved");
+
+    // `doc::evaluate_scene` stays pure: only the background and the moved live shape.
+    let pure = evaluate_scene(&s.doc, 0, s.frame);
+    assert_eq!(pure.items.len(), 2);
+
+    let view = View { transform: Affine::IDENTITY, width: 300, height: 200, background: Some(s.doc.stage.background) };
+    let plain = make_job(s.state, &s.doc, s.frame, view, None);
+    let with = plain.clone().with_ghost(Some(ghost));
+    assert_ne!(with.key, plain.key, "ghost job is keyed apart from plain job");
+    assert_ne!(with.scene, plain.scene);
+    assert_ne!(with.set, plain.set);
+
+    let dl = with.display_list();
+    assert_eq!(dl.items.len(), 3, "background, faint ghost, live artwork");
+    // Order: background at bottom, ghost over background and under live artwork on its layer.
+    assert!(dl.effective_alpha(&dl.items[0]) > 0.99, "background stays opaque");
+    assert!(dl.effective_alpha(&dl.items[1]) < 0.5 && dl.effective_alpha(&dl.items[1]) > 0.1, "ghost is drawn faintly");
+    assert!(dl.effective_alpha(&dl.items[2]) > 0.99, "live artwork stays opaque");
+    assert!(left(&dl.items[1]) < left(&dl.items[2]), "ghost stays at press position left of moved live artwork");
+    assert!(render(&dl, &view).is_ok());
+}
