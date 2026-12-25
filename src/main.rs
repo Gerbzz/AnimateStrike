@@ -27,6 +27,7 @@ mod aids_dialog;
 mod app;
 mod audio_keys;
 mod autosave;
+mod brand;
 mod brush_panel;
 mod brushtool;
 #[cfg(not(target_arch = "wasm32"))]
@@ -290,7 +291,7 @@ fn run(attempt: startup::Attempt, files: &[PathBuf], options: WindowOptions, reo
             if let Some(s) = a.shot.as_mut() {
                 s.require_output(look.shot_width);
             }
-            if a.shot.is_none() && platform::stable_services_allowed() {
+            if a.shot.is_none() && platform::stable_services_allowed() && !brand::disable_updates() {
                 a.show_update_outcome_on_start();
             }
             // No document to open: the start screen, unless it was switched off (ADR 0059).
@@ -498,7 +499,7 @@ fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
         && argv.len() == 1
         && argv.first().is_some_and(|arg| arg == "--version" || arg == "-V")
     {
-        let _ = writeln!(std::io::stdout(), "AniCraft {}", version_line()); // i18n-exempt: console text
+        let _ = writeln!(std::io::stdout(), "{} {}", brand::APP_NAME, version_line()); // i18n-exempt: console text
         return None;
     }
     let early = launch_profile::prepare_launch(build_flavor::COMPILED, argv).unwrap_or_else(|error| {
@@ -508,7 +509,7 @@ fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
     // Plain `--version` / `-V`, or the Launcher's `--launch-profile nightly-v1 --profile-root
     // <dir> -- --version`: answered before root validation, process identity, IPC or any window.
     if early.is_version_query() {
-        let _ = writeln!(std::io::stdout(), "AniCraft {}", version_line()); // i18n-exempt: console text
+        let _ = writeln!(std::io::stdout(), "{} {}", brand::APP_NAME, version_line()); // i18n-exempt: console text
         return None;
     }
     let identity = if early.profile.is_nightly() { platform::LaunchIdentity::NightlyV1 } else { platform::LaunchIdentity::Stable };
@@ -552,8 +553,9 @@ fn main() -> eframe::Result {
             eframe::Error::AppCreation(error.into())
         })?;
     }
-    // Nightly has no updater: the Launcher owns its version (`docs/nightly-release-preparation.md`).
-    if platform::stable_services_allowed()
+    // Upstream ArtCraft auto-updates are disabled in AnimateStrike builds.
+    if !brand::disable_updates()
+        && platform::stable_services_allowed()
         && let Some(result) = updates::finish_helper()
     {
         let failed = result.is_err();
@@ -591,7 +593,7 @@ fn main() -> eframe::Result {
     };
     match args.print {
         Some(Print::Version) => {
-            println!("AniCraft {}", version_line());
+            println!("{} {}", brand::APP_NAME, version_line());
             return Ok(());
         }
         Some(Print::Help) => {

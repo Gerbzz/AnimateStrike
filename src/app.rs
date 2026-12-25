@@ -854,7 +854,9 @@ impl App {
     /// Show the last update's result once the native window begins drawing.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn show_update_outcome_on_start(&mut self) {
-        self.updates.startup();
+        if !crate::brand::disable_updates() {
+            self.updates.startup();
+        }
     }
 
     pub fn new(cc: &eframe::CreationContext<'_>, session: Session, shot: Option<PathBuf>) -> App {
@@ -5062,7 +5064,7 @@ impl App {
     fn about_window(&mut self, ctx: &egui::Context) {
         let mut open = self.show_about;
         let nightly = !crate::platform::stable_services_allowed();
-        let title = if nightly { tr!("About AniCraft Nightly") } else { tr!("About AniCraft") };
+        let title = if nightly { tr!("About AnimateStrike Nightly") } else { tr!("About AnimateStrike") };
         let shown = crate::windows::new(ctx, title).id(egui::Id::unique("about_window")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.add(egui::Image::new((app_mark(ctx).id(), egui::vec2(64.0, 64.0))));
             ui.heading(crate::platform::name());
@@ -5070,13 +5072,12 @@ impl App {
                 ui.label(tr!("Version {version}", version = env!("ANICRAFT_BUILT_VERSION")));
                 let commit = env!("ANICRAFT_BUILD_SHA");
                 ui.label(tr!("Built from commit {commit}", commit = &commit[..12.min(commit.len())]));
-                ui.label(tr!("This preview build is managed by ArtCraft Launcher; its updates come from there."));
             } else {
                 ui.label(tr!("Version {version} · {stage}", version = env!("ANICRAFT_BUILT_VERSION"), stage = crate::i18n::t(RELEASE_STAGE)));
             }
-            ui.label(tr!("Open-source 2D vector animation studio, written in Rust."));
+            ui.label(tr!("2D vector animation studio (AnimateStrike, powered by the open-source AniCraft engine)."));
             ui.label(trn!("{n} engine command — all available headless via anicraft-cli.", "{n} engine commands — all available headless via anicraft-cli.", commands().len()));
-            ui.colored_label(T.text_dim, "MIT OR Apache-2.0"); // i18n-exempt: licence identifiers
+            ui.colored_label(T.text_dim, "Upstream engine: MIT OR Apache-2.0"); // i18n-exempt: licence identifiers
             ui.label(theme::text(theme::Type::Caption, tr!("Typefaces: {fonts}", fonts = theme::font_summary())));
         });
         crate::a11y::name_title_bar(&shown, title);
@@ -5087,7 +5088,7 @@ impl App {
     fn files_window(&mut self, ctx: &egui::Context) {
         let mut open = self.show_files;
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let entries: [(&str, PathBuf); 12] = [
+        let entries: [(&str, PathBuf); 11] = [
             (tr!("Project folder"), root.clone()),
             (tr!("Requirements & technology"), root.join("docs").join("requirements.md")),
             (tr!("Architecture philosophy"), root.join("docs").join("architecture.md")),
@@ -5096,14 +5097,13 @@ impl App {
             (tr!("Decision records (ADRs)"), root.join("docs").join("adr")),
             (tr!("Legal compliance"), root.join("docs").join("legal").join("compliance.md")),
             ("README", root.join("README.md")),
-            (tr!("Agent / contributor guide"), root.join("AGENTS.md")),
             (tr!("Engine crates (source)"), root.join("crates")),
             (tr!("Desktop app (source)"), root.join("src")),
             (tr!("Screenshots"), root.join("shots")),
         ];
         let mut opened: Option<Result<(), String>> = None;
         let shown = crate::windows::new(ctx, tr!("Project Files")).id(egui::Id::unique("files_window")).open(&mut open).collapsible(false).resizable(false).default_width(620.0).show(ctx, |ui| {
-            ui.label(theme::text(theme::Type::Label, tr!("Where AniCraft's documents and files are on this computer")));
+            ui.label(theme::text(theme::Type::Label, tr!("Where AnimateStrike's documents and files are on this computer")));
             ui.add_space(4.0);
             egui::Grid::new("files").num_columns(3).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
                 for (label, path) in &entries {
@@ -5132,18 +5132,16 @@ impl App {
     }
 }
 
-/// The app icon (`assets/app-icon/`; the PNG carries its rounded corners) as a texture, decoded on
-/// first use and kept in the context. 128 px stays sharp at 64 pt on a 2× display.
+/// The approved AnimateStrike app icon (`assets/branding/AnimateStrike-128.rgba`) as a texture,
+/// uploaded on first use and kept in the context. 128 px stays sharp at 64 pt on a 2× display.
 pub(crate) fn app_mark(ctx: &egui::Context) -> egui::TextureHandle {
-    const PNG: &[u8] = include_bytes!("../assets/app-icon/hicolor/128x128/apps/ai.storyteller.anicraft.png");
-    let id = egui::Id::unique("anicraft-app-mark");
+    let id = egui::Id::unique("animatestrike-app-mark");
     if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return tex;
     }
-    let (w, h, rgba) = anicraft_engine::doc::decode_png(PNG).map_or_else(|| (1, 1, vec![0; 4]), |p| (p.width as usize, p.height as usize, p.rgba));
-    let image = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+    let image = egui::ColorImage::from_rgba_unmultiplied([128, 128], crate::brand::APP_ICON_RGBA_128);
     let options = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
-    let tex = ctx.load_texture("anicraft-app-mark", image, options);
+    let tex = ctx.load_texture("animatestrike-app-mark", image, options);
     ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
     tex
 }

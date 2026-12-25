@@ -436,7 +436,7 @@ fn an_artist_can_work_in_a_real_browser() {
     // Import to Stage (Ctrl+R, which a browser would reload the page on): the picture is in
     // the document that is saved next.
     t.eval("window.anicraftCheck = true");
-    let picture = repo.join("assets/app-icon/hicolor/128x128/apps/ai.storyteller.anicraft.png");
+    let picture = repo.join("assets/branding/AnimateStrike.png");
     t.ctrl('r');
     t.choose(&picture);
     t.ctrl('s');

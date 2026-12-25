@@ -128,23 +128,22 @@ fn fail(message: &str) -> ! {
 /// A missing resource compiler is a warning, so a cross-compile still links, unless
 /// `ANICRAFT_REQUIRE_WINRES=1` (packaging/windows/package.ps1, the Nightly producer).
 fn windows_icon(nightly: bool, built_version: &str) {
-    println!("cargo:rerun-if-changed=assets/app-icon/anicraft.ico");
-    println!("cargo:rerun-if-changed=assets/app-icon/anicraft-nightly.ico");
+    println!("cargo:rerun-if-changed=assets/branding/AnimateStrike.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon(build_channel::windows_icon_path(nightly))
-        .set("ProductName", if nightly { "AniCraft Nightly" } else { "AniCraft" })
-        .set("FileDescription", if nightly { "AniCraft Nightly animation studio" } else { "AniCraft 2D vector animation studio" });
+        .set("ProductName", if nightly { "AnimateStrike Nightly" } else { "AnimateStrike" })
+        .set("FileDescription", if nightly { "AnimateStrike Nightly animation studio" } else { "AnimateStrike 2D vector animation studio" });
     if nightly {
         res.set("ProductVersion", built_version);
     }
     if let Err(e) = res.compile() {
         if required("ANICRAFT_REQUIRE_WINRES") {
-            fail(&format!("ANICRAFT_REQUIRE_WINRES=1 but anicraft.exe's icon and version resource could not be embedded: {e}"));
+            fail(&format!("ANICRAFT_REQUIRE_WINRES=1 but AnimateStrike's icon and version resource could not be embedded: {e}"));
         }
-        println!("cargo:warning=anicraft.exe built without its icon: {e}");
+        println!("cargo:warning=AnimateStrike built without its icon: {e}");
     }
 }
 

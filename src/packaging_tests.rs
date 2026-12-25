@@ -46,7 +46,7 @@ fn one_app_id_everywhere() {
     assert!(read("packaging/env.sh").contains(&format!("export APP_ID={APP_ID}\n")));
     let plist = read("packaging/macos/Info.plist.in");
     assert_eq!(plist_string(&plist, "CFBundleIdentifier").as_deref(), Some(APP_ID));
-    assert!(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/app-icon/hicolor/256x256/apps/{APP_ID}.png")).is_file());
+    assert!(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/branding/AnimateStrike.png").is_file());
 }
 
 #[test]
@@ -100,15 +100,11 @@ fn windows_registry_inventory_matches_the_installer() {
 
 #[test]
 fn packaging_icons_exist() {
-    let icons = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/app-icon");
-    for f in ["anicraft.ico", "anicraft-padded-1024.png"] {
-        assert!(icons.join(f).is_file(), "{f}");
+    let branding = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/branding");
+    for f in ["AnimateStrike.ico", "AnimateStrike.png", "AnimateStrike-128.rgba"] {
+        assert!(branding.join(f).is_file(), "{f}");
     }
-    for s in [16, 24, 32, 48, 64, 128, 256, 512] {
-        assert!(icons.join(format!("hicolor/{s}x{s}/apps/{APP_ID}.png")).is_file(), "{s}");
-    }
-    assert!(icons.join(format!("hicolor/scalable/apps/{APP_ID}.svg")).is_file());
-    // The DMG window's background and layout are committed (packaging/macos/dmg/README.md).
-    let dmg = Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/macos/dmg");
-    assert!(dmg.join("background.tiff").is_file() && dmg.join("dmg-layout.DS_Store").is_file());
+    // Upstream ArtCraft trademarks and icons must never leak back into AnimateStrike.
+    assert!(!Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/app-icon").exists());
+    assert!(!Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/brand").exists());
 }

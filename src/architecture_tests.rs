@@ -96,20 +96,9 @@ fn crates_depend_only_on_lower_layers_and_never_on_the_ui() {
 }
 
 #[test]
-fn the_workspace_map_in_agents_md_matches_the_crates() {
-    let agents = std::fs::read_to_string(root().join("AGENTS.md")).expect("AGENTS.md");
-    let mut documented: BTreeMap<String, u8> = BTreeMap::new();
-    for line in agents.lines() {
-        let mut words = line.split_whitespace();
-        if let (Some(path), Some(layer)) = (words.next(), words.next())
-            && let Some(name) = path.strip_prefix("crates/")
-            && let Some(l) = layer.strip_prefix('L').and_then(|n| n.parse::<u8>().ok())
-        {
-            documented.insert(name.to_string(), l);
-        }
-    }
-    let expected: BTreeMap<String, u8> = LAYERS.iter().map(|(n, l)| (n.to_string(), *l)).collect();
-    assert_eq!(documented, expected, "AGENTS.md's workspace map and the layers enforced here disagree");
+fn upstream_agent_rules_are_removed() {
+    assert!(!root().join("AGENTS.md").exists(), "upstream AGENTS.md must stay removed in AnimateStrike");
+    assert!(!root().join("CLAUDE.md").exists(), "upstream CLAUDE.md must stay removed in AnimateStrike");
 }
 
 #[test]

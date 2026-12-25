@@ -24,9 +24,9 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(platform::menu_inset());
         if platform::OS == Os::Mac {
             // The application menu, as every Mac app has (About, Settings, Quit).
-            let r = ui.menu_button(text(Type::Body, "AniCraft").strong(), |ui| {
+            let r = ui.menu_button(text(Type::Body, platform::name()).strong(), |ui| {
                 ui.set_min_width(220.0);
-                if ui_item(ui, tr!("About AniCraft"), "", None) {
+                if ui_item(ui, tr!("About AnimateStrike"), "", None) {
                     app.show_about = true;
                 }
                 ui.separator();
@@ -34,7 +34,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui) {
                     app.open_prefs();
                 }
                 ui.separator();
-                if ui_item(ui, tr!("Quit AniCraft"), "Ctrl+Q", None) {
+                if ui_item(ui, tr!("Quit AnimateStrike"), "Ctrl+Q", None) {
                     crate::tabs::quit(app);
                 }
             });
@@ -855,7 +855,7 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui, top: &str, cmds: &
             }
             ui.separator();
             #[cfg(not(target_arch = "wasm32"))]
-            if ui_item(ui, tr!("Check for Updates…"), "", None) {
+            if !crate::brand::disable_updates() && ui_item(ui, tr!("Check for Updates…"), "", None) {
                 app.updates.check(ui.ctx());
             }
             if ui_item(ui, tr!("Command Palette…"), "Ctrl+K", None) {
@@ -869,7 +869,7 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui, top: &str, cmds: &
             if ui_item(ui, tr!("Licenses & Notices"), "", None) {
                 app.show_licenses = true;
             }
-            if ui_item(ui, tr!("About AniCraft"), "", None) {
+            if ui_item(ui, tr!("About AnimateStrike"), "", None) {
                 app.show_about = true;
             }
             ui.label(text(Type::Caption, trn!("{n} command is scriptable with anicraft-cli", "{n} commands are scriptable with anicraft-cli", cmds.len())));

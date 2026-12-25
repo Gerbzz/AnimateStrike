@@ -47,17 +47,16 @@ pub const MARKER_KEY: &str = "X-AniCraft-AppImage";
 const DESKTOP_TEMPLATE: &str = include_str!("../../../packaging/linux/ai.storyteller.anicraft.desktop");
 const MIME_XML: &str = include_str!("../../../packaging/linux/ai.storyteller.anicraft.mime.xml");
 
-/// The packaged icons: `(hicolor size folder, file extension, contents)`. The 512 px one is left
-/// out (desktops scale the SVG), which keeps the programs small.
-const ICONS: [(&str, &str, &[u8]); 8] = [
-    ("16x16", "png", include_bytes!("../../../assets/app-icon/hicolor/16x16/apps/ai.storyteller.anicraft.png")),
-    ("24x24", "png", include_bytes!("../../../assets/app-icon/hicolor/24x24/apps/ai.storyteller.anicraft.png")),
-    ("32x32", "png", include_bytes!("../../../assets/app-icon/hicolor/32x32/apps/ai.storyteller.anicraft.png")),
-    ("48x48", "png", include_bytes!("../../../assets/app-icon/hicolor/48x48/apps/ai.storyteller.anicraft.png")),
-    ("64x64", "png", include_bytes!("../../../assets/app-icon/hicolor/64x64/apps/ai.storyteller.anicraft.png")),
-    ("128x128", "png", include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.anicraft.png")),
-    ("256x256", "png", include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.anicraft.png")),
-    ("scalable", "svg", include_bytes!("../../../assets/app-icon/hicolor/scalable/apps/ai.storyteller.anicraft.svg")),
+/// The packaged icons: `(hicolor size folder, file extension, contents)`.
+/// AnimateStrike embeds the approved first-party icon artwork rather than upstream ArtCraft marks.
+const ICONS: [(&str, &str, &[u8]); 7] = [
+    ("16x16", "png", include_bytes!("../../../assets/branding/AnimateStrike.png")),
+    ("24x24", "png", include_bytes!("../../../assets/branding/AnimateStrike.png")),
+    ("32x32", "png", include_bytes!("../../../assets/branding/AnimateStrike.png")),
+    ("48x48", "png", include_bytes!("../../../assets/branding/AnimateStrike.png")),
+    ("64x64", "png", include_bytes!("../../../assets/branding/AnimateStrike.png")),
+    ("128x128", "png", include_bytes!("../../../assets/branding/AnimateStrike.png")),
+    ("256x256", "png", include_bytes!("../../../assets/branding/AnimateStrike.png")),
 ];
 
 /// Longest path accepted (anything longer is not a path a user has).

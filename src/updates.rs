@@ -60,16 +60,26 @@ pub struct Updates {
 impl Updates {
     /// Read the previous update result when the first desktop frame can show it.
     pub fn startup(&mut self) {
+        if crate::brand::disable_updates() {
+            return;
+        }
         self.read_outcome_requested = true;
     }
 
     /// Queue a check from the command-line panel selector.
     pub fn request(&mut self) {
+        if crate::brand::disable_updates() {
+            return;
+        }
         self.requested = true;
     }
 
     /// Start a manual check off the UI thread; repeated requests share the running check.
     pub fn check(&mut self, ctx: &egui::Context) {
+        if crate::brand::disable_updates() {
+            self.open = false;
+            return;
+        }
         self.check_using(ctx, || {
             let result = stable_choice()
                 .and_then(|()| Http::new(concat!("AniCraft/", env!("CARGO_PKG_VERSION"))))
@@ -105,6 +115,9 @@ impl Updates {
         }
     }
     fn install(&mut self, ctx: &egui::Context, release: Release) {
+        if crate::brand::disable_updates() {
+            return;
+        }
         self.install_using(ctx, move || {
             let install = self_update::current(&APP)
                 .ok_or(tr!("This installation is managed externally. Update it with its package manager or open Releases."))?;
@@ -145,6 +158,10 @@ impl Updates {
     }
     /// Returns true while installing: the caller pauses editing and starting work until restart.
     pub fn show(&mut self, ctx: &egui::Context, safe_to_install: bool) -> bool {
+        if crate::brand::disable_updates() {
+            self.open = false;
+            return false;
+        }
         if std::mem::take(&mut self.requested) {
             self.check(ctx);
         }
@@ -276,6 +293,9 @@ impl Updates {
 
 /// Runs the Windows installation helper before opening a normal application window.
 pub fn finish_helper() -> Option<Result<(), String>> {
+    if crate::brand::disable_updates() {
+        return None;
+    }
     self_update::finish(&APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
 }
 

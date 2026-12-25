@@ -3,7 +3,6 @@ name = "anicraft-engine"
 description = "AniCraft L3: session, undo history, command registry and the .anicraft file format"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
 publish.workspace = true
 repository.workspace = true
 

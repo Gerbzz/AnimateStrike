@@ -14,19 +14,18 @@ pub fn is_nightly_version(version: &str) -> bool {
         && parts[3].strip_prefix('g').is_some_and(|sha| sha.len() == 12 && sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
-/// The Windows icon embedded in `anicraft.exe`: the Nightly tile has its own, so Explorer and the
-/// taskbar never show the stable icon for it.
-pub fn windows_icon_path(nightly: bool) -> &'static str {
-    if nightly { "assets/app-icon/anicraft-nightly.ico" } else { "assets/app-icon/anicraft.ico" }
+/// The Windows icon embedded in the AnimateStrike executable.
+pub fn windows_icon_path(_nightly: bool) -> &'static str {
+    "assets/branding/AnimateStrike.ico"
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn windows_resource_uses_the_flavor_specific_icon_without_changing_stable() {
-        assert_eq!(windows_icon_path(false), "assets/app-icon/anicraft.ico");
-        assert_eq!(windows_icon_path(true), "assets/app-icon/anicraft-nightly.ico");
+    fn windows_resource_uses_the_approved_animatestrike_icon() {
+        assert_eq!(windows_icon_path(false), "assets/branding/AnimateStrike.ico");
+        assert_eq!(windows_icon_path(true), "assets/branding/AnimateStrike.ico");
     }
 
     #[test]

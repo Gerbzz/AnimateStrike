@@ -254,7 +254,7 @@ pub fn window_title(app: &App) -> String {
         Some(t) => t.name,
         None => tr!("Untitled").to_string(),
     };
-    format!("AniCraft — {name}{}", if app.s.is_dirty() { " •" } else { "" }) // i18n-exempt: the product name and the document's
+    format!("{} — {name}{}", crate::platform::name(), if app.s.is_dirty() { " •" } else { "" }) // i18n-exempt: the product name and the document's
 }
 
 /// Whether any open document has unsaved changes.

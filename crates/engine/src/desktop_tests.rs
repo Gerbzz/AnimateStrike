@@ -72,7 +72,6 @@ fn install_writes_the_entry_mime_types_and_icons_and_is_idempotent() {
         let icon = std::fs::read(data.join("icons/hicolor").join(size).join("apps").join(format!("{APP_ID}.png"))).unwrap();
         assert_eq!(&icon[..8], b"\x89PNG\r\n\x1a\n", "{size}");
     }
-    assert!(data.join("icons/hicolor/scalable/apps").join(format!("{APP_ID}.svg")).is_file());
     // Again: nothing changes.
     let again = install(&appimage, &data).unwrap();
     assert!(again.written.is_empty());

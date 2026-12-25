@@ -1,17 +1,20 @@
 # Attribution
 
-Every non-code asset AniCraft ships or embeds, and every published work our code follows
-closely, with author, source and licence. AniCraft's own code and original assets are
-MIT OR Apache-2.0 (see [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE) and
-[`NOTICE`](NOTICE)).
+Every non-code asset AnimateStrike ships or embeds, and every published work the upstream AniCraft engine follows closely, with author, source and licence.
 
-**Rule:** when you add an asset (font, icon, image, sound, sample file, data table) or base code
-on a specific published implementation, add a row here *in the same change*. Third-party assets
-must be permissively licensed and keep their licence file under [`licenses/`](licenses/).
-Never commit proprietary material (Adobe or other vendors' icons, presets, sample files, fonts,
-shaders or SDK code).
+AnimateStrike is built on the upstream open-source [storytold/anicraft](https://github.com/storytold/anicraft) 2D vector animation studio engine (commit `a34e95a858b1365780ff57fd7f031753dc59c7b3`, v0.4.0, MIT OR Apache-2.0 — see [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE), [`NOTICE`](NOTICE), and [`SOURCE_SCOPE.md`](SOURCE_SCOPE.md)). All upstream ArtCraft brand marks (`docs/brand/`) and AniCraft app icons (`assets/app-icon/`) have been removed and replaced by first-party PWDS / AnimateStrike branding assets.
 
-## Bundled in the app
+## First-party PWDS / AnimateStrike branding assets
+
+| Item | Use | Author | Source | Licence |
+|---|---|---|---|---|
+| `assets/branding/AnimateStrike.png` | Approved canonical 512px AnimateStrike icon source (SHA-256 `423c61242f423dc88d905eed52cbb5c05536eaa03e0fafa972423a614c003a9e`) | PWDS / Neil Gerbe | First-party Strike suite artwork (`assets/branding/provenance.json`) | First-party brand asset (not open source) |
+| `assets/branding/AnimateStrike-128.rgba` | Runtime 128×128 RGBA window/UI icon derivative | PWDS / Neil Gerbe | Derived from `assets/branding/AnimateStrike.png` via `scripts/generate_brand_icons.py` | First-party brand asset (not open source) |
+| `assets/branding/AnimateStrike.ico` | 7-size Windows executable icon (16–256px) embedded by `build.rs` | PWDS / Neil Gerbe | Derived from `assets/branding/AnimateStrike.png` via `scripts/generate_brand_icons.py` | First-party brand asset (not open source) |
+| `docs/branding/AnimateStrike.webp` | Approved README masthead icon | PWDS / Neil Gerbe | First-party Strike suite artwork | First-party brand asset (not open source) |
+| `assets/branding/PWDS-logo.png`, `assets/branding/PWDS-logo-orange.svg` | Official PWDS company logo (light/dark) | ProWebDev Solutions (PWDS) | <https://prowebdevsolutions.com> | First-party brand asset (not open source) |
+
+## Bundled in the app (upstream AniCraft engine & permissive third-party assets)
 
 | Item | Use | Author | Source | Licence |
 |---|---|---|---|---|
@@ -28,8 +31,7 @@ shaders or SDK code).
 | `crates/svg/fixtures/clips-masks-text.svg` | SVG import test drawing (clip paths, a mask, text) | AniCraft contributors | Original work | MIT OR Apache-2.0 |
 | `crates/svg/fixtures/soft-masks-text-paths.svg` | SVG import test drawing (an alpha and a luminance mask, text on a path) | AniCraft contributors | Original work | MIT OR Apache-2.0 |
 | `assets/icons/*.svg` except `anicraft-*` (37 files: tools, transport, layer toggles, folders, guide, image, text, sound, chevrons, plus, trash, copy, ellipsis) | UI icons, stroked by `src/icons.rs` | Lucide Icons and Contributors (some derived from Feather by Cole Bemis) | <https://github.com/lucide-icons/lucide> (`icons/<name>.svg`), copied unchanged from the PhotoCraft sibling project's set (`volume-2.svg` from Lucide 0.512.0; `plus.svg`, `trash.svg`, `copy.svg` and `ellipsis.svg` from Lucide's `main` branch, 2026-11) | ISC (Lucide) and MIT (Feather), [`licenses/icons/LICENSE-lucide.txt`](licenses/icons/LICENSE-lucide.txt) |
-| `assets/app-icon/` (`anicraft.svg`, `anicraft-small.svg` and every render: PNGs, `anicraft.ico`, `hicolor/`) | App icon (engraved rabbit): window, Dock, taskbar, `anicraft.exe`, Help › About | Project owner (ArtCraft team) | Original artwork drawn in ArtCraft for AniCraft, vectorised by `assets/app-icon/trace.py` and rendered by `scripts/icons.sh` | MIT OR Apache-2.0 ([`assets/app-icon/LICENSE.txt`](assets/app-icon/LICENSE.txt)) |
-| `packaging/macos/dmg/` (`background.tiff`, `dmg-layout.DS_Store`) | macOS DMG window background and Finder layout | AniCraft contributors | Original work drawn by `packaging/macos/dmg/generate.py` in the app icon's colours; layout approach as in the PhotoCraft sibling project | MIT OR Apache-2.0 |
+| `packaging/macos/dmg/` (`background.tiff`, `dmg-layout.DS_Store`) | macOS DMG window background and Finder layout | AniCraft contributors | Original work drawn by `packaging/macos/dmg/generate.py` | MIT OR Apache-2.0 |
 | `docs/guide/images/` (13 screenshots) | User guide (Help › User Guide) | AniCraft contributors | Original work: AniCraft's own screenshots, taken by `scripts/guide-shots.sh` | MIT OR Apache-2.0 |
 | `docs/images/` (screenshots and `sample-animation.gif`) | README | AniCraft contributors | Original work: AniCraft's own screenshots (`--screenshot`) and sample animation (`anicraft-cli gif`) | MIT OR Apache-2.0 |
 | Library symbol-kind marks, selection handles, timeline marks | UI | AniCraft contributors | Original work, drawn in code (`src/panels.rs`, `src/timeline.rs`, `src/stage.rs`) | MIT OR Apache-2.0 |
@@ -40,15 +42,6 @@ shaders or SDK code).
 | `jpeg-encoder` 0.7, through the shared `craft-image-codecs` crate | JPEG export | Volker Ströbel and contributors; portions derived from the Independent JPEG Group's software | <https://github.com/vstroebel/jpeg-encoder> (crates.io) | (MIT OR Apache-2.0) AND IJG, an approved exception; acknowledgement in `NOTICE` |
 | `option-ext` 0.2, through `dirs` in the shared `craft-control` crate | Finding the Documents folder for the default agent folder | Simon Ochsenreither | <https://github.com/soc/option-ext> (crates.io), used unmodified | MPL-2.0, allowed for unmodified third-party crates by the Craft licence standard |
 | Colour theme | UI | AniCraft contributors | Original work (`src/theme.rs`) | MIT OR Apache-2.0 |
-| `docs/brand/artcraft-logo-white.png` | ArtCraft brand mark (wordmark, light ink for dark backgrounds) | ArtCraft Team | storytold/craftrules `assets/brand/` | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`), not open source |
-| `docs/brand/artcraft-logo-white.svg` | ArtCraft brand mark (wordmark, light ink for dark backgrounds) | ArtCraft Team | storytold/craftrules `assets/brand/` | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`), not open source |
-| `docs/brand/artcraft-logo.png` | ArtCraft brand mark (wordmark, dark ink for light backgrounds) | ArtCraft Team | storytold/craftrules `assets/brand/` | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`), not open source |
-| `docs/brand/artcraft-logo.svg` | ArtCraft brand mark (wordmark, dark ink for light backgrounds) | ArtCraft Team | storytold/craftrules `assets/brand/` | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`), not open source |
-| `docs/brand/artcraft-mark-black.png` | ArtCraft mark (symbol, dark ink for light backgrounds) | ArtCraft Team | storytold/craftrules `assets/brand/` | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`), not open source |
-| `docs/brand/artcraft-mark-black.svg` | ArtCraft mark (symbol, dark ink for light backgrounds) | ArtCraft Team | storytold/craftrules `assets/brand/` | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`), not open source |
-| `docs/brand/artcraft-mark.png` | ArtCraft mark (symbol, color) | ArtCraft Team | storytold/craftrules `assets/brand/` | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`), not open source |
-| `docs/brand/artcraft-mark.svg` | ArtCraft mark (symbol, color) | ArtCraft Team | storytold/craftrules `assets/brand/` | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`), not open source |
-| `docs/brand/LICENSE-brand.txt` | Brand license terms | ArtCraft Team | craftrules `standards/license-files` | — (licence text) |
 
 ### Test fixtures
 

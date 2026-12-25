@@ -407,19 +407,19 @@ pub fn data_home() -> Option<PathBuf> {
     data_home_for(&|k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from))
 }
 
-/// The user's settings folder on `os`, from the environment `env`: %APPDATA%\AniCraft,
-/// ~/Library/Application Support/AniCraft, or $XDG_CONFIG_HOME/anicraft (default
-/// ~/.config/anicraft). A portable copy's data folder (`portable`) wins over all of them.
+/// The user's settings folder on `os`, from the environment `env`: %APPDATA%\AnimateStrike,
+/// ~/Library/Application Support/AnimateStrike, or $XDG_CONFIG_HOME/animatestrike (default
+/// ~/.config/animatestrike). A portable copy's data folder (`portable`) wins over all of them.
 pub fn config_dir_for(os: Os, portable: Option<&Path>, env: &dyn Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
     if let Some(p) = portable {
         return Some(p.to_path_buf());
     }
     match os {
-        Os::Windows => env("APPDATA").map(|p| p.join("AniCraft")),
-        Os::Mac => env("HOME").map(|p| p.join("Library").join("Application Support").join("AniCraft")), // i18n-exempt: folder names
+        Os::Windows => env("APPDATA").map(|p| p.join(crate::brand::DATA_DIR_NAME)),
+        Os::Mac => env("HOME").map(|p| p.join("Library").join("Application Support").join(crate::brand::DATA_DIR_NAME)), // i18n-exempt: folder names
         // A web page has no folders: settings go to browser storage (`load_settings`).
         Os::Web => None,
-        Os::Linux | Os::Other => env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config"))).map(|p| p.join("anicraft")),
+        Os::Linux | Os::Other => env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config"))).map(|p| p.join(crate::brand::LINUX_DATA_DIR_NAME)),
     }
 }
 
@@ -562,13 +562,13 @@ pub fn guide_dir() -> PathBuf {
     let cache = match placement().portable.as_ref() {
         Some(data) => Some(data.join("Cache")), // i18n-exempt: a folder name
         None => match OS {
-            Os::Windows => env("LOCALAPPDATA").map(|p| p.join("AniCraft")),
-            Os::Mac => env("HOME").map(|p| p.join("Library").join("Caches").join("AniCraft")), // i18n-exempt: folder names
+            Os::Windows => env("LOCALAPPDATA").map(|p| p.join(crate::brand::DATA_DIR_NAME)),
+            Os::Mac => env("HOME").map(|p| p.join("Library").join("Caches").join(crate::brand::DATA_DIR_NAME)), // i18n-exempt: folder names
             Os::Web => None,
-            Os::Linux | Os::Other => env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache"))).map(|p| p.join("anicraft")),
+            Os::Linux | Os::Other => env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache"))).map(|p| p.join(crate::brand::LINUX_DATA_DIR_NAME)),
         },
     };
-    cache.unwrap_or_else(|| std::env::temp_dir().join("AniCraft")).join(format!("guide-{}", env!("CARGO_PKG_VERSION"))) // i18n-exempt: a folder name
+    cache.unwrap_or_else(|| std::env::temp_dir().join(crate::brand::DATA_DIR_NAME)).join(format!("guide-{}", env!("CARGO_PKG_VERSION"))) // i18n-exempt: a folder name
 }
 
 /// Help › User Guide (ADR 0069): the book bundled in the app, written to [`guide_dir`] and
@@ -770,20 +770,18 @@ pub fn plugins_dir() -> Option<PathBuf> {
     config_dir().map(|d| d.join("plugins"))
 }
 
-/// The app id, one value everywhere (ADR 0026): the window's Wayland app_id and X11 class, the
+/// The app id, one value everywhere: the window's Wayland app_id and X11 class, the
 /// Linux desktop entry, AppStream and MIME package names, the Flatpak id and the macOS bundle id.
-pub const APP_ID: &str = "ai.storyteller.anicraft";
+pub const APP_ID: &str = crate::brand::APP_ID;
 
 /// The Nightly window identity: the Wayland app_id / X11 class and the Windows AUMID
 /// (`src/process_identity.rs`), so docks, taskbars and window rules keep Nightly apart from
 /// Stable. The package and bundle use `APP_ID_NIGHTLY` instead; they are two different strings.
-pub const APP_ID_NIGHTLY: &str = "ai.storyteller.anicraft.nightly-v1";
+pub const APP_ID_NIGHTLY: &str = crate::brand::APP_ID_NIGHTLY;
 
-/// The package, macOS bundle and Launcher identity of the Nightly flavor. The artifacts carry it
-/// (`packaging/nightly-common.sh`, `packaging/macos/nightly-lib.sh`, `nightly_plist.py`, the
-/// policy), not this binary, so it is kept here only beside the window id: two strings, never one.
+/// The package, macOS bundle and Launcher identity of the Nightly flavor.
 #[allow(dead_code)]
-pub const APP_ID_NIGHTLY_PACKAGE: &str = "ai.storyteller.anicraft.nightly";
+pub const APP_ID_NIGHTLY_PACKAGE: &str = crate::brand::APP_ID_NIGHTLY_PACKAGE;
 
 /// Which channel this process is: `Stable`, or the Nightly column selected before the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -826,8 +824,8 @@ pub fn app_id() -> &'static str {
 /// translated (the channel is said in text, never only in the art).
 pub const fn name_for(identity: LaunchIdentity) -> &'static str {
     match identity {
-        LaunchIdentity::Stable => tr_noop!("AniCraft"),
-        LaunchIdentity::NightlyV1 => tr_noop!("AniCraft Nightly"),
+        LaunchIdentity::Stable => tr_noop!("AnimateStrike"),
+        LaunchIdentity::NightlyV1 => tr_noop!("AnimateStrike Nightly"),
     }
 }
 
@@ -868,23 +866,10 @@ pub fn secondary_window(b: egui::ViewportBuilder) -> egui::ViewportBuilder {
     b
 }
 
-/// The window, Dock, taskbar and app-switcher icon (`assets/app-icon/`, see its README). macOS gets
-/// the tile on Apple's grid (with its transparent margin); elsewhere the full-bleed tile.
+/// The window, Dock, taskbar and app-switcher icon (`assets/branding/AnimateStrike-128.rgba`).
 #[cfg(not(target_arch = "wasm32"))]
 fn app_icon() -> egui::IconData {
-    eframe::icon_data::from_png_bytes(icon_png(identity(), OS == Os::Mac)).unwrap_or_default()
-}
-
-/// The icon bytes for a channel and platform: the Nightly tiles keep the artwork and its Mac
-/// padding, with the deeper field (`assets/app-icon/README.md`).
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-fn icon_png(identity: LaunchIdentity, macos: bool) -> &'static [u8] {
-    match (identity, macos) {
-        (LaunchIdentity::NightlyV1, true) => include_bytes!("../assets/app-icon/anicraft-nightly-1024.png"),
-        (LaunchIdentity::NightlyV1, false) => include_bytes!("../assets/app-icon/anicraft-nightly.png"),
-        (LaunchIdentity::Stable, true) => include_bytes!("../assets/app-icon/anicraft-macos-512.png"),
-        (LaunchIdentity::Stable, false) => include_bytes!("../assets/app-icon/hicolor/256x256/apps/ai.storyteller.anicraft.png"),
-    }
+    crate::brand::app_icon()
 }
 
 /// No extra inset is needed: the menu row sits below the native title bar.
@@ -1454,24 +1439,19 @@ mod profile_tests {
     /// matches bundles and assets by the first, and docks, taskbars and window rules by the second.
     #[test]
     fn the_nightly_package_and_window_identities_are_distinct_and_leave_stable_alone() {
-        assert_eq!(APP_ID, "ai.storyteller.anicraft");
-        assert_eq!(APP_ID_NIGHTLY_PACKAGE, "ai.storyteller.anicraft.nightly");
+        assert_eq!(APP_ID, "com.pwds.animatestrike");
+        assert_eq!(APP_ID_NIGHTLY_PACKAGE, "com.pwds.animatestrike.nightly");
         assert_eq!(app_id_for(LaunchIdentity::Stable), APP_ID);
         assert_eq!(app_id_for(LaunchIdentity::NightlyV1), APP_ID_NIGHTLY);
         assert_ne!(APP_ID_NIGHTLY, APP_ID);
         assert_ne!(APP_ID_NIGHTLY_PACKAGE, APP_ID_NIGHTLY);
         assert!(APP_ID_NIGHTLY_PACKAGE.starts_with(APP_ID));
         // The names differ too, so a window title or About pane always says the channel.
-        assert_eq!(name_for(LaunchIdentity::Stable), "AniCraft");
-        assert_eq!(name_for(LaunchIdentity::NightlyV1), "AniCraft Nightly");
-        // And the Nightly tiles are different art from stable's.
-        assert_ne!(icon_png(LaunchIdentity::NightlyV1, false), icon_png(LaunchIdentity::Stable, false));
-        assert_ne!(icon_png(LaunchIdentity::NightlyV1, true), icon_png(LaunchIdentity::Stable, true));
-        for identity in [LaunchIdentity::Stable, LaunchIdentity::NightlyV1] {
-            for macos in [false, true] {
-                assert!(eframe::icon_data::from_png_bytes(icon_png(identity, macos)).is_ok(), "{identity:?} {macos}");
-            }
-        }
+        assert_eq!(name_for(LaunchIdentity::Stable), "AnimateStrike");
+        assert_eq!(name_for(LaunchIdentity::NightlyV1), "AnimateStrike Nightly");
+        let icon = app_icon();
+        assert_eq!((icon.width, icon.height), (128, 128));
+        assert_eq!(icon.rgba.len(), 128 * 128 * 4);
     }
 
     /// A test binary runs its tests in one process, so the process-wide identity is only read
@@ -1737,9 +1717,9 @@ mod tests {
             "HOME" => Some(PathBuf::from("/home/ana")),
             _ => None,
         };
-        assert_eq!(config_dir_for(Os::Windows, None, &env), Some(PathBuf::from("C:/Users/ana/AppData/Roaming/AniCraft")));
-        assert_eq!(config_dir_for(Os::Mac, None, &env), Some(PathBuf::from("/home/ana/Library/Application Support/AniCraft")));
-        assert_eq!(config_dir_for(Os::Linux, None, &env), Some(PathBuf::from("/home/ana/.config/anicraft")));
+        assert_eq!(config_dir_for(Os::Windows, None, &env), Some(PathBuf::from("C:/Users/ana/AppData/Roaming/AnimateStrike")));
+        assert_eq!(config_dir_for(Os::Mac, None, &env), Some(PathBuf::from("/home/ana/Library/Application Support/AnimateStrike")));
+        assert_eq!(config_dir_for(Os::Linux, None, &env), Some(PathBuf::from("/home/ana/.config/animatestrike")));
         assert_eq!(config_dir_for(Os::Web, None, &env), None);
         let data = Path::new("D:/Tools/AniCraft/data");
         for os in [Os::Windows, Os::Mac, Os::Linux] {

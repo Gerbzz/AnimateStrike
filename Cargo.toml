@@ -109,12 +109,11 @@ todo = "warn"
 
 [package]
 name = "anicraft"
-description = "AniCraft desktop app: egui shell over the AniCraft engine"
+description = "AnimateStrike desktop app: PWDS 2D vector animation studio powered by the AniCraft engine"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
 publish.workspace = true
-repository.workspace = true
+repository = "https://github.com/Gerbzz/AnimateStrike"
 default-run = "anicraft"
 
 [features]
