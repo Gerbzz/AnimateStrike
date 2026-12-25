@@ -1,43 +1,104 @@
 [workspace]
 resolver = "3"
-members = ["apps/animatestrike", "crates/color", "crates/effects", "crates/geom", "crates/keyframe", "crates/model", "crates/path", "crates/project", "crates/raster", "crates/render", "crates/segment", "crates/text", "crates/time", "crates/track", "crates/strike-character"]
-default-members = ["apps/animatestrike", "crates/strike-character"]
+members = [".", "crates/*"]
+default-members = [".", "crates/*"]
 
 [workspace.package]
-version = "0.7.0"
+# 0.1.0 is the early alpha (release stage in src/app.rs, RELEASE_STAGE); see CHANGELOG.md
+# and docs/release.md.
+version = "0.4.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
+# An application, not a library: not published to crates.io.
+publish = false
+repository = "https://github.com/Gerbzz/AnimateStrike"
 rust-version = "1.95"
-repository = "https://github.com/storytold/effectcraft"
 
 [workspace.dependencies]
-effectcraft-time = { path = "crates/time" }
-effectcraft-geom = { path = "crates/geom" }
-effectcraft-color = { path = "crates/color" }
-effectcraft-raster = { path = "crates/raster" }
-effectcraft-path = { path = "crates/path" }
-effectcraft-keyframe = { path = "crates/keyframe" }
-effectcraft-project = { path = "crates/project" }
-effectcraft-text = { path = "crates/text" }
-effectcraft-effects = { path = "crates/effects" }
-effectcraft-track = { path = "crates/track" }
-effectcraft-segment = { path = "crates/segment" }
-effectcraft-model = { path = "crates/model" }
-effectcraft-render = { path = "crates/render" }
+craft-video = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5", default-features = false, features = ["screen-video"] }
+craft-palette = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+craft-lottie = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+anicraft-geom = { path = "crates/geom" }
+anicraft-doc = { path = "crates/doc" }
+anicraft-render = { path = "crates/render" }
+anicraft-engine = { path = "crates/engine" }
+anicraft-xfl = { path = "crates/xfl" }
+anicraft-fla = { path = "crates/fla" }
+anicraft-xml = { path = "crates/xml" }
+anicraft-flamedia = { path = "crates/flamedia" }
+anicraft-svg = { path = "crates/svg" }
+anicraft-lottie = { path = "crates/lottie" }
+anicraft-text = { path = "crates/text" }
+anicraft-plugins = { path = "crates/plugins" }
+anicraft-audio = { path = "crates/audio" }
+anicraft-gpu = { path = "crates/gpu" }
+anicraft-guide = { path = "crates/guide" }
+craft-anicraft-format = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+craft-svg = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5", default-features = false }
+craft-mime = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+craft-html = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5", default-features = false }
+craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5", default-features = false, features = ["decode", "pcm-encode"] }
+craft-gif = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+craft-image-codecs = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+craft-webp = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+craft-xfl = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+# Delimited text (CSV, TSV) for data tables (ADR 0118): encoding and delimiter detection and a
+# bounded record parser. The same reviewed commit as craft-mime and craft-gif.
+craft-csv = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+craft-xml = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+# The compound binary container ([MS-CFB]) of legacy Flash 8–CS4 .fla files (ADR 0120). The same
+# reviewed commit as craft-xfl and craft-xml.
+craft-cfb = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+# Adobe Photoshop PSD/PSB reader for Import to Stage.
+craft-psd = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+# The Unicode bidi algorithm (UAX #9) for text that mixes directions (ADR 0130): only the `bidi`
+# module, which brings unicode-bidi and unicode-bidi-mirroring (both MIT OR Apache-2.0).
+craft-text = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5", default-features = false, features = ["bidi"] }
+# The suite's shared font store folder and its path rules: only the environment and store-path
+# logic, so the `system` feature (fontique) stays off.
+craft-font-catalog = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5", default-features = false }
+# Agents in the open window (docs/mcp.md): the ArtCraft Launcher's switch, the connection file and
+# the CLI's live client (craft-control), the window's link host and the control client
+# (craft-automation), and the window handle the link host takes (craft-ui).
+craft-control = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5", features = ["agents"] }
+craft-automation = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5", features = ["agents"] }
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+craft-tablet = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5", features = ["egui", "wayland"] }
+# The GPU stage (ADR 0019) uses the wgpu that eframe's egui-wgpu brings, with the same
+# (default) features, so the tree keeps one wgpu build.
+wgpu = "30"
+# The WGSL front end wgpu already builds, for checking the shaders in tests.
+naga = { version = "30", features = ["wgsl-in"] }
+pollster = "1"
+bytemuck = "1"
+anicraft-actions = { path = "crates/actions" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 thiserror = "2"
-serde = { version = "1", features = ["derive", "rc"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
-log = "0.4"
+clap = { version = "4", features = ["derive", "env"] }
+clap_complete = "4"
+clap_mangen = "0.2"
 rayon = "1"
+# Unions of flattened polygons on an integer grid, for a stroke's outline (ADR 0110): pure
+# Rust, no unsafe in our use, MIT OR Apache-2.0 (its i_float, i_shape, i_tree and i_key_sort: MIT).
+i_overlay = { version = "9.2", default-features = false }
+# wgpu is the primary renderer; glow (OpenGL) is the fallback for GPUs/VMs where wgpu fails.
+# Default features off: we skip `links` (opening web links pulls in url/idna/ICU Unicode
+# tables we don't use) and the web-only screen-reader shim. Same set as PhotoCraft, plus glow.
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "glow", "wayland", "x11"] }
+# Native file dialogs: Windows common dialogs, macOS NSOpenPanel, Linux XDG desktop portal.
+rfd = "0.17"
+# Lists and loads the OS's installed fonts for Preferences › Appearance (MIT).
+# Without the `fontconfig` feature, Linux scans the standard font folders directly
+# (/usr/share/fonts, /usr/local/share/fonts, ~/.local/share/fonts, ~/.fonts).
+fontdb = { version = "0.23", default-features = false, features = ["std", "fs", "memmap"] }
+egui = "0.37"
+# `Instant` and `SystemTime` that work in the browser too (std's panic on wasm32-unknown-unknown);
+# on other targets a re-export of std::time (MIT OR Apache-2.0; already in the tree via winit).
 web-time = "1"
-proptest = "1"
-kurbo = { version = "0.13", features = ["serde"] }
-tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
-skrifa = { version = "0.44", default-features = false, features = ["std"] }
-harfrust = { version = "0.12", default-features = false, features = ["std"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-egui = "0.36"
-eframe = { version = "0.36", default-features = false }
+# Find and Replace's pattern matching (ADR 0058): linear time, with size limits on what a
+# pattern compiles to (MIT OR Apache-2.0). Unicode case folding and word boundaries only.
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -45,27 +106,170 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 dbg_macro = "warn"
 todo = "warn"
-too_many_arguments = "allow"
-needless_range_loop = "allow"
-type_complexity = "allow"
 
-[profile.dev.package."*"]
-opt-level = 2
+[package]
+name = "anicraft"
+description = "AnimateStrike desktop app: PWDS 2D vector animation studio powered by the AniCraft engine"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+repository = "https://github.com/Gerbzz/AnimateStrike"
+default-run = "anicraft"
+
+[features]
+# Plays sound during stage playback. Off: playback is silent (for builders without ALSA headers).
+default = ["sound-output", "gpu-stage"]
+sound-output = ["dep:cpal"]
+# GPU stage renderer (ADR 0019, 0029, 0031), on by default: the stage draws on the graphics card
+# when there is a usable one, and on the CPU (the oracle, and what exports use) otherwise and
+# for anything the GPU can't draw. Preferences › Stage › Renderer can choose the CPU. Build with
+# `--no-default-features --features sound-output` for a CPU-only shell.
+gpu-stage = ["dep:anicraft-gpu"]
+
+[[bin]]
+name = "anicraft"
+path = "src/main.rs"
+
+[dependencies]
+anicraft-geom.workspace = true
+anicraft-doc.workspace = true
+anicraft-render.workspace = true
+anicraft-engine.workspace = true
+anicraft-gpu = { workspace = true, optional = true }
+egui.workspace = true
+serde.workspace = true
+fontdb.workspace = true
+anicraft-audio.workspace = true
+serde_json.workspace = true
+web-time.workspace = true
+# The system's interface language, for the default language (ADR 0040; MIT OR Apache-2.0).
+sys-locale = "0.3"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The user guide, bundled for Help › User Guide (ADR 0069). The web build serves it as pages instead.
+anicraft-guide.workspace = true
+# The live control port and the tools it serves (ADR 0104): the same dispatcher as the
+# headless MCP server, so live and headless never drift.
+anicraft-cli = { path = "crates/cli" }
+# Agents in the open window while the ArtCraft Launcher's switch names AniCraft (src/agents.rs).
+craft-automation = { workspace = true, features = ["ui"] }
+craft-control.workspace = true
+craft-ui.workspace = true
+craft-tablet.workspace = true
+craft-nightly = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+craft-update = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
+
+eframe = { workspace = true, features = ["links"] }
+rfd.workspace = true
+# Pictures copied in other apps, for Paste (#263). The clipboard library eframe already uses
+# for text (MIT OR Apache-2.0), with the same features, so no crate is added to the build.
+arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+# Sound output (Apache-2.0): WASAPI on Windows, CoreAudio on macOS, PulseAudio on FreeBSD, ALSA on Linux.
+cpal = { git = "https://github.com/storytold/cpal", rev = "a75dc0d8110096ce65e925647a25bf90e7943047", optional = true }
+
+# macOS hands a double-clicked document to the app as an Apple Event, which winit 0.30 doesn't
+# deliver (ADR 0062). This small crate (MIT OR Apache-2.0, ~170 lines, read in full) registers the
+# open-documents and quit handlers with AppKit and hands us plain paths, so our code stays free of
+# `unsafe`. Pinned exactly: it is young, and a new version is read again before it comes in. Its
+# objc2 / objc2-app-kit / objc2-foundation are the versions wgpu already brings on macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+fmv-macos-events = "=0.1.0"
+# Waits for the answer of a file dialog shown as a sheet (`platform::start_file_dialog`).
+pollster.workspace = true
+
+# The system's high-contrast setting (ADR 0064): one registry value. MIT, already in the tree
+# through craft-update.
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+# The Nightly build's explicit AppUserModelID, set before any window exists so the taskbar, the
+# Start menu and Alt-Tab keep Nightly apart from Stable (src/process_identity.rs). MIT, the same
+# version and features PhotoCraft pins; both modules are already in the tree through craft-update.
+winsafe = { version = "=0.0.29", default-features = false, features = ["user", "shell"] }
+
+# The web build (ADR 0036, docs/web.md). The window draws with WebGL2 (glow): every current
+# browser has it, the stage is drawn on the CPU there, and leaving wgpu out keeps the download
+# smaller. The browser glue is wasm-bindgen's (MIT OR Apache-2.0), already under eframe's web
+# backend.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+# Sound output in the browser (ADR 0095): cpal's Web Audio host, on the wasm-bindgen glue above
+# (Apache-2.0). The AudioContext opens on the first play, which is a click, as browsers ask.
+cpal = { git = "https://github.com/storytold/cpal", rev = "a75dc0d8110096ce65e925647a25bf90e7943047", optional = true, features = ["wasm-bindgen"] }
+# In the browser the page's language (navigator.languages) is the system's.
+sys-locale = { version = "0.3", features = ["js"] }
+web-sys = { version = "0.3", features = ["BeforeUnloadEvent", "Blob", "BlobPropertyBag", "CssStyleDeclaration", "DomRect", "DragEvent", "Document", "Element", "Event", "EventTarget", "File", "FileList", "HtmlAnchorElement", "HtmlCanvasElement", "HtmlElement", "HtmlInputElement", "KeyboardEvent", "MediaQueryList", "Navigator", "Storage", "Url", "Window", "console"] }
+
+[dev-dependencies]
+# Native GPU regression tests open an adapter outside the window event loop.
+pollster.workspace = true
+# Plug-in fixtures for the shell's plug-in tests, in WebAssembly text (Apache-2.0 WITH
+# LLVM-exception; already in the tree for the engine's tests).
+wat = "1.228"
+
+[build-dependencies]
+# Embeds the app icon in anicraft.exe on Windows (build.rs); does nothing on other targets.
+winresource = "0.1"
+
+[lints]
+workspace = true
+
+# The egui family and winit on the storytold forks craft-libs builds on (craft-libs' own
+# [patch.crates-io]): the shared Agents page and link host draw with craft-ui, which needs them.
+[patch.crates-io]
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe" }
+winit = { git = "https://github.com/storytold/winit.git", rev = "229c560b19c161fbb3799fe77c727a6c658b94e2" }
+
+# ----- build profiles: biased for disk space, then time (docs/development.md › Build footprint) --
 
 [profile.dev]
 opt-level = 1
+# File:line in backtraces and panics, without full variable debug info (a fraction of the size;
+# also keeps Windows PDBs under the LNK1140 limit).
+debug = "line-tables-only"
+# The incremental cache was ~3 GB for our crates; they rebuild from scratch in seconds.
+incremental = false
 
-[profile.dev.package.effectcraft-raster]
+[profile.dev.package."*"]
+# Dependencies: optimized once (fast app in debug builds), no debug info at all.
+opt-level = 2
+debug = false
+
+[profile.dev.build-override]
+# Build scripts and proc-macros: compile fast, no debug info.
+opt-level = 0
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+[profile.web]
+# The web editor (scripts/build-web.sh, ADR 0036): the release build optimized for size, since
+# the browser downloads and compiles the whole module before anything shows (9.1 MB, 3.3 MB
+# gzipped, against 11.3 / 4.0 MB at opt-level 3), and without the symbol names.
+inherits = "release"
+opt-level = "s"
+strip = true
+
+# ...except the CPU renderer and the geometry under it, which draw the stage there on one thread.
+[profile.web.package.anicraft-render]
 opt-level = 3
 
-[profile.dev.package.effectcraft-render]
+[profile.web.package.anicraft-geom]
 opt-level = 3
 
-[profile.dev.package.effectcraft-effects]
-opt-level = 3
-
-[profile.dev.package.effectcraft-track]
-opt-level = 3
-
-[profile.dev.package.effectcraft-path]
-opt-level = 3
+# GhostBSD ships a PulseAudio server.
+[target.'cfg(target_os = "freebsd")'.dependencies]
+cpal = { git = "https://github.com/storytold/cpal", rev = "a75dc0d8110096ce65e925647a25bf90e7943047", optional = true, features = ["pulseaudio"] }

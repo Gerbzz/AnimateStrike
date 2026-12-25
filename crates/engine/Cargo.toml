@@ -1,0 +1,48 @@
+[package]
+name = "anicraft-engine"
+description = "AniCraft L3: session, undo history, command registry and the .anicraft file format"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+anicraft-geom.workspace = true
+anicraft-doc.workspace = true
+anicraft-render.workspace = true
+anicraft-xfl.workspace = true
+# The Flash 8–CS4 era compound binary `.fla` (ADR 0120).
+anicraft-fla.workspace = true
+anicraft-svg.workspace = true
+anicraft-lottie.workspace = true
+anicraft-text.workspace = true
+anicraft-plugins.workspace = true
+craft-anicraft-format.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+rayon.workspace = true
+web-time.workspace = true
+craft-gif.workspace = true
+craft-image-codecs.workspace = true
+craft-webp.workspace = true
+regex.workspace = true
+# CSV and TSV data tables (ADR 0118).
+craft-csv.workspace = true
+# Adobe Photoshop PSD/PSB reader for Import to Stage.
+craft-psd.workspace = true
+
+[dev-dependencies]
+anicraft-xml.workspace = true
+# Packs the XFL corpus into .fla archives in tests (ADR 0054; already in the tree through xfl).
+miniz_oxide = "0.8"
+# Plug-in test fixtures written in WebAssembly text (Apache-2.0 WITH LLVM-exception).
+wat = "1.228"
+
+# Runs tests/wasm.rs inside WebAssembly, in Node (ADR 0036; MIT OR Apache-2.0).
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+
+[lints]
+workspace = true

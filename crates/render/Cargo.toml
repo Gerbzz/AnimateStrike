@@ -1,28 +1,28 @@
 [package]
-name = "effectcraft-render"
-description = "The CPU compositor: property evaluation, layer sources (solids, footage, text, shapes, precomps), masks, effects, track mattes, 2D/3D transforms, motion blur and blending"
+name = "anicraft-render"
+description = "AniCraft L2: deterministic CPU oracle renderer (analytic coverage rasterizer, paints, compositor, PNG)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+craft-lottie.workspace = true
+craft-svg.workspace = true
+craft-html.workspace = true
+anicraft-geom.workspace = true
+anicraft-doc.workspace = true
+rayon.workspace = true
+craft-image-codecs.workspace = true
+thiserror.workspace = true
+# Lottie export writes JSON.
+serde_json.workspace = true
 
 [lints]
 workspace = true
 
-[dependencies]
-effectcraft-time = { workspace = true }
-effectcraft-geom = { workspace = true }
-effectcraft-color = { workspace = true }
-effectcraft-keyframe = { workspace = true }
-effectcraft-project = { workspace = true }
-effectcraft-raster = { workspace = true }
-effectcraft-path = { workspace = true }
-effectcraft-text = { workspace = true }
-effectcraft-effects = { workspace = true }
-lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
-effectcraft-model = { workspace = true }
-kurbo = { workspace = true }
-rayon = { workspace = true }
-web-time = { workspace = true }
-serde = { workspace = true }
-log = { workspace = true }
+[dev-dependencies]
+# Runs the exported HTML player's JavaScript in tests, to compare it with the Rust player
+# (pure Rust, Unlicense OR MIT; tests only, never in the app).
+boa_engine = { version = "0.22", default-features = false }

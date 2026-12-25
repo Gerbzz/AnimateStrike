@@ -1,0 +1,29 @@
+[package]
+name = "anicraft-xfl"
+description = "AniCraft XFL/FLA import: Animate documents (DOMDocument.xml, library symbols, shape edges) into the AniCraft document model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+craft-video.workspace = true
+anicraft-geom.workspace = true
+anicraft-doc.workspace = true
+anicraft-xml.workspace = true
+# Animate's own bitmap and sound payloads in bin/*.dat (shared with the legacy importer).
+anicraft-flamedia.workspace = true
+# Lays imported text out with the fonts on this computer (ADR 0012, ADR 0014).
+anicraft-text.workspace = true
+craft-xfl.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# Synthetic Screen Video key-frame fixture compression only.
+miniz_oxide = "0.8"
+craft-image-codecs.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

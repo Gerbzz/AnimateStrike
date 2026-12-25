@@ -11,54 +11,48 @@
   </picture></a>
 </p>
 
-<p align="center"><strong>Bring a small character to life.</strong></p>
+<p align="center"><strong>2D vector animation studio in pure Rust, powered by the open-source AniCraft engine.</strong></p>
 
-AnimateStrike joins painted cels to a parented 2D rig. Set poses across a timeline, revise a short scene, keep editable project revisions, and export PNG frames.
+AnimateStrike is PWDS's native 2D vector animation studio for Windows, macOS, and Linux — built on the [storytold/anicraft](https://github.com/storytold/anicraft) (`v0.4.0`) Rust animation engine with timeline, layers, keyframes, classic/shape/motion tweens, nested symbols, bones & layer parenting, onion skinning, audio playback, GPU + analytic CPU stage rendering, and FLA/XFL/Lottie/SVG/PSD import.
 
-## Rust direction and migration status
+<p align="center">
+  <img src="docs/images/shot-1-stage.png" alt="AnimateStrike powered by AniCraft v0.4.0: stage, tools, timeline with classic tweens, and Properties panel" width="100%">
+  <br><sub><b>Studio workspace (upstream AniCraft v0.4.0 preview)</b>: stage, drawing tools, timeline with classic tweens, and Properties easing curve</sub>
+</p>
 
-- **Target:** A Rust-native 2D character-animation editor, extending the existing focused editor and selected EffectCraft components.
-- **Current implementation:** The [Cargo workspace](Cargo.toml) and [AnimateStrike entry point](apps/animatestrike/src/main.rs) are already Rust, combining the first-party character/rig workflow with selected Rust donor crates rather than the full EffectCraft application.
-- **Remaining migration:** Continue export, recovery and native-interaction work. Windows CI has now built and tested the selected standalone editor, but that does not establish interactive runtime, broad format or release acceptance.
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="SOURCE_SCOPE.md">Source scope</a> ·
+  <a href="ATTRIBUTION.md">Attribution</a> ·
+  <a href="assets/branding">Brand artwork</a>
+</p>
 
-![AnimateStrike baseline native editor showing a procedural character, parts, brush, pose controls, and timeline](docs/images/animatestrike-baseline-native.png)
+## Features
 
-*Native baseline preview from 12 October 2026, showing the original editor and its procedural three-part starter character. This remains a historical source-checkpoint image, not a new capture from the standalone build verified below. See [screenshot provenance](docs/SCREENSHOT_PROVENANCE.md).*
-
-<p align="center"><a href="#build-from-source">Build from source</a> · <a href="SOURCE_SCOPE.md">Source and test boundary</a> · <a href="apps/animatestrike/CONTROL.md">Control protocol</a> · <a href="assets/branding">Original artwork</a></p>
-
-## Paint, pose, and export
-
-### Work across cels and a rig
-
-The current editor starts with a procedural **three-part, 128 × 128, 24-frame** character. Paint and erase on held cels, choose a rig part, then key its position, rotation, or scale at a frame. Scrub the timeline to inspect the resulting motion.
-
-### Keep an editable revision
-
-The app offers eight in-memory undo/redo steps. Saving creates a new immutable `.animatestrike` revision; it does not preserve an undo journal or autosave unsaved edits. A fresh revision path and same-directory hard-link support are required.
-
-### Export the frames
-
-Export writes a sequence of PNG frames, not an encoded movie. GIF export, timing/palette handling, a six-part release template, and persistent unsaved-work recovery remain open.
-
-## Current status
-
-This is a **source-only standalone candidate**, with no installer. [Windows CI run 40127553920](https://github.com/Gerbzz/AnimateStrike/actions/runs/40127553920) passed `cargo test --locked -p animatestrike --bin animatestrike` and `cargo build --locked -p animatestrike` for source `7850b3afb7c38e3db912d691c6facaf9df816947`, subsequently merged without source changes. This verifies the selected editor's tests and build, not an interactive runtime session or every workspace package. Native pointer, keyboard-only, screen-reader, high-DPI, broad import, and other-platform acceptance remain open.
+- **Vector drawing & painting:** Pen, Subselection, Pencil, Brush, Paint Brush, Eraser, Width tool, Primitives, PolyStar, Gradient Transform, Paint Bucket, Eyedropper, Lasso / Magic Wand, and Asset Warp.
+- **Timeline & rigging:** Multi-layer timeline, keyframes, classic tweens, shape tweens with shape hints, motion tweens & motion editor, layer parenting, IK bone rigs, onion skinning, camera layer, and frame picker.
+- **Symbols & Library:** Graphic, MovieClip, and Button symbols with nested timelines, Library folders, and 9-slice scaling.
+- **Import & export:** Open `.anicraft`, Adobe Animate `.fla` / `.xfl`, Lottie `.json` / `.lottie`, SVG, PSD/PSB, bitmaps, and audio; export animated GIF, PNG sequences, SVG, Lottie, HTML5, and video.
+- **Native desktop integration:** Dedicated `%APPDATA%\AnimateStrike` settings/autosave isolation on Windows (`~/Library/Application Support/AnimateStrike` on macOS, `~/.config/animatestrike` on Linux), embedded 7-size approved AnimateStrike Windows icon, and disabled upstream auto-update checks.
 
 ## Build from source
 
-From this repository root with Rust 1.95 or newer, the intended checks are:
+Requires Rust 1.95 or newer:
 
 ```powershell
-cargo test --locked -p strike-character --lib
-cargo test --locked -p animatestrike --bin animatestrike
-cargo build --locked -p animatestrike
+cargo check --locked
+cargo build --locked --release
 ```
 
-The linked Windows run executed the second and third commands against the reduced workspace. It does not establish a separate run of the `strike-character --lib` command above. The selected EffectCraft crates, donor licenses and notices, synthetic fixtures, and seven embedded OFL fonts are included. No FilmCraft dependency is in this candidate's selected graph. [SOURCE_SCOPE.md](SOURCE_SCOPE.md) records exact provenance and the original test evidence.
+Headless CLI (`anicraft-cli`) is also included in the workspace (`crates/cli`).
 
-The new AnimateStrike app and `strike-character` crate have no selected first-party license grant. The selected EffectCraft donor code keeps its original MIT/Apache texts and asset notices; this is not a redistributable binary package. Explore the other [PWDS Strike repositories](https://github.com/Gerbzz?tab=repositories&q=Strike).
+## Provenance & licensing
+
+- Upstream animation studio engine: [`storytold/anicraft`](https://github.com/storytold/anicraft) commit `a34e95a858b1365780ff57fd7f031753dc59c7b3` (`v0.4.0`), dual-licensed `MIT OR Apache-2.0` (see [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE), [`NOTICE`](NOTICE), and [`ATTRIBUTION.md`](ATTRIBUTION.md)).
+- All upstream ArtCraft brand marks, CI workflows, agent rules, and network auto-updaters have been removed or disabled; first-party AnimateStrike/PWDS branding and manifest details are recorded in [`SOURCE_SCOPE.md`](SOURCE_SCOPE.md).
+- The previous October 2026 standalone starter checkpoint is preserved on git tag `archive/pre-20261225`.
 
 ## PWDS brand artwork
 
-The company mark in this masthead is the existing [official PWDS logo](https://github.com/Gerbzz/PWDS-Website/blob/main/public/prowebdevsolutions-logo.png), with the [official orange display asset](https://prowebdevsolutions.com/images/prowebdevsolutions-logo-orange.svg) for dark backgrounds. Any app logo above it remains the original Strike suite artwork.
+The company mark in this masthead is the [official PWDS logo](https://github.com/Gerbzz/PWDS-Website/blob/main/public/prowebdevsolutions-logo.png), with the [official orange display asset](https://prowebdevsolutions.com/images/prowebdevsolutions-logo-orange.svg) for dark backgrounds. The AnimateStrike app icon (`docs/branding/AnimateStrike.webp`, `assets/branding/AnimateStrike.png`, `assets/branding/AnimateStrike.ico`, `assets/branding/AnimateStrike-128.rgba`) is original Strike suite artwork. Explore the other [PWDS Strike repositories](https://github.com/Gerbzz?tab=repositories&q=Strike).

@@ -1,22 +1,25 @@
 [package]
-name = "effectcraft-text"
-description = "Text engine: fonts (bundled OFL + system), shaping (harfrust), bidi, line breaking, paragraph layout and glyph outlines as Bezier paths"
+name = "anicraft-text"
+description = "AniCraft text: fonts on this computer, shaping and line layout into vector outlines"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+anicraft-geom.workspace = true
+# Font discovery and style matching (also the shell's font preferences).
+fontdb.workspace = true
+# Shaping (a HarfBuzz port) and outlines/metrics: both already in the tree through egui.
+harfrust = "0.12"
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
+# The Unicode bidi algorithm (UAX #9): embedding levels, line reordering (ADR 0130).
+craft-text.workspace = true
+
+# The suite's font store folder (Fonts::get). A web page has no per-user folder, so wasm skips it.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+craft-font-catalog.workspace = true
 
 [lints]
 workspace = true
-
-[dependencies]
-effectcraft-keyframe = { workspace = true }
-kurbo = { workspace = true }
-# Font tables, glyph outlines and metrics (MIT OR Apache-2.0).
-skrifa = { workspace = true }
-# OpenType shaping (HarfBuzz port on read-fonts, MIT).
-harfrust = { workspace = true }
-# Unicode Bidirectional Algorithm (MIT OR Apache-2.0).
-unicode-bidi = "0.3.18"
-# UAX #14 line breaking (Apache-2.0).
-unicode-linebreak = "0.1.5"

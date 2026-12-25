@@ -1,17 +1,49 @@
-EffectCraft
-Copyright (c) 2026 ArtCraft Team and the EffectCraft contributors.
+AniCraft
+Copyright (c) 2026 ArtCraft Team and the AniCraft contributors.
 Licensed under the MIT License or the Apache License, Version 2.0, at your option
-(LICENSE-MIT, LICENSE-APACHE).
+(LICENSE-MIT, LICENSE-APACHE). Contributions are accepted under the same terms; the Apache
+License 2.0 includes an express patent licence from contributors (section 3).
 
-The ArtCraft name, wordmark and logos in docs/brand/ are trademarks of the ArtCraft Team. They are
-not open source and are not covered by the license above; their terms are in
-docs/brand/LICENSE-brand.txt.
+Trademarks
+
+Adobe, Adobe Animate and Flash are trademarks of Adobe Inc. AniCraft is an independent,
+clean-room project. It is not affiliated with, endorsed by or derived from Adobe. Those names
+appear only in documentation, to describe compatibility. The ArtCraft name and marks belong to
+the ArtCraft Team and are not covered by the licences above.
 
 Third-party material
 
-This product bundles third-party material under its own licenses, listed below. The per-file
-list (author, source, license) is in ATTRIBUTION.md.
+This product bundles third-party material under its own licences. The per-item list (author,
+source, licence) is in ATTRIBUTION.md, the dependency policy and audit are in
+docs/legal/compliance.md, and the licence texts that must ship with the fonts are in licenses/.
 
-Inter (assets/fonts/Inter-*.ttf) — SIL Open Font License 1.1. See assets/fonts/OFL-Inter.txt.
-Noto Serif (assets/fonts/NotoSerif-Regular.ttf) — SIL Open Font License 1.1. See assets/fonts/OFL-NotoSerif.txt.
-JetBrains Mono (assets/fonts/JetBrainsMono-Regular.ttf) — SIL Open Font License 1.1. See assets/fonts/OFL-JetBrainsMono.txt.
+UI fonts, embedded through the egui crate `epaint_default_fonts`:
+  Ubuntu Light: Ubuntu Font Licence 1.0. See licenses/fonts/UFL-1.0-Ubuntu-font.txt.
+  Hack Regular: MIT, with Bitstream Vera licence portions. See licenses/fonts/LICENSE-Hack.txt.
+  Noto Emoji: SIL Open Font License 1.1. See licenses/fonts/OFL-1.1-NotoEmoji.txt.
+  emoji-icon-font: MIT. See licenses/fonts/LICENSE-emoji-icon-font.txt.
+
+Official builds also embed, from the shared craft-fonts build input (CRAFT_FONTS_DIR):
+  Inter Regular and JetBrains Mono Regular: SIL Open Font License 1.1. Their licence texts ship
+  with the package as OFL-Inter.txt and OFL-JetBrainsMono.txt.
+
+Rust crates (about 420 across all platforms) are permissively licensed (MIT, Apache-2.0, BSD,
+ISC, Zlib, BSL-1.0, Unicode-3.0, Unlicense, 0BSD, CC0-1.0), with two exceptions that come in through
+the shared Craft libraries:
+  symphonia and its sub-crates (sound decoding): Mozilla Public License 2.0, used unmodified.
+  Their source code is at https://github.com/pdeljanov/Symphonia (see ATTRIBUTION.md).
+  jpeg-encoder (JPEG export): MIT or Apache-2.0, with portions under the IJG licence.
+  This software is based in part on the work of the Independent JPEG Group. Where a crate offers a copyleft alternative,
+AniCraft uses it under its permissive licence. Binary releases ship the full licence texts of
+all crates (see docs/legal/compliance.md, "Release checklist").
+
+FreeBSD audio uses CPAL 0.18.2 (Apache-2.0), adapted by Storytold from RustAudio/cpal,
+and pulseaudio 0.3.2 (MIT), https://github.com/colinmarc/pulseaudio-rs.
+
+Copyright 2023 Colin Marc <hi@colinmarc.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

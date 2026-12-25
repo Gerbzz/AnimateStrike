@@ -1,0 +1,143 @@
+# cargo-deny policy: every dependency must be permissively licensed, come from crates.io and
+# carry no copyleft obligation on AniCraft. Run:  cargo deny check licenses bans sources
+# (and `cargo deny check advisories` when online). See docs/legal/compliance.md.
+
+[graph]
+# Check every platform we ship (Windows, macOS, Linux, wasm), not just the host.
+all-features = false
+
+[licenses]
+# Permissive licenses only. Where a crate offers a choice ("MIT OR GPL"), cargo-deny picks the
+# permissive one; nothing in our tree is accepted under a copyleft term.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "CC0-1.0",
+]
+confidence-threshold = 0.93
+
+# Font licenses are allowed only for the crate that embeds egui's default UI fonts.
+[[licenses.exceptions]]
+crate = "epaint_default_fonts"
+allow = ["OFL-1.1", "Ubuntu-font-1.0"]
+
+# Approved for the Mozilla certificate data pulled in by the shared HTTPS updater.
+# The exception applies to this data crate and version, not application code.
+[[licenses.exceptions]]
+crate = "webpki-root-certs@=1.0.12"
+allow = ["CDLA-Permissive-2.0"]
+
+# Approved by the project lead (2026-11-17) for the shared Craft libraries: `craft-audio` decodes
+# through symphonia (MPL-2.0, file-level copyleft, used unmodified; its source is linked from
+# ATTRIBUTION.md) and `craft-image-codecs` encodes JPEG with jpeg-encoder (IJG, acknowledged in
+# NOTICE). Scoped to these crates; the allowlist above is unchanged. Raised with the shared
+# libraries team: storytold/craft-libs#2100.
+[[licenses.exceptions]]
+crate = "symphonia"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-core"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-common"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-metadata"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-bundle-flac"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-bundle-mp3"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-codec-aac"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-codec-adpcm"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-codec-alac"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-codec-pcm"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-codec-vorbis"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-format-caf"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-format-isomp4"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-format-mkv"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-format-ogg"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "symphonia-format-riff"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "jpeg-encoder"
+allow = ["IJG"]
+
+# MPL-2.0 for a third-party crate used unmodified is allowed by the Craft licence standard
+# (craft-contrib standards/licences.md, "MPL-2.0"). option-ext (a few lines extending Option) comes
+# in through `dirs`, which craft-control's agents code uses to find the Documents folder for the
+# default agent folder. Its source is linked from ATTRIBUTION.md.
+[[licenses.exceptions]]
+crate = "option-ext"
+allow = ["MPL-2.0"]
+
+[licenses.private]
+# Our own workspace crates are MIT OR Apache-2.0 (checked by `cargo deny` like any other crate).
+ignore = false
+
+[bans]
+multiple-versions = "allow"
+# Path dependencies inside the workspace have no version; that is fine for unpublished crates.
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# Shared updater implementation, pinned to a reviewed commit in Cargo.toml.
+# The egui family and winit on the storytold forks craft-libs builds on, pinned by rev in
+# Cargo.toml's [patch.crates-io].
+# craft-ai-integrations: the ArtCraft Launcher's app list, read by craft-control's agents code.
+# vectorcraft: the geometry crates craft-svg builds on (craft-libs pins them by rev).
+allow-git = ["https://github.com/storytold/cpal", "https://github.com/storytold/craft-libs", "https://github.com/storytold/craft-ai-integrations", "https://github.com/storytold/vectorcraft.git", "https://github.com/storytold/egui.git", "https://github.com/storytold/winit.git"]
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[advisories]
+# Fetched from the RustSec database when online.
+yanked = "warn"
