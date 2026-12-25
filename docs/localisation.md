@@ -21,12 +21,13 @@ plug-in names.
 
 **Preferences › Appearance › Language.** *System language* (the default) follows the
 computer's (the browser's on the web); a language this build has no catalog for falls back to
-English. A change shows at once. For one run, without saving: `anicraft --lang de`
+English. A change shows at once. For one run, without saving: `anicraft --lang sk`
 (`--lang auto`, `--lang pseudo`).
 
-Which languages a build offers depends on the catalogs it was built with (below). Today
-craft-i18n has no AniCraft catalog yet, so builds offer English, and the **pseudo-locale**
-(`--lang pseudo`; listed in Preferences in debug builds) for testing.
+Release builds use the craft-i18n revision in `craft-i18n.rev`, which includes Slovak
+(`sk`, Slovenčina) and Brazilian Portuguese (`pt-br`) alongside English. The source Flatpak
+uses the same revision. Local builds without `CRAFT_I18N_DIR` use English. The **pseudo-locale**
+(`--lang pseudo`) is listed in Preferences in debug builds for testing.
 
 ## The pseudo-locale
 
