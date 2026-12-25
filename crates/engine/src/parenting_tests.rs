@@ -407,3 +407,20 @@ fn panic_hunt_with_parented_layers() {
         }
     }
 }
+
+/// #927: a duplicated scene's parented layers follow the copy's own parent, so the copy plays
+/// as the original does.
+#[test]
+fn a_duplicated_scene_plays_parented_layers_as_the_original_does() {
+    let mut s = limbs();
+    run(&mut s, "layer.set_parent", json!({"layer": 2, "parent": 1}));
+    let original: Vec<Affine> = (0..=10).map(|f| shown(&s, 2, f)).collect();
+    run(&mut s, "scene.duplicate", json!({}));
+    let (copy_arm, copy_fore) = (s.timeline().layers[2].id, s.timeline().layers[1].id);
+    assert_eq!(s.timeline().layer(copy_fore).and_then(|l| l.rig_parent), Some(copy_arm), "parented to the copy's arm");
+    assert_eq!(s.doc.timeline(0).layer(LayerId(2)).and_then(|l| l.rig_parent), Some(LayerId(1)), "the original keeps its own");
+    // The copy starts after the first scene's 11 frames.
+    for (f, want) in original.iter().enumerate() {
+        assert!(close(shown(&s, copy_fore.0, 11 + f as u32), *want), "frame {f}");
+    }
+}

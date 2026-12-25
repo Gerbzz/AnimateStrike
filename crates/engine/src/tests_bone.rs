@@ -252,3 +252,23 @@ fn plug_ins_may_pose_armatures() {
         assert!(crate::cmds_plugin::plugin_may_call(id).is_ok(), "{id}");
     }
 }
+
+/// #927: a duplicated scene's bones join the copy's own instances: posing one there moves the
+/// copy as the same pose moves the original, and leaves the original alone.
+#[test]
+fn posing_a_bone_in_a_duplicated_scene_moves_the_copy_as_in_the_original() {
+    let (mut s, b1, _) = rigged();
+    let at = |s: &Session, frame: u32| anicraft_doc::evaluate(&s.doc, frame).items.iter().map(|i| i.transform.translation()).collect::<Vec<_>>();
+    let unposed = at(&s, 0);
+    run(&mut s, "scene.duplicate", json!({}));
+    let copy_bone = run(&mut s, "bone.info", json!({"frame": 0}))["armatures"][0]["bones"][0]["id"].as_u64().unwrap();
+    run(&mut s, "bone.pose", json!({"bone": copy_bone, "angle": 30}));
+    let copy = at(&s, 20);
+    assert_ne!(copy, unposed, "the pose moves the copy");
+    assert_eq!(at(&s, 0), unposed, "and not the original");
+    run(&mut s, "scene.select", json!({"scene": 0}));
+    run(&mut s, "bone.pose", json!({"bone": b1, "angle": 30}));
+    let original = at(&s, 0);
+    assert_eq!(copy.len(), original.len());
+    assert!(copy.iter().zip(&original).all(|(a, b)| (*a - *b).length() < 1e-3), "{copy:?} {original:?}");
+}

@@ -3,7 +3,7 @@
 
 use crate::params::*;
 use crate::{CommandSpec, EngineError, Result, Session};
-use anicraft_doc::{Element, ElementId, Keyframe, Layer, LayerId, MAX_SCENES, Scene, Timeline};
+use anicraft_doc::{Layer, LayerId, MAX_SCENES, Scene};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -79,56 +79,12 @@ fn new_scene(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(scene_json(s))
 }
 
-/// A copy of `tl` with fresh layer and element ids (ids are unique across the whole document),
-/// and mask links pointing at the copied masks.
-fn reid(s: &mut Session, tl: &Timeline) -> Timeline {
-    let map: Vec<(LayerId, LayerId)> = tl.layers.iter().map(|l| (l.id, LayerId(s.doc.alloc_id()))).collect();
-    let new_id = |old: LayerId| map.iter().find(|(o, _)| *o == old).map(|(_, n)| *n);
-    let mut layers = Vec::with_capacity(tl.layers.len());
-    for l in &tl.layers {
-        let mut copy: Layer = (**l).clone();
-        copy.id = new_id(l.id).unwrap_or(copy.id);
-        copy.parent = l.parent.and_then(new_id);
-        // Elements keep their id across a layer's keyframes (tweens pair them), so map per layer.
-        let mut emap: Vec<(ElementId, ElementId)> = Vec::new();
-        copy.keyframes = l
-            .keyframes
-            .iter()
-            .map(|k| {
-                let mut nk: Keyframe = (**k).clone();
-                nk.elements = k
-                    .elements
-                    .iter()
-                    .map(|e| {
-                        let id = match emap.iter().find(|(o, _)| *o == e.id) {
-                            Some((_, n)) => *n,
-                            None => {
-                                let n = ElementId(s.doc.alloc_id());
-                                emap.push((e.id, n));
-                                n
-                            }
-                        };
-                        Arc::new(Element { id, ..(**e).clone() })
-                    })
-                    .collect();
-                if let Some(m) = nk.motion.as_mut()
-                    && let Some((_, n)) = emap.iter().find(|(o, _)| *o == m.target)
-                {
-                    m.target = *n;
-                }
-                Arc::new(nk)
-            })
-            .collect();
-        layers.push(Arc::new(copy));
-    }
-    Timeline { layers }
-}
-
 fn duplicate_scene(s: &mut Session, p: &Value) -> Result<Value> {
     check_room(s)?;
     let i = target_scene(s, p)?;
     let Some(src) = s.doc.scenes.get(i).cloned() else { return Err(EngineError::State("no such scene".into())) };
-    let timeline = reid(s, &src.timeline);
+    // New layer and element ids; bone ends, layer parenting and motion targets follow them.
+    let timeline = anicraft_doc::library::fresh_ids(&src.timeline, &mut || s.doc.alloc_id());
     let name = unused_name(s, &format!("{} copy", src.name));
     s.doc.scenes.insert(i + 1, Arc::new(Scene { name, timeline, guides: src.guides.clone() }));
     open_scene(s, i + 1);

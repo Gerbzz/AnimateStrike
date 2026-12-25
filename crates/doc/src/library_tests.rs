@@ -193,3 +193,24 @@ fn folder_contents_reach_every_depth() {
     assert!(d.library_children(None).starts_with(&[LibraryEntry::Folder(a), LibraryEntry::Folder(c)]));
     assert!(!d.library_children(None).contains(&LibraryEntry::Item(ball)));
 }
+
+/// #927: a duplicated symbol's parented layers follow the copy's own layers; a parent that
+/// wasn't copied is kept.
+#[test]
+fn a_duplicate_keeps_its_layer_parenting() {
+    let mut d = sample::demo();
+    let star = sym(&d, "Star");
+    let mut upper = Layer::new(LayerId(d.alloc_id()), "upper");
+    upper.rig_parent = Some(LayerId(u64::MAX));
+    let mut lower = Layer::new(LayerId(d.alloc_id()), "lower");
+    lower.rig_parent = Some(upper.id);
+    if let Some(s) = d.library.iter_mut().find(|s| s.id == star) {
+        Arc::make_mut(s).timeline.layers = vec![Arc::new(upper), Arc::new(lower)];
+    }
+    let copy = d.duplicate_symbol(star, "Star copy".into()).unwrap();
+    let layers = &d.symbol(copy).unwrap().timeline.layers;
+    let (u, l) = (&layers[0], &layers[1]);
+    assert_ne!(u.id, d.symbol(star).unwrap().timeline.layers[0].id);
+    assert_eq!(l.rig_parent, Some(u.id), "the lower copy follows the upper copy");
+    assert_eq!(u.rig_parent, Some(LayerId(u64::MAX)), "a parent outside the copy stays");
+}
