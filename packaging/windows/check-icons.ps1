@@ -13,7 +13,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$Ico = Join-Path (Join-Path (Join-Path $Root 'assets') 'app-icon') 'anicraft.ico'
+$Ico = Join-Path (Join-Path (Join-Path $Root 'assets') 'branding') 'AnimateStrike.ico'
 if (-not (Test-Path -LiteralPath $Ico)) { throw "The app icon $Ico is missing." }
 
 [xml] $Wxs = Get-Content -LiteralPath $WxsPath -Raw

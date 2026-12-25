@@ -516,7 +516,7 @@ pub fn status_bar(app: &mut App, ui: &mut egui::Ui) {
                     ui.add_space(12.0);
                 } else if status.port.is_some() {
                     ui.label(text(Type::Label, tr!("AI agents on")).color(T.text_faint))
-                        .on_hover_text(tr!("AI agents can edit this document while you let them (Preferences › Agents, or the ArtCraft Launcher's Settings › AI agents with the suite's AI-MCP flag). Their edits appear here at once and undo like your own. Only programs on this computer can connect."));
+                        .on_hover_text(tr!("AI agents can edit this document while you let them (Preferences › Agents, or the PWDS Strike Launcher's Settings › AI agents with the suite's AI-MCP flag). Their edits appear here at once and undo like your own. Only programs on this computer can connect."));
                     ui.add_space(12.0);
                 }
             }

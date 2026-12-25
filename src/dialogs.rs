@@ -743,7 +743,7 @@ fn preferences(app: &mut App, ctx: &egui::Context) {
                         form_row(ui, LW, tr!("AI agents"), |ui| {
                             ui.vertical(|ui| {
                                 if mcp_flag {
-                                    ui.add(egui::Label::new(text(Type::Body, tr!("The ArtCraft Launcher's switch decides whether AI agents may use AniCraft (Settings › AI agents)."))).wrap());
+                                    ui.add(egui::Label::new(text(Type::Body, tr!("The PWDS Strike Launcher's switch decides whether AI agents may use AnimateStrike (Settings › AI agents)."))).wrap());
                                 } else {
                                     let mut on = allowed;
                                     crate::theme::checkbox(ui, &mut on, text(Type::Body, tr!("Let AI agents use this window")));

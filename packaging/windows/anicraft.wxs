@@ -6,8 +6,8 @@
   uses them to find the installed copy on upgrade.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
-  <Package Name="AniCraft" Manufacturer="Learning Machines LLC" Version="$(var.Version)" UpgradeCode="95D4D208-47EF-42CD-9127-28D9A7BA88A2" Scope="perUserOrMachine" Compressed="yes" Language="1033">
-    <SummaryInformation Description="AniCraft 2D animation studio" Manufacturer="Learning Machines LLC" />
+  <Package Name="AniCraft" Manufacturer="PWDS" Version="$(var.Version)" UpgradeCode="95D4D208-47EF-42CD-9127-28D9A7BA88A2" Scope="perUserOrMachine" Compressed="yes" Language="1033">
+    <SummaryInformation Description="AnimateStrike 2D animation studio" Manufacturer="PWDS" />
     <?include $(sys.SOURCEFILEDIR)install-policy.wxi?>
     <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other
          (MSI versions are numeric, so 0.2.0-rc.1 and 0.2.0-rc.2 are both 0.2.0). -->
@@ -18,9 +18,9 @@
          an .exe icon identifier (ICE50), even when the source is an ICO. -->
     <Icon Id="AnicraftIcon.exe" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="AnicraftIcon.exe" />
-    <Property Id="ARPURLINFOABOUT" Value="https://getartcraft.com/apps/anicraft" />
-    <Property Id="ARPURLUPDATEINFO" Value="https://getartcraft.com/apps/anicraft" />
-    <Property Id="ARPHELPLINK" Value="https://github.com/storytold/AniCraft/issues" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Gerbzz/AnimateStrike" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/Gerbzz/AnimateStrike/releases" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Gerbzz/AnimateStrike/issues" />
 
     <StandardDirectory Id="ProgramFiles6432Folder">
       <Directory Id="CraftSuiteFolder" Name="ArtCraft">

@@ -1,0 +1,27 @@
+{
+  "id": "animatestrike",
+  "name": "AnimateStrike",
+  "repo": "Gerbzz/AnimateStrike",
+  "publisher": "PWDS",
+  "category": "Animation",
+  "lane": "bucket_a",
+  "upstream": "storytold/anicraft",
+  "upstream_commit": "a34e95a858b1365780ff57fd7f031753dc59c7b3",
+  "version": "0.4.0",
+  "bundle_id": "com.pwds.animatestrike",
+  "stack": "rust-egui-wgpu",
+  "binary_name": "anicraft.exe",
+  "cli_binary_name": "anicraft-cli.exe",
+  "portable_zip_pattern": "AnimateStrike-windows-x64.zip",
+  "appdata_dir": "%APPDATA%\\AnimateStrike",
+  "localappdata_dir": "%LOCALAPPDATA%\\AnimateStrike",
+  "release_workflow": ".github/workflows/release-windows.yml",
+  "file_associations": [
+    ".anicraft",
+    ".fla",
+    ".xfl",
+    ".lottie",
+    ".svg",
+    ".psd"
+  ]
+}

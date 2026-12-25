@@ -4,7 +4,7 @@ use craft_update::{App, Http, Paths, Platform, Release, Stop, self_update};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 // i18n-exempt: stable release identity, not interface text.
-pub const APP: App = App::new("anicraft", "AniCraft", "Animation", "storytold/anicraft");
+pub const APP: App = App::new("animatestrike", "AnimateStrike", "Animation", "Gerbzz/AnimateStrike");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A pinned, nightly, or unknown launcher choice must never be replaced by a stable update.
@@ -12,12 +12,12 @@ fn stable_choice() -> Result<(), String> {
     // The Nightly build's version is the Launcher's alone (`docs/nightly-release-preparation.md`),
     // so its own updates are off whatever the pins say: it never reads the shared pins store.
     if !crate::platform::stable_services_allowed() {
-        return Err(tr!("AniCraft Nightly is updated by ArtCraft Launcher. Change its version there.").into());
+        return Err(tr!("AnimateStrike Nightly is updated by PWDS Strike Launcher. Change its version there.").into());
     }
     if Pins::load_default().choice(APP.id) == Choice::Stable {
         Ok(())
     } else {
-        Err(tr!("ArtCraft Launcher manages this app's version. Change its version there.").into())
+        Err(tr!("PWDS Strike Launcher manages this app's version. Change its version there.").into())
     }
 }
 
@@ -82,7 +82,7 @@ impl Updates {
         }
         self.check_using(ctx, || {
             let result = stable_choice()
-                .and_then(|()| Http::new(concat!("AniCraft/", env!("CARGO_PKG_VERSION"))))
+                .and_then(|()| Http::new(concat!("AnimateStrike/", env!("CARGO_PKG_VERSION"))))
                 .and_then(|http| craft_update::check_for_update(&APP, &http, VERSION).map_err(|e| e.to_string()));
             let installable = result
                 .as_ref()
@@ -122,7 +122,7 @@ impl Updates {
             let install = self_update::current(&APP)
                 .ok_or(tr!("This installation is managed externally. Update it with its package manager or open Releases."))?;
             let platform = Platform::current().ok_or(tr!("No installer is available for this platform."))?;
-            let http = Http::new(concat!("AniCraft/", env!("CARGO_PKG_VERSION")))?;
+            let http = Http::new(concat!("AnimateStrike/", env!("CARGO_PKG_VERSION")))?;
             let paths = Paths::for_app(&APP)?;
             self_update::prepare_update(
                 &APP,
@@ -218,7 +218,7 @@ impl Updates {
                 .default_width(440.0)
                 .max_width((ctx.content_rect().width() - 32.0).max(160.0))
                 .show(ctx, |ui| {
-                    ui.label(tr!("AniCraft {version}", version = VERSION));
+                    ui.label(tr!("AnimateStrike {version}", version = VERSION));
                     ui.label(&self.message);
                     if !safe_to_install && self.release.is_some() {
                         ui.label(tr!("Save your work and stop running tasks before installing an update."));
@@ -334,7 +334,7 @@ mod tests {
             tx.send(reply).expect("receiver");
             updates.worker = Some(rx);
             draw(&mut updates, true, false);
-            assert!(updates.message.contains("ArtCraft Launcher"));
+            assert!(updates.message.contains("PWDS Strike Launcher"));
             assert!(updates.release.is_none());
             assert!(!updates.installable);
             assert!(finish_helper().is_none());

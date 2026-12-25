@@ -11,7 +11,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 # An application, not a library: not published to crates.io.
 publish = false
-repository = "https://github.com/storytold/AniCraft"
+repository = "https://github.com/Gerbzz/AnimateStrike"
 rust-version = "1.95"
 
 [workspace.dependencies]

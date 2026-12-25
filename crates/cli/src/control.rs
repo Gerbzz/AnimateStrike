@@ -49,17 +49,17 @@ pub const PORT_ENV: &str = "ANICRAFT_CONTROL_PORT";
 /// The file the app writes in the settings folder while its control port is open.
 pub const CONTROL_FILE: &str = "control.json";
 
-/// AniCraft's settings folder: %APPDATA%\AniCraft, ~/Library/Application Support/AniCraft, or
-/// $XDG_CONFIG_HOME/anicraft (default ~/.config/anicraft). The shell's `platform::config_dir`
+/// AnimateStrike's settings folder: %APPDATA%\AnimateStrike, ~/Library/Application Support/AnimateStrike, or
+/// $XDG_CONFIG_HOME/animatestrike (default ~/.config/animatestrike). The shell's `platform::config_dir`
 /// owns this rule; a shell test keeps the two the same (this crate can't use the shell).
 pub fn settings_dir() -> Option<PathBuf> {
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     if cfg!(windows) {
-        env("APPDATA").map(|p| p.join("AniCraft"))
+        env("APPDATA").map(|p| p.join("AnimateStrike"))
     } else if cfg!(target_os = "macos") {
-        env("HOME").map(|p| p.join("Library").join("Application Support").join("AniCraft"))
+        env("HOME").map(|p| p.join("Library").join("Application Support").join("AnimateStrike"))
     } else {
-        env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config"))).map(|p| p.join("anicraft"))
+        env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config"))).map(|p| p.join("animatestrike"))
     }
 }
 

@@ -190,14 +190,14 @@ fn plain_mcp_with_ai_agents_on_starts_without_roots_and_touches_no_file() {
     assert_eq!(got.status.code(), Some(2), "{}", String::from_utf8_lossy(&got.stderr));
 }
 
-/// AniCraft's settings folder for a binary run with [`isolated`] in `dir`.
+/// AnimateStrike's settings folder for a binary run with [`isolated`] in `dir`.
 fn settings_dir(dir: &std::path::Path) -> std::path::PathBuf {
     if cfg!(windows) {
-        dir.join("AniCraft")
+        dir.join("AnimateStrike")
     } else if cfg!(target_os = "macos") {
-        dir.join("Library").join("Application Support").join("AniCraft")
+        dir.join("Library").join("Application Support").join("AnimateStrike")
     } else {
-        dir.join("anicraft")
+        dir.join("animatestrike")
     }
 }
 

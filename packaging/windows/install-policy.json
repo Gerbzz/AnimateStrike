@@ -5,7 +5,7 @@
   "sources": [
     "anicraft.wxs"
   ],
-  "icon": "assets/app-icon/anicraft.ico",
+  "icon": "assets/branding/AnimateStrike.ico",
   "localization": [
     "anicraft.en-us.wxl"
   ],
