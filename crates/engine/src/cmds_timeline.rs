@@ -17,9 +17,9 @@ pub fn specs() -> Vec<CommandSpec> {
         c("timeline.move_keyframes", "Move Keyframes", "", None, "{layer? | layers?: [..], from, to?, by, layer_by? (rows down; negative = up)}", true, move_keyframes),
         c("timeline.move_spans", "Move Spans", "", None, "{layer? | layers?: [..], from, to?, by, layer_by? (rows down; negative = up), copy?: true (Alt-drag: the frames stay where they were too)}: the spans starting in from..=to move whole, keeping their lengths and tweens (as dragging a tween span in Animate), replacing what they land on; the frames they leave are empty", true, move_spans),
         c("timeline.create_motion_tween", "Create Motion Tween", "Insert", None, "{layer?, frame?, kind?: graphic|movie_clip|button (default: graphic)} (raw artwork or bitmaps or groups or several objects on the key become one symbol and report it; a one-frame span grows to a second)", true, crate::cmds_motion::create),
-        c("timeline.create_tween", "Create Classic Tween", "Insert", None, "{layer?, frame?, easing? (as timeline.set_easing takes it)}", true, create_tween),
-        c("timeline.create_shape_tween", "Create Shape Tween", "Insert", None, "{layer?, frame?, easing? (as timeline.set_easing takes it)}", true, create_shape_tween),
-        c("timeline.remove_tween", "Remove Tween", "Insert", None, "{layer?, frame?} (a motion tween leaves its object as it is on the first frame)", true, remove_tween),
+        c("timeline.create_tween", "Create Classic Tween", "Insert", None, "{layer? | layers?: [..], frame?, count?, easing? (as timeline.set_easing takes it)}", true, create_tween),
+        c("timeline.create_shape_tween", "Create Shape Tween", "Insert", None, "{layer? | layers?: [..], frame?, count?, easing? (as timeline.set_easing takes it)}", true, create_shape_tween),
+        c("timeline.remove_tween", "Remove Tween", "Insert", None, "{layer? | layers?: [..], frame?, count?} (a motion tween leaves its object as it is on the first frame)", true, remove_tween),
         c("timeline.set_easing", "Set Tween Easing", "", None, "{easing: a preset name (Linear, QuadIn … ElasticInOut) | {classic: -100..100} | {bezier: [x1, y1, x2, y2]} | {custom: {points: [..]} | [[x, y], ..]} | {saved: name} | {plugin: id, ease: id} (an ease plug-in's; the tween keeps its sampled curve), group?: all|position|rotation|scale|color|filters (classic tweens: that property group's own ease), layer?, frame?}", true, set_easing),
         c("timeline.set_orient", "Orient to Path", "", None, "{orient: bool, layer?, frame?}", true, set_orient),
         c(
@@ -782,12 +782,10 @@ fn create_shape_tween(s: &mut Session, p: &Value) -> Result<Value> {
     tween_of_kind(s, p, TweenKind::Shape)
 }
 
-fn tween_of_kind(s: &mut Session, p: &Value, kind: TweenKind) -> Result<Value> {
-    let given = opt_easing_in(s, p, "easing")?;
-    let k = keyframe_mut(s, p)?;
+fn apply_tween(k: &mut Keyframe, kind: TweenKind, given: Option<&anicraft_doc::Easing>) -> String {
     // Switching kinds keeps the easing the span already had, unless one is given; a classic
     // tween keeps its property groups' eases (a shape tween has one ease, as in Animate).
-    let easing = given.unwrap_or_else(|| k.tween.as_ref().map(|t| t.easing.clone()).unwrap_or_default());
+    let easing = given.cloned().unwrap_or_else(|| k.tween.as_ref().map(|t| t.easing.clone()).unwrap_or_default());
     let orient = k.tween.as_ref().is_some_and(|t| t.orient);
     let keep_area = k.tween.as_ref().is_some_and(|t| t.keep_area);
     let groups = if kind == TweenKind::Classic { k.tween.as_ref().map(|t| t.groups.clone()).unwrap_or_default() } else { Vec::new() };
@@ -799,16 +797,101 @@ fn tween_of_kind(s: &mut Session, p: &Value, kind: TweenKind) -> Result<Value> {
     if kind != TweenKind::Shape {
         k.hints.clear();
     }
-    let kind = if kind == TweenKind::Shape { "shape" } else { "classic" };
-    Ok(json!({"tween": k.start, "easing": label, "kind": kind}))
+    label
 }
 
-fn remove_tween(s: &mut Session, p: &Value) -> Result<Value> {
-    let k = keyframe_mut(s, p)?;
+fn is_range(p: &Value) -> bool {
+    !matches!(p.get("layers"), None | Some(Value::Null)) || !matches!(p.get("count"), None | Some(Value::Null))
+}
+
+fn tween_range(s: &Session, p: &Value) -> Result<(u32, u32)> {
+    let (_, frame) = target(s, p)?;
+    // A frame selection can span the whole timeline, and the loop below scans keyframes, not
+    // frames: the count is bounded by the timeline length, not by insertion's 10,000 cap.
+    let count = opt_u32(p, "count")?.unwrap_or(1);
+    if !(1..=MAX_FRAME + 1).contains(&count) {
+        return Err(EngineError::Param(format!("param 'count' must be between 1 and {}", MAX_FRAME + 1)));
+    }
+    Ok((frame, frame.saturating_add(count.saturating_sub(1))))
+}
+
+fn clear_tween(k: &mut Keyframe) {
     k.tween = None;
     k.hints.clear();
     crate::cmds_motion::bake_first_frame(k);
-    Ok(json!({"removed": k.start}))
+}
+
+fn tween_of_kind(s: &mut Session, p: &Value, kind: TweenKind) -> Result<Value> {
+    let given = opt_easing_in(s, p, "easing")?;
+    let kind_name = if kind == TweenKind::Shape { "shape" } else { "classic" };
+    if !is_range(p) {
+        let k = keyframe_mut(s, p)?;
+        let start = k.start;
+        let label = apply_tween(k, kind, given.as_ref());
+        return Ok(json!({"tween": start, "easing": label, "kind": kind_name}));
+    }
+    let (frame, last) = tween_range(s, p)?;
+    let mut tweened = 0usize;
+    let mut first_start = None;
+    let mut first_label = None;
+    for id in target_layers(s, p)? {
+        let layer = s.layer_mut(Some(id))?;
+        let indices: Vec<usize> = layer.keyframes.iter().enumerate().filter(|(_, k)| k.start <= last && k.end() > frame).map(|(i, _)| i).collect();
+        for i in indices {
+            if let Some(k) = layer.keyframe_mut(i) {
+                let label = apply_tween(k, kind, given.as_ref());
+                first_start.get_or_insert(k.start);
+                first_label.get_or_insert(label);
+                tweened += 1;
+            }
+        }
+    }
+    let Some(start) = first_start else {
+        return Err(EngineError::State("no keyframe in the selected frames to tween".into()));
+    };
+    let label = first_label.unwrap_or_else(|| anicraft_doc::Easing::default().label());
+    Ok(json!({"tween": start, "tweened": tweened, "easing": label, "kind": kind_name}))
+}
+
+fn remove_tween(s: &mut Session, p: &Value) -> Result<Value> {
+    if !is_range(p) {
+        let k = keyframe_mut(s, p)?;
+        let start = k.start;
+        clear_tween(k);
+        return Ok(json!({"removed": start}));
+    }
+    let (frame, last) = tween_range(s, p)?;
+    let mut removed_count = 0usize;
+    let mut first_start = None;
+    for id in target_layers(s, p)? {
+        let indices: Vec<usize> = s
+            .timeline()
+            .layer(id)
+            .map(|l| {
+                l.keyframes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, k)| k.start <= last && k.end() > frame && (k.tween.is_some() || k.motion.is_some()))
+                    .map(|(i, _)| i)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if indices.is_empty() {
+            continue;
+        }
+        let layer = s.layer_mut(Some(id))?;
+        for i in indices {
+            if let Some(k) = layer.keyframe_mut(i) {
+                clear_tween(k);
+                first_start.get_or_insert(k.start);
+                removed_count += 1;
+            }
+        }
+    }
+    let Some(start) = first_start else {
+        return Err(EngineError::State("no tween in the selected frames to remove".into()));
+    };
+    Ok(json!({"removed": start, "removed_count": removed_count}))
 }
 
 fn set_easing(s: &mut Session, p: &Value) -> Result<Value> {

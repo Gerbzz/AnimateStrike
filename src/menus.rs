@@ -499,7 +499,12 @@ pub(crate) fn enabled(app: &App, id: &str) -> bool {
         "tween.clear_hints" => app.s.active_layer().and_then(|l| l.hint_tween_at(app.s.frame).and_then(|(i, _)| l.keyframes.get(i))).is_some_and(|k| !k.hints.is_empty()),
         // With no frame selection it removes the frame at the playhead on every layer.
         "timeline.remove_frame" if app.frame_sel.is_none() => app.s.timeline().layers.iter().any(|l| l.end_frame() > app.s.frame),
-        "timeline.remove_frame" | "timeline.create_tween" | "timeline.create_shape_tween" => app.s.active_layer().is_some_and(|l| l.keyframe_at(app.s.frame).is_some()),
+        "timeline.remove_frame" => app.s.active_layer().is_some_and(|l| l.keyframe_at(app.s.frame).is_some()),
+        "timeline.create_tween" | "timeline.create_shape_tween" => crate::timeline::range_params(app).is_some() || app.s.active_layer().is_some_and(|l| l.keyframe_at(app.s.frame).is_some()),
+        "timeline.remove_tween" => match app.frame_sel {
+            Some(sel) => sel.has_tweens(&app.s.timeline().layers),
+            None => app.s.active_layer().and_then(|l| l.keyframe_at(app.s.frame)).is_some_and(|k| k.tween.is_some() || k.motion.is_some()),
+        },
         _ => true,
     }
 }

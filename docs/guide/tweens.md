@@ -28,13 +28,15 @@ A classic tween runs from one keyframe to the next.
    a symbol).
 2. Go to a later frame and press **F6** to make a keyframe there.
 3. Move, scale, rotate or fade the object on the new keyframe.
-4. Click a frame in the span between them and choose **Insert › Create Classic Tween**.
+4. Click a frame in the span between them and choose **Insert › Create Classic Tween**. With
+   frames selected across several layers, AniCraft tweens each layer's spans in the selection.
 
 Play it with **Enter**. If you change the object on a frame in the middle of a classic tween,
 AniCraft adds a keyframe there for you.
 
-To take a tween away, choose **Insert › Remove Tween**. The frames keep the first keyframe's
-artwork.
+To take a tween away, choose **Insert › Remove Tween**. With frames selected across several
+layers, AniCraft removes tweens from every selected layer that has one in the selection and
+leaves the others unchanged. The frames keep the first keyframe's artwork.
 
 ### Squash and stretch that keeps its area
 
@@ -119,7 +121,8 @@ built quite differently (one blob into two, for example).
 
 1. Draw a shape on a keyframe. Use plain shapes, not symbols.
 2. Make a blank keyframe later on (**F7**) and draw a different shape there.
-3. Click a frame between them and choose **Insert › Create Shape Tween**.
+3. Click a frame between them and choose **Insert › Create Shape Tween**. With frames selected
+   across several layers, each layer's spans in the selection become shape tweens.
 
 Fills, strokes, gradients and stroke widths blend as the shape changes. To switch a span between
 a classic and a shape tween, use the tween menu in the timeline header or **Properties › Frame ›

@@ -237,3 +237,247 @@ fn keyframe_stepping_follows_the_active_layer_or_every_layer_and_stops_at_the_en
     assert!(s.execute("timeline.next_keyframe", &json!({"layer": folder})).is_err());
     assert_eq!(go(&mut s, "timeline.next_keyframe", json!({"all_layers": true})), 5);
 }
+
+/// #985: Create Classic Tween and Create Shape Tween act on every selected layer whose span
+/// meets the selected frames, skipping folders and layers with no keyframe in range, in one
+/// undo step.
+#[test]
+fn create_tween_over_range_tweens_every_selected_layer() {
+    let mut s = Session::default();
+    let a = s.layer;
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 10}));
+
+    let b = LayerId(run(&mut s, "layer.new", json!({}))["layer"].as_u64().unwrap());
+    s.layer = b;
+    s.set_frame(0);
+    run(&mut s, "draw.rect", json!({"x": 40, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": b.0, "frame": 10}));
+
+    // Third layer only has frame 0 (empty at frames 1..); plus a folder.
+    let empty = layer_with(&mut s, &[(0, 1)]);
+    let folder = LayerId(run(&mut s, "layer.new_folder", json!({"wrap": false}))["layer"].as_u64().unwrap());
+
+    let tween_kind = |s: &Session, id: LayerId, idx: usize| s.timeline().layer(id).unwrap().keyframes[idx].tween.as_ref().map(|t| t.kind);
+    let before = s.doc.clone();
+
+    // Selecting frames 3..=5 (inside both 0..10 spans, not covering them whole) tweens both
+    // artwork layers, skips the empty layer and ignores the folder.
+    let v = run(&mut s, "timeline.create_tween", json!({"layers": [a.0, b.0, empty.0, folder.0], "frame": 3, "count": 3}));
+    assert_eq!(v["tweened"], json!(2));
+    assert_eq!(v["tween"], json!(0));
+    assert_eq!(v["kind"], json!("classic"));
+    assert_eq!(v["easing"], json!("Linear"));
+    assert_eq!(tween_kind(&s, a, 0), Some(anicraft_doc::TweenKind::Classic));
+    assert_eq!(tween_kind(&s, a, 1), None, "keyframe at 10 is outside frames 3..=5");
+    assert_eq!(tween_kind(&s, b, 0), Some(anicraft_doc::TweenKind::Classic));
+    assert_eq!(tween_kind(&s, b, 1), None);
+    assert_eq!(tween_kind(&s, empty, 0), None, "layer with no keyframe in 3..=5 is skipped");
+
+    // One undo restores every layer.
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc, before, "one undo restores both layers");
+
+    // A range with no eligible keyframe on any target layer errors and changes nothing.
+    let err = s.execute("timeline.create_tween", &json!({"layers": [empty.0, folder.0], "frame": 3, "count": 3})).unwrap_err();
+    assert!(matches!(err, EngineError::State(_)), "expected state error, got {err:?}");
+    assert_eq!(s.doc, before, "a refused range tween changes nothing");
+
+    // A range covering two spans on one layer tweens both.
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 5}));
+    let v = run(&mut s, "timeline.create_tween", json!({"layer": a.0, "frame": 3, "count": 5}));
+    assert_eq!(v["tweened"], json!(2));
+    assert_eq!(tween_kind(&s, a, 0), Some(anicraft_doc::TweenKind::Classic));
+    assert_eq!(tween_kind(&s, a, 1), Some(anicraft_doc::TweenKind::Classic));
+    assert_eq!(tween_kind(&s, a, 2), None, "keyframe at 10 is outside frames 3..=7");
+}
+
+#[test]
+fn create_tween_over_a_range_longer_than_ten_thousand_frames() {
+    let mut s = Session::default();
+    let a = s.layer;
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 12_000}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 12_005}));
+    let tween_kind = |s: &Session, idx: usize| s.timeline().layer(a).unwrap().keyframes[idx].tween.as_ref().map(|t| t.kind);
+
+    // A 12,001-frame selection is above insertion's 10,000 cap but inside the timeline.
+    let v = run(&mut s, "timeline.create_tween", json!({"layers": [a.0], "frame": 0, "count": 12_001}));
+    assert_eq!(v["tweened"], json!(2));
+    assert_eq!(tween_kind(&s, 0), Some(anicraft_doc::TweenKind::Classic));
+
+    // Past the timeline length is still refused.
+    let err = s.execute("timeline.create_shape_tween", &json!({"layers": [a.0], "frame": 0, "count": crate::MAX_FRAME + 2})).unwrap_err();
+    assert!(matches!(err, EngineError::Param(_)), "expected param error, got {err:?}");
+}
+
+#[test]
+fn create_shape_tween_over_range_tweens_every_selected_layer_and_clears_hints_on_classic() {
+    let mut s = Session::default();
+    let a = s.layer;
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_blank_keyframe", json!({"layer": a.0, "frame": 10}));
+    s.set_frame(10);
+    run(&mut s, "draw.ellipse", json!({"x": 100, "y": 0, "w": 20, "h": 20}));
+
+    let b = LayerId(run(&mut s, "layer.new", json!({}))["layer"].as_u64().unwrap());
+    s.layer = b;
+    s.set_frame(0);
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 40, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_blank_keyframe", json!({"layer": b.0, "frame": 10}));
+    s.set_frame(10);
+    run(&mut s, "draw.ellipse", json!({"x": 100, "y": 40, "w": 20, "h": 20}));
+
+    let before = s.doc.clone();
+    let v = run(&mut s, "timeline.create_shape_tween", json!({"layers": [a.0, b.0], "frame": 4, "count": 2, "easing": "QuadIn"}));
+    assert_eq!(v["tweened"], json!(2));
+    assert_eq!(v["tween"], json!(0));
+    assert_eq!(v["kind"], json!("shape"));
+    assert_eq!(v["easing"], json!("Quad In"));
+    for id in [a, b] {
+        let t = s.timeline().layer(id).unwrap().keyframes[0].tween.as_ref().expect("shape tween");
+        assert_eq!(t.kind, anicraft_doc::TweenKind::Shape);
+        assert_eq!(t.easing, anicraft_doc::Easing::QuadIn);
+    }
+
+    // Add shape hints to both layers, then switch both back to classic tween over the range:
+    // hints are cleared on both layers, matching the single-layer case.
+    for id in [a, b] {
+        s.layer = id;
+        s.set_frame(0);
+        run(&mut s, "tween.add_hint", json!({}));
+        assert_eq!(s.timeline().layer(id).unwrap().keyframes[0].hints.len(), 1);
+    }
+    let v = run(&mut s, "timeline.create_tween", json!({"layers": [a.0, b.0], "frame": 4, "count": 2}));
+    assert_eq!(v["tweened"], json!(2));
+    assert_eq!(v["kind"], json!("classic"));
+    for id in [a, b] {
+        let k = &s.timeline().layer(id).unwrap().keyframes[0];
+        assert_eq!(k.tween.as_ref().map(|t| t.kind), Some(anicraft_doc::TweenKind::Classic));
+        assert!(k.hints.is_empty(), "switching to classic clears shape hints on layer {}", id.0);
+    }
+
+    // Undoing the classic switch restores shape tweens and hints; undoing again to before.
+    run(&mut s, "edit.undo", json!({}));
+    for id in [a, b] {
+        let k = &s.timeline().layer(id).unwrap().keyframes[0];
+        assert_eq!(k.tween.as_ref().map(|t| t.kind), Some(anicraft_doc::TweenKind::Shape));
+        assert_eq!(k.hints.len(), 1);
+    }
+    // Undo the two hint additions and the initial shape tween creation.
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc, before);
+}
+
+#[test]
+fn create_tween_single_layer_keeps_its_result_json() {
+    let mut s = Session::default();
+    let a = s.layer;
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 10}));
+
+    let v = run(&mut s, "timeline.create_tween", json!({"layer": a.0, "frame": 3}));
+    assert_eq!(v, json!({"tween": 0, "easing": "Linear", "kind": "classic"}));
+
+    let v = run(&mut s, "timeline.create_shape_tween", json!({"layer": a.0, "frame": 3, "easing": "QuadOut"}));
+    assert_eq!(v, json!({"tween": 0, "easing": "Quad Out", "kind": "shape"}));
+}
+
+/// #985: Remove Tween acts on every selected layer whose span in range has a tween (classic,
+/// shape or motion), leaving untweened layers, out-of-range spans and folders alone, in one
+/// undo step.
+#[test]
+fn remove_tween_over_range_removes_tweens_from_every_selected_layer() {
+    let mut s = Session::default();
+    let a = s.layer;
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 10}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 15}));
+    run(&mut s, "timeline.create_tween", json!({"layer": a.0, "frame": 0}));
+    run(&mut s, "timeline.create_tween", json!({"layer": a.0, "frame": 10}));
+
+    let b = LayerId(run(&mut s, "layer.new", json!({}))["layer"].as_u64().unwrap());
+    s.layer = b;
+    s.set_frame(0);
+    run(&mut s, "draw.rect", json!({"x": 40, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_blank_keyframe", json!({"layer": b.0, "frame": 10}));
+    s.set_frame(10);
+    run(&mut s, "draw.ellipse", json!({"x": 100, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.create_shape_tween", json!({"layer": b.0, "frame": 0}));
+    s.set_frame(0);
+    run(&mut s, "tween.add_hint", json!({}));
+
+    let m = LayerId(run(&mut s, "layer.new", json!({}))["layer"].as_u64().unwrap());
+    s.layer = m;
+    s.set_frame(0);
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 40, "w": 20, "h": 20}));
+    run(&mut s, "timeline.create_motion_tween", json!({"layer": m.0, "frame": 0}));
+    run(&mut s, "motion.set_key", json!({"layer": m.0, "property": "x", "frame": 0, "value": 50}));
+    run(&mut s, "motion.set_key", json!({"layer": m.0, "property": "x", "frame": 10, "value": 150}));
+
+    // Untweened layer covering the range, empty layer ending before it, and a folder.
+    let plain = LayerId(run(&mut s, "layer.new", json!({}))["layer"].as_u64().unwrap());
+    s.layer = plain;
+    s.set_frame(0);
+    run(&mut s, "draw.rect", json!({"x": 80, "y": 40, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": plain.0, "frame": 10}));
+    let empty = layer_with(&mut s, &[(0, 1)]);
+    let folder = LayerId(run(&mut s, "layer.new_folder", json!({"wrap": false}))["layer"].as_u64().unwrap());
+
+    let plain_before = s.timeline().layer(plain).unwrap().clone();
+    let before = s.doc.clone();
+    let v = run(&mut s, "timeline.remove_tween", json!({"layers": [a.0, b.0, m.0, plain.0, empty.0, folder.0], "frame": 3, "count": 3}));
+    assert_eq!(v, json!({"removed": 0, "removed_count": 3}));
+    assert!(s.timeline().layer(a).unwrap().keyframes[0].tween.is_none(), "in-range classic tween removed");
+    assert!(s.timeline().layer(a).unwrap().keyframes[1].tween.is_some(), "out-of-range tween at frame 10 stays");
+    assert!(s.timeline().layer(b).unwrap().keyframes[0].tween.is_none(), "shape tween removed");
+    assert!(s.timeline().layer(b).unwrap().keyframes[0].hints.is_empty(), "shape hints cleared");
+    assert!(s.timeline().layer(m).unwrap().keyframes[0].motion.is_none(), "motion tween removed");
+    assert_eq!(s.timeline().layer(m).unwrap().keyframes[0].elements[0].transform.translation().x, 50.0, "motion tween baked its first frame");
+    assert_eq!(s.timeline().layer(plain).unwrap(), &plain_before, "untweened layer unchanged");
+
+    // One undo restores every removed tween, shape hint and motion tween.
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc, before, "one undo restores all removed tweens");
+
+    // A selection with no tween on any selected layer refuses and changes nothing.
+    let err = s.execute("timeline.remove_tween", &json!({"layers": [plain.0, empty.0, folder.0], "frame": 3, "count": 3})).unwrap_err();
+    assert!(matches!(err, EngineError::State(ref msg) if msg == "no tween in the selected frames to remove"), "got {err:?}");
+    assert_eq!(s.doc, before);
+
+    // Count bounds match create_tween, and a range spanning two tweens on one layer removes both.
+    assert!(matches!(s.execute("timeline.remove_tween", &json!({"layers": [a.0], "frame": 0, "count": 0})), Err(EngineError::Param(_))));
+    assert!(matches!(s.execute("timeline.remove_tween", &json!({"layers": [a.0], "frame": 0, "count": MAX_FRAME + 2})), Err(EngineError::Param(_))));
+    let v = run(&mut s, "timeline.remove_tween", json!({"layer": a.0, "frame": 3, "count": 10}));
+    assert_eq!(v, json!({"removed": 0, "removed_count": 2}));
+    assert!(s.timeline().layer(a).unwrap().keyframes[0].tween.is_none());
+    assert!(s.timeline().layer(a).unwrap().keyframes[1].tween.is_none());
+}
+
+#[test]
+fn remove_tween_single_layer_keeps_its_behaviour_and_errors() {
+    let mut s = Session::default();
+    let a = s.layer;
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": a.0, "frame": 10}));
+    run(&mut s, "timeline.create_tween", json!({"layer": a.0, "frame": 0}));
+
+    let b = LayerId(run(&mut s, "layer.new", json!({}))["layer"].as_u64().unwrap());
+    s.layer = b;
+    s.set_frame(0);
+    run(&mut s, "draw.rect", json!({"x": 40, "y": 0, "w": 20, "h": 20}));
+    run(&mut s, "timeline.insert_keyframe", json!({"layer": b.0, "frame": 10}));
+    run(&mut s, "timeline.create_tween", json!({"layer": b.0, "frame": 0}));
+
+    // Single-layer mode (no layers/count) returns {"removed": start} and leaves other layers alone.
+    let v = run(&mut s, "timeline.remove_tween", json!({"layer": a.0, "frame": 3}));
+    assert_eq!(v, json!({"removed": 0}));
+    assert!(s.timeline().layer(a).unwrap().keyframes[0].tween.is_none());
+    assert!(s.timeline().layer(b).unwrap().keyframes[0].tween.is_some());
+
+    // Calling again on the untweened keyframe still succeeds in single-layer mode, and an empty frame still errors.
+    assert_eq!(run(&mut s, "timeline.remove_tween", json!({"layer": a.0, "frame": 3})), json!({"removed": 0}));
+    assert!(matches!(s.execute("timeline.remove_tween", &json!({"layer": a.0, "frame": 25})), Err(EngineError::State(_))));
+}

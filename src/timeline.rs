@@ -175,6 +175,15 @@ impl FrameSel {
         let ids = self.layers(layers);
         layers.iter().filter(|l| ids.contains(&l.id)).any(|l| l.keyframes.iter().any(|k| k.start >= f0 && k.start <= f1))
     }
+    /// Whether any selected layer has a tweened keyframe overlapping the selected frames.
+    pub fn has_tweens(&self, layers: &[Arc<Layer>]) -> bool {
+        let (f0, f1) = self.frames();
+        let ids = self.layers(layers);
+        layers
+            .iter()
+            .filter(|l| ids.contains(&l.id) && l.kind != LayerKind::Folder)
+            .any(|l| l.keyframes.iter().any(|k| k.start <= f1 && k.end() > f0 && (k.tween.is_some() || k.motion.is_some())))
+    }
 }
 
 /// In-progress pointer gesture on the frame grid.
@@ -406,7 +415,7 @@ pub fn has_frame_ops(app: &App, tweens: bool) -> bool {
 }
 
 /// Frame commands that act on the frame selection.
-pub const RANGE_COMMANDS: [&str; 7] = ["timeline.insert_frame", "timeline.remove_frame", "timeline.insert_keyframe", "timeline.insert_blank_keyframe", "timeline.clear_keyframe", "timeline.copy_frames", "timeline.cut_frames"];
+pub const RANGE_COMMANDS: [&str; 10] = ["timeline.insert_frame", "timeline.remove_frame", "timeline.insert_keyframe", "timeline.insert_blank_keyframe", "timeline.clear_keyframe", "timeline.copy_frames", "timeline.cut_frames", "timeline.create_tween", "timeline.create_shape_tween", "timeline.remove_tween"];
 
 /// Params for Paste Frames: the selection's top layer and first frame.
 pub fn paste_params(app: &App) -> Option<serde_json::Value> {
@@ -1607,6 +1616,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     menus::cmd_item(app, ui, "timeline.create_motion_tween");
                     menus::cmd_item(app, ui, "timeline.create_tween");
                     menus::cmd_item(app, ui, "timeline.create_shape_tween");
+                    if app.frame_sel.is_some_and(|s| s.has_tweens(&app.s.timeline().layers)) {
+                        menus::cmd_item(app, ui, "timeline.remove_tween");
+                    }
                 }
             }
         });
@@ -2275,6 +2287,12 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
                         app.invoke(id);
                     }
                 }
+                if app.frame_sel.is_some_and(|s| s.has_tweens(&app.s.timeline().layers)) {
+                    ui.separator();
+                    if ui.selectable_label(false, tr!("Remove tween")).clicked() {
+                        app.invoke("timeline.remove_tween");
+                    }
+                }
             })
             .response
             .set_name(tr!("Tween"));
@@ -2311,6 +2329,134 @@ mod tests {
         assert_eq!(remove_key_params(&app, "timeline.remove_frame"), None);
         app.invoke("timeline.remove_frame");
         assert_eq!((len(&app, a), len(&app, b)), (3, 2), "only the selected layer");
+    }
+
+    /// #985: Create Classic Tween and Create Shape Tween enable and act on every selected layer
+    /// when a frame selection is active.
+    #[test]
+    fn create_tween_acts_on_every_layer_in_frame_selection() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+        let a = app.s.layer;
+        app.run("layer.new", json!({}));
+        let b = app.s.layer;
+        // Created while the timeline is 1 frame long, so frames 1.. are empty on this layer.
+        app.run("layer.new", json!({}));
+        let empty = app.s.layer;
+        app.run("timeline.insert_keyframe", json!({"layer": a.0, "frame": 10}));
+        app.run("timeline.insert_keyframe", json!({"layer": b.0, "frame": 10}));
+        app.s.layer = empty;
+        app.s.set_frame(5);
+        assert!(!menus::enabled(&app, "timeline.create_tween"));
+        app.frame_sel = Some(FrameSel { anchor: (a, 3), head: (empty, 5) });
+        assert!(menus::enabled(&app, "timeline.create_tween"));
+        assert!(menus::enabled(&app, "timeline.create_shape_tween"));
+        app.invoke("timeline.create_tween");
+        let kind = |app: &App, id: LayerId| app.s.timeline().layer(id).and_then(|l| l.keyframes.first()).and_then(|k| k.tween.as_ref()).map(|t| t.kind);
+        assert_eq!(kind(&app, a), Some(TweenKind::Classic));
+        assert_eq!(kind(&app, b), Some(TweenKind::Classic));
+        assert_eq!(kind(&app, empty), None);
+        app.invoke("timeline.create_shape_tween");
+        assert_eq!(kind(&app, a), Some(TweenKind::Shape));
+        assert_eq!(kind(&app, b), Some(TweenKind::Shape));
+    }
+
+    /// #985: Remove Tween enables, appears in the context menu for mixed selections (even when
+    /// the active layer has no tween), removes tweens from every selected layer in one undo step,
+    /// and leaves untweened layers unchanged.
+    #[test]
+    fn remove_tween_acts_on_every_selected_layer_and_appears_in_mixed_selection() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+        app.show_panel(crate::dock::Panel::Timeline);
+        let a = app.s.layer;
+        app.run("layer.new", json!({}));
+        let b = app.s.layer;
+        app.run("layer.new", json!({}));
+        let plain = app.s.layer;
+        for id in [a, b, plain] {
+            app.run("timeline.insert_keyframe", json!({"layer": id.0, "frame": 10}));
+        }
+        app.run("timeline.create_tween", json!({"layer": a.0, "frame": 0}));
+        app.run("timeline.create_shape_tween", json!({"layer": b.0, "frame": 0}));
+        let kind = |app: &App, id: LayerId| app.s.timeline().layer(id).and_then(|l| l.keyframes.first()).and_then(|k| k.tween.as_ref()).map(|t| t.kind);
+
+        // No frame selection: follows the active layer at the playhead.
+        app.frame_sel = None;
+        app.s.set_frame(4);
+        app.s.layer = plain;
+        assert!(!menus::enabled(&app, "timeline.remove_tween"));
+        app.s.layer = a;
+        assert!(menus::enabled(&app, "timeline.remove_tween"));
+
+        // Mixed selection with the untweened layer active: enabled, and shown in the context menu.
+        app.s.layer = plain;
+        app.frame_sel = Some(FrameSel { anchor: (a, 3), head: (plain, 5) });
+        assert!(menus::enabled(&app, "timeline.remove_tween"));
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 940.0));
+        let run_frame = |app: &mut App, events: Vec<Event>| {
+            let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| app.frame(ui));
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update
+        };
+        for _ in 0..3 {
+            run_frame(&mut app, Vec::new());
+        }
+        let (cells, x0, cell_w, scroll) = ctx.data(|d| d.get_temp::<(Rect, f32, f32, f32)>(egui::Id::unique("tl_geometry"))).expect("the timeline drew");
+        let cell = pos2(x0 + (4.5 - scroll) * cell_w, cells.center().y);
+        let open_menu = |app: &mut App| {
+            let secondary = |pressed| Event::PointerButton { pos: cell, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+            run_frame(app, vec![Event::PointerMoved(cell)]);
+            run_frame(app, vec![secondary(true)]);
+            run_frame(app, vec![secondary(false)]);
+            run_frame(app, Vec::new()).expect("context menu tree")
+        };
+        fn popup_nodes<'a>(ctx: &egui::Context, tree: &'a egui::accesskit::TreeUpdate) -> Vec<&'a egui::accesskit::Node> {
+            let ids: std::collections::HashSet<egui::accesskit::NodeId> = ctx.viewport(|vp| {
+                vp.prev_pass
+                    .widgets
+                    .layers()
+                    .filter(|(l, _)| l.order == egui::Order::Foreground)
+                    .flat_map(|(_, ws)| ws.iter().map(|w| w.id.accesskit_id()))
+                    .collect()
+            });
+            tree.nodes.iter().filter(|(id, _)| ids.contains(id)).map(|(_, n)| n).collect()
+        }
+        let tree = open_menu(&mut app);
+        assert!(egui::Popup::is_any_open(&ctx), "context menu opened");
+        let items = popup_nodes(&ctx, &tree);
+        let remove_bounds = items
+            .iter()
+            .find(|n| n.label().is_some_and(|l| l.trim() == "Remove Tween"))
+            .map(|n| {
+                assert!(!n.is_disabled(), "Remove Tween must be enabled in a mixed selection");
+                n.bounds().expect("Remove Tween bounds")
+            })
+            .expect("Remove Tween must appear in the context menu for a mixed selection");
+        let btn = pos2(((remove_bounds.x0 + remove_bounds.x1) * 0.5) as f32, ((remove_bounds.y0 + remove_bounds.y1) * 0.5) as f32) / ctx.pixels_per_point();
+        let before = app.s.doc.clone();
+        let plain_before = app.s.timeline().layer(plain).expect("plain").clone();
+        let steps = app.s.history_len();
+        click(&ctx, &mut app, btn, Modifiers::NONE);
+        assert_eq!(kind(&app, a), None, "classic tween removed");
+        assert_eq!(kind(&app, b), None, "shape tween removed");
+        assert_eq!(app.s.timeline().layer(plain).expect("plain"), &plain_before, "untweened layer unchanged");
+        assert_eq!(app.s.history_len(), steps + 1, "one undo step");
+
+        // With no tweens left in the selection, Remove Tween is disabled and absent from the context menu.
+        assert!(!menus::enabled(&app, "timeline.remove_tween"));
+        let tree_after = open_menu(&mut app);
+        assert!(egui::Popup::is_any_open(&ctx), "context menu reopened");
+        let items_after = popup_nodes(&ctx, &tree_after);
+        assert!(items_after.iter().any(|n| n.label().is_some_and(|l| l.trim() == "Create Classic Tween")), "frame context menu reopened");
+        assert!(!items_after.iter().any(|n| n.label().is_some_and(|l| l.trim() == "Remove Tween")), "Remove Tween should not appear when no selected layer has a tween");
+
+        // One undo restores both tweens.
+        app.invoke("edit.undo");
+        assert_eq!(app.s.doc, before);
+        assert_eq!(kind(&app, a), Some(TweenKind::Classic));
+        assert_eq!(kind(&app, b), Some(TweenKind::Shape));
     }
 
     /// #440: a layer named after a long file (an imported sound) ran under the row's eye, lock
