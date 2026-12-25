@@ -857,6 +857,34 @@ pub(crate) fn properties(app: &mut App, ui: &mut egui::Ui) {
     // The selection on every layer (ADR 0044).
     let sel: Vec<_> = app.s.selected_elements().into_iter().map(|(_, e)| e).collect();
 
+    // Share the same mixed-value comparisons across the header and the remaining rows.
+    let mixed_values = crate::mixed::of(&app.s.doc, &sel);
+    let instances = !sel.is_empty() && sel.iter().all(|e| matches!(e.kind, ElementKind::Symbol { .. }));
+    // Any artwork beside an instance counts, mergeable or a drawing object: the instance rows
+    // must not vanish because the shape beside them does not merge.
+    let mixed_art = sel.iter().any(|e| matches!(e.kind, ElementKind::Symbol { .. }))
+        && sel.iter().any(|e| !matches!(e.kind, ElementKind::Symbol { .. }));
+    let layers = app.s.selected_layers();
+    let posed = !layers.is_empty() && layers.iter().all(|id| app.s.timeline().layer(*id).is_some_and(|l| l.kind == anicraft_engine::doc::LayerKind::Armature));
+    let header_actions = (instances || mixed_art) && !posed;
+    if header_actions {
+        // The instances' own rows (Type, name, Swap) stay in a mixed selection: they touch only
+        // the instances, so the artwork beside them is left as it is.
+        let first_instance = sel.iter().find(|e| matches!(e.kind, ElementKind::Symbol { .. }));
+        let instance_count = sel.iter().filter(|e| matches!(e.kind, ElementKind::Symbol { .. })).count();
+        ui.push_id("prop_instance_header", |ui| {
+            if mixed_art {
+                ui.label(text(Type::Heading, tr!("Mixed")));
+            }
+            if let Some(first) = first_instance {
+                instance_header(app, ui, first, instance_count > 1, &mixed_values);
+            }
+            ui.separator();
+            selection_actions(app, ui, &sel);
+            ui.separator();
+        });
+    }
+
     // ---- while typing on the stage: the selected characters' style (ADR 0085) ----
     app.text_props_rect = None;
     if let Some(title) = app.text_edit.as_ref().map(crate::rich_edit::title) {
@@ -869,22 +897,9 @@ pub(crate) fn properties(app: &mut App, ui: &mut egui::Ui) {
         let title = tr!("{tool} tool", tool = crate::i18n::t(app.tool.label()));
         section(ui, "prop_tool", Section::Rule, &title, None, |ui| tool_props(app, ui));
     }
-    // ---- Snap to Objects for the tools that drag points and selections (ADR 0042) ----
-    if matches!(app.tool, Tool::Select | Tool::Subselect | Tool::Transform) {
+    if app.tool == Tool::Transform {
         let title = tr!("{tool} tool", tool = crate::i18n::t(app.tool.label()));
-        section(ui, "prop_tool", Section::Rule, &title, None, |ui| {
-            let mut on = app.s.style.snap_objects;
-            row_prose(ui, tr!("Snapping"), |ui| {
-                crate::theme::checkbox(ui, &mut on, tr!("Snap to objects")).on_hover_text(tr!("Dragged points and selections snap to points, lines and fill edges within 10 pixels (the magnet under the tools)"));
-            });
-            if on != app.s.style.snap_objects {
-                app.run("draw.snap_to_objects", json!({"on": on}));
-            }
-            // What several selected objects turn and scale about (ADR 0109, #296).
-            if app.tool == Tool::Transform {
-                transform_origin_row(app, ui);
-            }
-        });
+        section(ui, "prop_tool", Section::Rule, &title, None, |ui| transform_origin_row(app, ui));
     }
     // ---- the camera, with the Camera tool or its layer active (ADR 0027) ----
     let camera_layer = app.s.timeline().camera_layer().map(|l| l.id);
@@ -923,7 +938,9 @@ pub(crate) fn properties(app: &mut App, ui: &mut egui::Ui) {
         {
             section(ui, "prop_primitive", Section::Rule, crate::i18n::t(crate::primitives::title(&p)), None, |ui| crate::primitives::selected_rows(app, ui, one.id, p));
         }
-        section(ui, "prop_selection", Section::Rule, &title, None, |ui| selection_props(app, ui, e, &sel));
+        // The same section id either way, so its open state survives a change of selection. With
+        // header actions the instance header stays outside it, and its rows fold like any other.
+        section(ui, "prop_selection", Section::Rule, &title, None, |ui| selection_props(app, ui, e, &sel, header_actions, &mixed_values));
     } else if let Some((id, name)) = app.s.editing_symbol().and_then(|id| app.s.doc.symbol(id).map(|x| (id, x.name.clone()))) {
         // Inside a symbol, nothing selected: the symbol's own settings (ADR 0055).
         section(ui, "prop_symbol", Section::Rule, &tr!("Symbol: {name}", name = name), None, |ui| scale_grid_props(app, ui, id, "open"));
@@ -1287,11 +1304,27 @@ fn colour_effect_rows(app: &mut App, ui: &mut egui::Ui, fx: &ColorEffect, m: cra
     }
 }
 
-/// The selection's properties: `e` is the first selected element, `all` the whole selection.
-fn selection_props(app: &mut App, ui: &mut egui::Ui, e: &anicraft_engine::doc::Element, all: &[std::sync::Arc<anicraft_engine::doc::Element>]) {
+fn selection_actions(app: &mut App, ui: &mut egui::Ui, all: &[std::sync::Arc<anicraft_engine::doc::Element>]) {
+    ui.horizontal_wrapped(|ui| {
+        if all.iter().any(|el| matches!(&el.kind, ElementKind::Shape(sh) if sh.merge))
+            && ui.button(tr!("Create Object")).on_hover_text(tr!("Turn the selected raw shapes into a drawing object")).clicked()
+        {
+            app.invoke("modify.create_object");
+        }
+        if ui.button(tr!("Convert to Symbol")).clicked() {
+            app.invoke("modify.convert_to_symbol");
+        }
+        // Break Apart stays wherever the selection supports it, mixed selections included:
+        // instances, groups, text and drawing objects all break apart in place.
+        let breakable = all.iter().any(|el| !matches!(&el.kind, ElementKind::Shape(sh) if sh.merge));
+        if breakable && ui.button(tr!("Break Apart")).clicked() {
+            app.invoke("modify.break_apart");
+        }
+    });
+}
+
+fn selection_props(app: &mut App, ui: &mut egui::Ui, e: &anicraft_engine::doc::Element, all: &[std::sync::Arc<anicraft_engine::doc::Element>], header_actions: bool, m: &crate::mixed::Mixed) {
     let many = all.len() > 1;
-    // Which rows differ across the selection (ADR 0053): they say "mixed", and a change sets all.
-    let m = crate::mixed::of(&app.s.doc, all);
     // Members of an armature (ADR 0084): their bones place them, so only the look is edited
     // here, in place on every pose.
     let tl = app.s.timeline();
@@ -1317,7 +1350,10 @@ fn selection_props(app: &mut App, ui: &mut egui::Ui, e: &anicraft_engine::doc::E
     if let ElementKind::Symbol { symbol, events, .. } = &e.kind
         && app.s.doc.symbol(*symbol).is_some_and(|x| x.kind != SymbolKind::Graphic)
     {
-        instance_rows(app, ui, e, events);
+        if !header_actions {
+            instance_name_row(app, ui, e);
+        }
+        instance_events(app, ui, events);
     }
     {
         let d = e.transform.decompose();
@@ -1447,54 +1483,10 @@ fn selection_props(app: &mut App, ui: &mut egui::Ui, e: &anicraft_engine::doc::E
             use anicraft_engine::doc::LoopMode;
             let (kind, frames) = sym;
             ui.add_space(4.0);
-            // How the instance plays: the symbol's type, and a graphic's looping.
-            row_prose(ui, tr!("Type"), |ui| {
-                egui::ComboBox::from_id_salt("prop_symkind").width(crate::theme::fit(ui, 150.0)).selected_text(symbol_kind_label(kind)).show_ui(ui, |ui| {
-                    for (k, id, tip) in [
-                        (SymbolKind::MovieClip, "movie_clip", tr!("Plays its own timeline on a loop, from when it appears")),
-                        (SymbolKind::Button, "button", tr!("Shows its Up frame")),
-                        (SymbolKind::Graphic, "graphic", tr!("Keeps step with the timeline it is on (looping options below)")),
-                    ] {
-                        if ui.selectable_label(kind == k, symbol_kind_label(k)).on_hover_text(tip).clicked() && (kind != k || m.kind) {
-                            // Every selected instance's symbol (ADR 0053), or just this one's.
-                            app.run("symbol.set_kind", if many { json!({"kind": id}) } else { json!({"symbol": symbol.0, "kind": id}) });
-                        }
-                    }
-                })
-                .response
-                .set_name(tr!("Symbol type"));
-                mixed(ui, m.kind);
-            });
-            // Swap Symbol (ADR 0050): another symbol in this instance's place, keeping its
-            // transform, colour effect, filters and name.
-            let current = *symbol;
-            let mut choices: Vec<(anicraft_engine::doc::SymbolId, String)> = app.s.doc.library.iter().map(|x| (x.id, app.s.doc.entry_path(anicraft_engine::doc::LibraryEntry::Item(LibraryItem::Symbol(x.id))))).collect();
-            choices.sort_by_key(|(_, p)| p.to_lowercase());
-            let name = app.s.doc.symbol(current).map(|x| x.name.clone()).unwrap_or_default();
-            row_prose(ui, tr!("Symbol"), |ui| {
-                ui.label(text(Type::Body, name));
-                ui.menu_button(tr!("Swap…"), |ui| {
-                    egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                        for (id, path) in &choices {
-                            if ui.selectable_label(*id == current, path.as_str()).clicked() {
-                                ui.close();
-                                if *id != current || m.symbol {
-                                    app.run("element.swap_symbol", json!({"symbol": id.0}));
-                                }
-                            }
-                        }
-                    });
-                })
-                .response
-                .on_hover_text(tr!("Show another symbol here, keeping position, colour effect, filters and name"))
-                .set_name(tr!("Swap Symbol"));
-                mixed(ui, m.symbol);
-            });
-            // 9-slice scaling is the symbol's (ADR 0055): on here, it is on for every instance.
-            let sym_id = *symbol;
-            row_prose(ui, tr!("Scaling"), |ui| {
-                ui.vertical(|ui| scale_grid_props(app, ui, sym_id, "instance"));
-            });
+            if !header_actions {
+                symbol_type_row(app, ui, *symbol, kind, many, m.kind);
+                swap_row(app, ui, *symbol, m.symbol);
+            }
             // The class scripts know the symbol by (kept, not run; ADR 0013), in documents
             // that use scripts.
             let linkage = app.s.doc.symbol(*symbol).and_then(|s| s.linkage.clone());
@@ -1669,18 +1661,9 @@ fn selection_props(app: &mut App, ui: &mut egui::Ui, e: &anicraft_engine::doc::E
             }
         }
         ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            if all.iter().any(|el| matches!(&el.kind, ElementKind::Shape(sh) if sh.merge))
-                && ui.button(tr!("Create Object")).on_hover_text(tr!("Turn the selected raw shapes into a drawing object")).clicked()
-            {
-                app.invoke("modify.create_object");
-            }
-            for (label, id) in [(tr!("Convert to Symbol"), "modify.convert_to_symbol"), (tr!("Break Apart"), "modify.break_apart"), (tr!("Duplicate"), "edit.duplicate"), (tr!("Delete"), "edit.delete")] {
-                if ui.button(label).clicked() {
-                    app.invoke(id);
-                }
-            }
-        });
+        if !header_actions {
+            selection_actions(app, ui, all);
+        }
     }
 }
 
@@ -1916,16 +1899,73 @@ fn text_field_rows(app: &mut App, ui: &mut egui::Ui, e: &anicraft_engine::doc::E
     ui.add_space(4.0);
 }
 
-/// A movie clip or button instance's name (what actions address it by) and its events, as at
-/// the top of Animate's Properties.
-fn instance_rows(app: &mut App, ui: &mut egui::Ui, e: &anicraft_engine::doc::Element, events: &[anicraft_engine::doc::EventHandler]) {
+fn instance_header(app: &mut App, ui: &mut egui::Ui, e: &anicraft_engine::doc::Element, many: bool, m: &crate::mixed::Mixed) {
+    let ElementKind::Symbol { symbol, .. } = e.kind else { return };
+    let Some(definition) = app.s.doc.symbol(symbol) else { return };
+    let kind = definition.kind;
+    let name = if many { "---".to_owned() } else { definition.name.clone() };
+    symbol_type_row(app, ui, symbol, kind, many, m.kind);
+    if !many && kind != SymbolKind::Graphic {
+        instance_name_row(app, ui, e);
+    }
+    ui.label(text(Type::Body, tr!("Instance of: {name}", name = name)));
+    ui.push_id("prop_swap", |ui| swap_row(app, ui, symbol, m.symbol));
+}
+
+fn instance_name_row(app: &mut App, ui: &mut egui::Ui, e: &anicraft_engine::doc::Element) {
     let mut name = e.name.clone();
-    row_prose(ui, tr!("Instance"), |ui| {
-        let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(crate::theme::fit(ui, 150.0)).hint_text(tr!("instance name"))).named(tr!("Instance name"));
+    row_prose(ui, tr!("Instance name"), |ui| {
+        let r = ui.add(egui::TextEdit::singleline(&mut name).id_salt(("prop_instance_name", e.id.0)).desired_width(crate::theme::fit(ui, 150.0)).hint_text(tr!("instance name"))).named(tr!("Instance name"));
         if r.on_hover_text(tr!("The name actions use to address it (letters, digits and _)")).changed() {
             live(app, tr_noop!("Instance name"), "instance.set_name", json!({"element": e.id.0, "name": name}));
         }
     });
+}
+
+fn symbol_type_row(app: &mut App, ui: &mut egui::Ui, symbol: anicraft_engine::doc::SymbolId, kind: SymbolKind, many: bool, mixed_kind: bool) {
+    row_prose(ui, tr!("Type"), |ui| {
+        egui::ComboBox::from_id_salt("prop_symkind").width(crate::theme::fit(ui, 150.0)).selected_text(symbol_kind_label(kind)).show_ui(ui, |ui| {
+            for (k, id, tip) in [
+                (SymbolKind::MovieClip, "movie_clip", tr!("Plays its own timeline on a loop, from when it appears")),
+                (SymbolKind::Button, "button", tr!("Shows its Up frame")),
+                (SymbolKind::Graphic, "graphic", tr!("Keeps step with the timeline it is on (looping options below)")),
+            ] {
+                if ui.selectable_label(kind == k, symbol_kind_label(k)).on_hover_text(tip).clicked() && (kind != k || mixed_kind) {
+                    // Every selected instance's symbol (ADR 0053), or just this one's.
+                    app.run("symbol.set_kind", if many { json!({"kind": id}) } else { json!({"symbol": symbol.0, "kind": id}) });
+                }
+            }
+        })
+        .response
+        .set_name(tr!("Symbol type"));
+        mixed(ui, mixed_kind);
+    });
+}
+
+fn swap_row(app: &mut App, ui: &mut egui::Ui, current: anicraft_engine::doc::SymbolId, mixed_symbol: bool) {
+    let mut choices: Vec<(anicraft_engine::doc::SymbolId, String)> = app.s.doc.library.iter().map(|x| (x.id, app.s.doc.entry_path(anicraft_engine::doc::LibraryEntry::Item(LibraryItem::Symbol(x.id))))).collect();
+    choices.sort_by_key(|(_, p)| p.to_lowercase());
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), ui.spacing().interact_size.y), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.menu_button(tr!("Swap…"), |ui| {
+            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                for (id, path) in &choices {
+                    if ui.selectable_label(*id == current, path.as_str()).clicked() {
+                        ui.close();
+                        if *id != current || mixed_symbol {
+                            app.run("element.swap_symbol", json!({"symbol": id.0}));
+                        }
+                    }
+                }
+            });
+        })
+        .response
+        .on_hover_text(tr!("Show another symbol here, keeping position, colour effect, filters and name"))
+        .set_name(tr!("Swap Symbol"));
+        mixed(ui, mixed_symbol);
+    });
+}
+
+fn instance_events(app: &mut App, ui: &mut egui::Ui, events: &[anicraft_engine::doc::EventHandler]) {
     let key = app.keymap.primary("view.actions").map(crate::platform::shortcut_label).unwrap_or_default();
     row_prose(ui, tr!("Events"), |ui| {
         let what = if events.is_empty() { tr!("None").to_string() } else { events.iter().map(|h| crate::i18n::t(h.event.label())).collect::<Vec<_>>().join(", ") };
@@ -3956,6 +3996,198 @@ pub(crate) fn library(app: &mut App, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instance_properties_order_and_selection_actions() {
+        fn labels(app: &mut App) -> Vec<String> {
+            nodes(app, 2400.0).into_iter().map(|(name, _, _)| name).collect()
+        }
+        // Each named control, its top edge and its role, on a panel `height` points high.
+        fn nodes(app: &mut App, height: f32) -> Vec<(String, f64, egui::accesskit::Role)> {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(230.0, height))),
+                ..Default::default()
+            };
+            let mut right = 0.0;
+            let mut out = ctx.run_ui(raw, |ui| {
+                right = ui.available_rect_before_wrap().right();
+                properties(app, ui);
+            });
+            out.textures_delta.clear();
+            // AccessKit updates are keyed by widget ID. Compare visual reading order.
+            let nodes = out.platform_output.accesskit_update.unwrap().nodes;
+            if let Some((_, swap)) = nodes.iter().find(|(_, node)| node.label() == Some("Swap Symbol")) {
+                assert!((swap.bounds().unwrap().x1 - f64::from(right)).abs() <= 1.0);
+                assert!(swap.supports_action(egui::accesskit::Action::Focus));
+            }
+            let mut controls: Vec<_> = nodes.into_iter()
+                .filter_map(|(_, node)| Some((node.bounds()?, node.label().or(node.value())?.to_owned(), node.role())))
+                .collect();
+            controls.sort_by(|(a, _, _), (b, _, _)| a.y0.total_cmp(&b.y0).then(a.x0.total_cmp(&b.x0)));
+            controls.into_iter().map(|(rect, name, role)| (name, rect.y0, role)).collect()
+        }
+        for raw_first in [false, true] {
+            let ctx = egui::Context::default();
+            let mut app = App::with_context(&ctx, Session::default(), Some("unused.png".into()));
+            let raw = |app: &mut App| {
+                app.run("draw.rect", json!({"x":300,"y":0,"w":20,"h":20,"object":false})).unwrap();
+                app.s.selected_elements()[0].1.id
+            };
+            let first = raw_first.then(|| raw(&mut app));
+            app.run("draw.rect", json!({"x":0,"y":0,"w":20,"h":20,"object":true})).unwrap();
+            app.run("modify.convert_to_symbol", json!({"name":"Sprite"})).unwrap();
+            let instance = app.s.selected_elements()[0].1.id;
+            for kind in ["graphic", "movie_clip", "button"] {
+                app.run("symbol.set_kind", json!({"kind":kind})).unwrap();
+                let names = labels(&mut app);
+                for hidden in ["Enable guides for 9-slice scaling", "Duplicate", "Delete", "Snap to objects", "Create Object"] {
+                    assert!(!names.iter().any(|s| s == hidden), "{names:?}");
+                }
+                let index = |name| names.iter().position(|s| s == name).unwrap_or_else(|| panic!("{name} missing: {names:?}"));
+                let mut order = vec![index("Symbol type")];
+                if kind == "graphic" {
+                    assert!(!names.iter().any(|s| s == "Instance name"));
+                } else {
+                    order.push(index("Instance name"));
+                }
+                order.extend(["Instance of: Sprite", "Swap Symbol", "Convert to Symbol", "Break Apart"].map(index));
+                assert!(order.windows(2).all(|w| w[0] < w[1]), "{names:?}");
+            }
+            app.run("edit.duplicate", json!({})).unwrap();
+            let other = app.s.selected_elements()[0].1.id;
+            app.s.select_only([instance, other]);
+            let names = labels(&mut app);
+            assert!(names.iter().any(|s| s == "Instance of: ---"));
+            assert!(!names.iter().any(|s| s == "Instance name"));
+            let artwork = first.unwrap_or_else(|| raw(&mut app));
+            app.s.select_only([artwork, instance]);
+            let names = labels(&mut app);
+            for shown in ["Mixed", "Symbol type", "Instance of: Sprite", "Swap Symbol", "Create Object", "Convert to Symbol", "Break Apart"] {
+                assert!(names.iter().any(|s| s == shown), "{names:?}");
+            }
+            let index = |name| names.iter().position(|s| s == name).unwrap_or_else(|| panic!("{name} missing: {names:?}"));
+            assert!(index("Mixed") < index("Symbol type") && index("Symbol type") < index("Instance of: Sprite"), "{names:?}");
+            assert!(index("Instance of: Sprite") < index("Swap Symbol") && index("Swap Symbol") < index("Create Object"), "{names:?}");
+            for hidden in ["Duplicate", "Delete", "Snap to objects"] {
+                assert!(!names.iter().any(|s| s == hidden), "{names:?}");
+            }
+            // One instance beside artwork: its kind and symbol are the only ones compared, so no
+            // "mixed" marker shows beside Type, Swap or the other rows.
+            assert!(!names.iter().any(|s| s == "mixed"), "{names:?}");
+            // On a short panel (230 pt high) the header stays at the top, in reach, and the rows
+            // sit in their own section below it, which folds.
+            let short = nodes(&mut app, 230.0);
+            let top = |name: &str| short.iter().find(|(s, _, _)| s == name).unwrap_or_else(|| panic!("{name} missing at 230 pt: {short:?}")).1;
+            for shown in ["Symbol type", "Instance of: Sprite", "Swap Symbol", "Break Apart"] {
+                assert!(top(shown) < 230.0, "{shown} starts below the panel: {short:?}");
+            }
+            let section = short
+                .iter()
+                .find(|(_, _, role)| *role == egui::accesskit::Role::DisclosureTriangle)
+                .unwrap_or_else(|| panic!("no section header at 230 pt: {short:?}"));
+            assert!(section.1 > top("Break Apart"), "the rows must sit below the header: {short:?}");
+            // Activating that header folds its rows away while the headers stay in place, and a
+            // second activation brings them back. One context across frames keeps the open state.
+            {
+                use egui::Event;
+                use egui::accesskit::{Action, ActionRequest, Node, Role, TreeId};
+                let folding = egui::Context::default();
+                folding.enable_accesskit();
+                let mut last = Vec::new();
+                let mut frame = |app: &mut App, events: Vec<Event>| {
+                    let raw =
+                        egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(230.0, 230.0))), events, ..Default::default() };
+                    let mut out = folding.run_ui(raw, |ui| properties(app, ui));
+                    out.textures_delta.clear();
+                    if let Some(update) = out.platform_output.accesskit_update {
+                        last = update.nodes;
+                    }
+                    last.clone()
+                };
+                let press = |target: egui::accesskit::NodeId| Event::AccessKitActionRequest(ActionRequest { action: Action::Click, target_tree: TreeId::ROOT, target_node: target, data: None });
+                // The section header is the first disclosure triangle below Break Apart: the
+                // instance header above it has none.
+                let headers = |nodes: &[(egui::accesskit::NodeId, Node)], below: f64| {
+                    let mut found: Vec<_> = nodes
+                        .iter()
+                        .filter(|(_, n)| n.role() == Role::DisclosureTriangle)
+                        .filter_map(|(id, n)| Some((*id, n.bounds()?.y0)))
+                        .filter(|(_, y)| *y > below)
+                        .collect();
+                    found.sort_by(|(_, a), (_, b)| a.total_cmp(b));
+                    found.first().copied()
+                };
+                // A plain label keeps its text as the AccessKit value (a Label role), a control as its label.
+                let text_of = |n: &Node| n.label().or(n.value()).map(str::to_owned);
+                let shows = |nodes: &[(egui::accesskit::NodeId, Node)], name: &str| nodes.iter().any(|(_, n)| text_of(n).as_deref() == Some(name));
+                let y_of = |nodes: &[(egui::accesskit::NodeId, Node)], name: &str| {
+                    nodes.iter().find(|(_, n)| text_of(n).as_deref() == Some(name)).and_then(|(_, n)| n.bounds()).map(|b| b.y0)
+                };
+                let texts = |nodes: &[(egui::accesskit::NodeId, Node)]| nodes.iter().filter_map(|(_, n)| text_of(n)).collect::<Vec<_>>();
+                // Instance rows sit above the section header and stay while it folds; the
+                // selection's own rows sit inside the section and fold with it.
+                let outside = ["Instance of: Sprite", "Swap Symbol", "Break Apart"];
+                let inside = ["Position X", "Position Y"];
+                // Settle frames first: the panel's first pass may size its sections late.
+                for _ in 0..2 {
+                    frame(&mut app, Vec::new());
+                }
+                let open = frame(&mut app, Vec::new());
+                let below = y_of(&open, "Break Apart").unwrap_or_else(|| panic!("Break Apart missing at 230 pt; shown: {:?}", texts(&open)));
+                let (header, top_open) =
+                    headers(&open, below).unwrap_or_else(|| panic!("no section header below Break Apart; shown: {:?}", texts(&open)));
+                let missing: Vec<_> = inside.iter().chain(outside.iter()).filter(|r| !shows(&open, r)).collect();
+                assert!(missing.is_empty(), "rows missing while open: {missing:?}; shown: {:?}", texts(&open));
+                let inside_open = inside.iter().all(|r| y_of(&open, r).is_some_and(|y| y > top_open));
+                assert!(inside_open, "Position X and Y must sit below the header: {:?}; shown: {:?}", top_open, texts(&open));
+                frame(&mut app, vec![press(header)]);
+                let closed = frame(&mut app, Vec::new());
+                let (same, top_closed) =
+                    headers(&closed, below).unwrap_or_else(|| panic!("the header stays after folding; shown: {:?}", texts(&closed)));
+                assert!(same == header && top_closed == top_open, "the header stays in place when folded: {top_open} → {top_closed}");
+                let still_inside: Vec<_> = inside.iter().filter(|r| shows(&closed, r)).collect();
+                assert!(still_inside.is_empty(), "folding hides the rows: {still_inside:?}; shown: {:?}", texts(&closed));
+                let gone_outside: Vec<_> = outside.iter().filter(|r| !shows(&closed, r)).collect();
+                assert!(gone_outside.is_empty(), "rows above the header stay while folded: {gone_outside:?}; shown: {:?}", texts(&closed));
+                frame(&mut app, vec![press(header)]);
+                let reopened = frame(&mut app, Vec::new());
+                let back: Vec<_> = inside.iter().filter(|r| !shows(&reopened, r)).collect();
+                assert!(back.is_empty(), "a second press brings the rows back: {back:?}; shown: {:?}", texts(&reopened));
+            }
+            // Several instances beside the artwork: their name is "---", as for instances alone.
+            app.s.select_only([artwork, instance, other]);
+            let names = labels(&mut app);
+            assert!(names.iter().any(|s| s == "Instance of: ---") && names.iter().any(|s| s == "Swap Symbol"), "{names:?}");
+            assert!(!names.iter().any(|s| s == "Instance name" || s == "Instance of: Sprite"), "{names:?}");
+            // A drawing object (non-mergeable) beside the instance, in both selection orders:
+            // the symbol name and Swap stay, Break Apart is offered (the instance supports it),
+            // and no Create Object, since a drawing object has no raw shapes to merge.
+            app.run("draw.rect", json!({"x":600,"y":0,"w":20,"h":20,"object":true})).unwrap();
+            let object = app.s.selected_elements()[0].1.id;
+            for order in [[object, instance], [instance, object]] {
+                app.s.select_only(order);
+                let names = labels(&mut app);
+                for shown in ["Mixed", "Symbol type", "Instance name", "Instance of: Sprite", "Swap Symbol", "Convert to Symbol", "Break Apart"] {
+                    assert!(names.iter().any(|s| s == shown), "{names:?}");
+                }
+                assert!(!names.iter().any(|s| s == "Create Object"), "{names:?}");
+            }
+            // A Graphic instance beside the object: no Instance name row, name and Swap stay.
+            app.s.select_only([instance]);
+            app.run("symbol.set_kind", json!({"kind":"graphic"})).unwrap();
+            app.s.select_only([object, instance]);
+            let names = labels(&mut app);
+            assert!(names.iter().any(|s| s == "Instance of: Sprite") && names.iter().any(|s| s == "Swap Symbol"), "{names:?}");
+            assert!(!names.iter().any(|s| s == "Instance name"), "{names:?}");
+            app.s.select_only([instance]);
+            app.run("symbol.set_kind", json!({"kind":"button"})).unwrap();
+            // Raw artwork alone supports no Break Apart, so it is not offered.
+            app.s.select_only([artwork]);
+            assert!(!labels(&mut app).iter().any(|s| s == "Break Apart"));
+        }
+    }
 
     #[test]
     fn double_clicking_the_hand_tool_fits_the_stage_but_a_single_click_only_selects_it() {
