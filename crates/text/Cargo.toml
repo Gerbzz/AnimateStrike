@@ -17,5 +17,9 @@ skrifa = { version = "0.44", default-features = false, features = ["std"] }
 # The Unicode bidi algorithm (UAX #9): embedding levels, line reordering (ADR 0130).
 craft-text.workspace = true
 
+# The suite's font store folder (Fonts::get). A web page has no per-user folder, so wasm skips it.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+craft-font-catalog.workspace = true
+
 [lints]
 workspace = true

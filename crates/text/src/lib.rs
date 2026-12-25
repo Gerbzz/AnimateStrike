@@ -461,8 +461,9 @@ impl std::fmt::Display for TextError {
 
 impl std::error::Error for TextError {}
 
-/// The fonts AniCraft can use: the system's, those in `CRAFT_FONTS_DIR`, and faces the app
-/// registered (its embedded interface font).
+/// The fonts AniCraft can use: the system's, those in `CRAFT_FONTS_DIR`, those in the suite's
+/// shared font store (the folder Craft Font Manager installs to, found by `craft-font-catalog`'s
+/// rules; not read on the web), and faces the app registered (its embedded interface font).
 pub struct Fonts {
     db: fontdb::Database,
     families: Vec<String>,
@@ -479,6 +480,40 @@ type Remembered<K, V> = std::sync::Mutex<std::collections::HashMap<K, V>>;
 
 static FONTS: OnceLock<Fonts> = OnceLock::new();
 static EXTRA: OnceLock<Vec<Arc<[u8]>>> = OnceLock::new();
+
+/// The suite's shared font store (`craft-font-catalog`): the folder Craft Font Manager and the
+/// Craft apps install fonts into.
+///
+/// Inside a Flatpak sandbox the manifests grant the host's `xdg-data/craft-fonts` twice: at its
+/// host path (the host's `XDG_DATA_HOME`, which the sandbox exposes as `host_data_home`, else
+/// `$HOME/.local/share`) and at the sandbox's own `XDG_DATA_HOME` mount point. The host path is
+/// read first, since that is where the host's Craft apps write; the mount point is read only when
+/// the host path is not a folder, so the same faces are never loaded twice. A relative host value
+/// is ignored, as `craft-font-catalog` ignores a relative `XDG_DATA_HOME`. `CRAFT_FONT_STORE` still
+/// replaces the folder everywhere.
+#[cfg(not(target_arch = "wasm32"))]
+fn shared_font_store_dir(env: &craft_font_catalog::FontEnv, host_data_home: Option<&std::ffi::OsStr>) -> Option<std::path::PathBuf> {
+    if !env.flatpak || env.font_store.is_some() {
+        return craft_font_catalog::font_store_dir(env);
+    }
+    let host = host_data_home.map(std::path::PathBuf::from).filter(|p| p.is_absolute()).or_else(|| env.home.as_ref().map(|h| h.join(".local/share")));
+    let mut host_env = env.clone();
+    host_env.xdg_data_home = host;
+    match craft_font_catalog::font_store_dir(&host_env) {
+        Some(dir) if dir.is_dir() => Some(dir),
+        _ => craft_font_catalog::font_store_dir(env),
+    }
+}
+
+/// Adds the shared font store's faces to `db`. An absent, unreadable or corrupt store adds
+/// nothing and leaves the rest alone: `load_fonts_dir` skips what it can't read, and the folder
+/// is never created.
+#[cfg(not(target_arch = "wasm32"))]
+fn load_shared_font_store(db: &mut fontdb::Database, env: &craft_font_catalog::FontEnv, host_data_home: Option<&std::ffi::OsStr>) {
+    if let Some(dir) = shared_font_store_dir(env, host_data_home) {
+        db.load_fonts_dir(dir);
+    }
+}
 
 impl Fonts {
     /// Faces to add to the library (call before the first [`Fonts::get`]; later calls are
@@ -498,9 +533,13 @@ impl Fonts {
             // registered (ADR 0036).
             #[cfg(not(target_arch = "wasm32"))]
             {
+                // Load order is precedence: fontdb's query keeps the first of two equally good
+                // faces, so an app folder beats the suite's store, which beats the system's.
                 if let Some(dir) = std::env::var_os("CRAFT_FONTS_DIR") {
                     db.load_fonts_dir(dir);
                 }
+                let host_data_home = std::env::var_os("HOST_XDG_DATA_HOME");
+                load_shared_font_store(&mut db, &craft_font_catalog::FontEnv::from_process(), host_data_home.as_deref());
                 db.load_system_fonts();
             }
             Fonts::from_db(db)
@@ -1033,5 +1072,167 @@ cd", &style(20.0)).unwrap();
         assert_eq!((e.carets.len(), e.carets[0].start, e.carets[0].end, e.carets[0].stops.clone()), (1, 0, 0, vec![(0, 0.0)]));
         let c = fonts.layout("", &Style { width: Some(100.0), align: Align::Center, ..style(20.0) }).unwrap();
         assert_eq!(c.carets[0].x_at(0), 50.0);
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod shared_font_store_tests {
+    use super::*;
+    use craft_font_catalog::{FontEnv, Os};
+    use std::ffi::OsStr;
+    use std::path::{Path, PathBuf};
+
+    /// A folder for one test under the temp dir, removed when the test ends (even if it fails).
+    struct TempTree(PathBuf);
+
+    impl TempTree {
+        fn new(name: &str) -> TempTree {
+            let dir = std::env::temp_dir().join(format!("anicraft-text-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            TempTree(dir)
+        }
+    }
+
+    impl Drop for TempTree {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Writes a valid font named `family` as `name` in `dir`, creating `dir`.
+    fn write_font(dir: &Path, name: &str, family: &str) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(dir.join(name), testfont::font(family, "Ab", 600))
+    }
+
+    /// The families the store adds to an otherwise empty library, with `host` as the process's
+    /// `HOST_XDG_DATA_HOME`.
+    fn families_from_store(env: &FontEnv, host: Option<&OsStr>) -> Vec<String> {
+        let mut db = fontdb::Database::new();
+        load_shared_font_store(&mut db, env, host);
+        Fonts::from_db(db).families().to_vec()
+    }
+
+    fn linux_env(home: Option<PathBuf>) -> FontEnv {
+        FontEnv { os: Os::Unix, home, ..FontEnv::default() }
+    }
+
+    /// A Flatpak sandbox: the private data folder is the sandbox's `XDG_DATA_HOME`.
+    fn flatpak_env(home: &Path, private: &Path) -> FontEnv {
+        FontEnv { flatpak: true, xdg_data_home: Some(private.to_path_buf()), ..linux_env(Some(home.to_path_buf())) }
+    }
+
+    #[test]
+    fn shared_font_store_finds_a_font_nested_in_the_store() {
+        let tree = TempTree::new("nested");
+        let home = tree.0.join("home");
+        write_font(&home.join(".local/share/craft-fonts/Vendor/Family"), "nested.ttf", "Nested Store Face").unwrap();
+        let found = families_from_store(&linux_env(Some(home)), None);
+        assert!(found.iter().any(|f| f == "Nested Store Face"), "{found:?}");
+    }
+
+    /// The host's own store is read at its host path, when `HOST_XDG_DATA_HOME` names a custom one.
+    #[test]
+    fn shared_font_store_flatpak_reads_a_custom_host_data_home() {
+        let tree = TempTree::new("flatpak-custom-host");
+        let home = tree.0.join("home");
+        let host_data = tree.0.join("host-data");
+        write_font(&host_data.join("craft-fonts/Vendor"), "host.ttf", "Custom Host Store Face").unwrap();
+        let env = flatpak_env(&home, &tree.0.join("private-data"));
+        let found = families_from_store(&env, Some(host_data.as_os_str()));
+        assert!(found.iter().any(|f| f == "Custom Host Store Face"), "{found:?}");
+    }
+
+    /// Without `HOST_XDG_DATA_HOME` the host store is `$HOME/.local/share/craft-fonts`.
+    #[test]
+    fn shared_font_store_flatpak_without_the_host_variable_reads_the_default_host_path() {
+        let tree = TempTree::new("flatpak-default-host");
+        let home = tree.0.join("home");
+        write_font(&home.join(".local/share/craft-fonts"), "host.ttf", "Default Host Store Face").unwrap();
+        let env = flatpak_env(&home, &tree.0.join("private-data"));
+        let found = families_from_store(&env, None);
+        assert!(found.iter().any(|f| f == "Default Host Store Face"), "{found:?}");
+        // A relative host value is ignored, as a relative XDG_DATA_HOME is.
+        let found = families_from_store(&env, Some(OsStr::new("relative-data")));
+        assert!(found.iter().any(|f| f == "Default Host Store Face"), "{found:?}");
+    }
+
+    /// When the host folder is absent, the sandbox's mount point of the same store is read.
+    #[test]
+    fn shared_font_store_flatpak_falls_back_to_the_sandbox_mount_point() {
+        let tree = TempTree::new("flatpak-mount");
+        let home = tree.0.join("home");
+        let private = tree.0.join("private-data");
+        write_font(&private.join("craft-fonts"), "mount.ttf", "Sandbox Mount Store Face").unwrap();
+        let env = flatpak_env(&home, &private);
+        let found = families_from_store(&env, Some(tree.0.join("no-host-data").as_os_str()));
+        assert!(found.iter().any(|f| f == "Sandbox Mount Store Face"), "{found:?}");
+    }
+
+    /// While the host store exists, the private folder is not read, so no face loads twice.
+    #[test]
+    fn shared_font_store_flatpak_does_not_read_the_private_folder_beside_a_host_store() {
+        let tree = TempTree::new("flatpak-private");
+        let home = tree.0.join("home");
+        let host_data = tree.0.join("host-data");
+        let private = tree.0.join("private-data");
+        write_font(&host_data.join("craft-fonts"), "host.ttf", "Host Store Face").unwrap();
+        write_font(&private.join("craft-fonts"), "private.ttf", "Private Store Face").unwrap();
+        let env = flatpak_env(&home, &private);
+        let found = families_from_store(&env, Some(host_data.as_os_str()));
+        assert!(found.iter().any(|f| f == "Host Store Face"), "{found:?}");
+        assert!(!found.iter().any(|f| f == "Private Store Face"), "{found:?}");
+    }
+
+    /// Outside a sandbox the store is `XDG_DATA_HOME`'s, and the host variable means nothing there.
+    #[test]
+    fn shared_font_store_outside_flatpak_uses_xdg_data_home() {
+        let tree = TempTree::new("plain");
+        let home = tree.0.join("home");
+        let private = tree.0.join("private-data");
+        let host_data = tree.0.join("host-data");
+        write_font(&private.join("craft-fonts"), "private.ttf", "Plain Store Face").unwrap();
+        write_font(&host_data.join("craft-fonts"), "host.ttf", "Ignored Host Store Face").unwrap();
+        let plain = FontEnv { xdg_data_home: Some(private), ..linux_env(Some(home)) };
+        let found = families_from_store(&plain, Some(host_data.as_os_str()));
+        assert!(found.iter().any(|f| f == "Plain Store Face"), "{found:?}");
+        assert!(!found.iter().any(|f| f == "Ignored Host Store Face"), "{found:?}");
+    }
+
+    #[test]
+    fn shared_font_store_absent_changes_nothing_and_creates_nothing() {
+        let tree = TempTree::new("absent");
+        let store = tree.0.join("no-such-store");
+        let env = FontEnv { font_store: Some(store.clone()), ..linux_env(None) };
+        let mut db = fontdb::Database::new();
+        db.load_font_data(testfont::font("Already Here", "Ab", 600));
+        let before = db.faces().count();
+        load_shared_font_store(&mut db, &env, None);
+        assert_eq!(db.faces().count(), before);
+        assert!(!store.exists());
+    }
+
+    #[test]
+    fn shared_font_store_that_is_a_file_changes_nothing() {
+        let tree = TempTree::new("a-file");
+        std::fs::create_dir_all(&tree.0).unwrap();
+        let store = tree.0.join("store");
+        std::fs::write(&store, b"not a folder").unwrap();
+        let env = FontEnv { font_store: Some(store), ..linux_env(None) };
+        assert!(families_from_store(&env, None).is_empty());
+    }
+
+    #[test]
+    fn shared_font_store_corrupt_files_leave_the_valid_ones_loaded() {
+        let tree = TempTree::new("corrupt");
+        let store = tree.0.join("store");
+        let valid = testfont::font("Sound Store Face", "Ab", 600);
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::write(store.join("garbage.ttf"), b"not a font at all").unwrap();
+        std::fs::write(store.join("truncated.ttf"), &valid[..valid.len() / 2]).unwrap();
+        std::fs::write(store.join("valid.ttf"), &valid).unwrap();
+        let env = FontEnv { font_store: Some(store), ..linux_env(None) };
+        let found = families_from_store(&env, None);
+        assert!(found.iter().any(|f| f == "Sound Store Face"), "{found:?}");
     }
 }

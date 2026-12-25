@@ -54,6 +54,9 @@ craft-psd = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693
 # The Unicode bidi algorithm (UAX #9) for text that mixes directions (ADR 0130): only the `bidi`
 # module, which brings unicode-bidi and unicode-bidi-mirroring (both MIT OR Apache-2.0).
 craft-text = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5", default-features = false, features = ["bidi"] }
+# The suite's shared font store folder and its path rules: only the environment and store-path
+# logic, so the `system` feature (fontique) stays off.
+craft-font-catalog = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5", default-features = false }
 # Agents in the open window (docs/mcp.md): the ArtCraft Launcher's switch, the connection file and
 # the CLI's live client (craft-control), the window's link host and the control client
 # (craft-automation), and the window handle the link host takes (craft-ui).

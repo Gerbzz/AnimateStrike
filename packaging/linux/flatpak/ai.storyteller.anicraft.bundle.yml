@@ -17,6 +17,8 @@ runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
 command: anicraft
 finish-args:
+  # Read fonts kept in Craft apps only from the shared store.
+  - --filesystem=xdg-data/craft-fonts:ro
   # Honor the launcher's pinned and nightly version choices before offering updates.
   - --filesystem=xdg-data/ArtCraft/versions:ro
   # Release checks and downloads use HTTPS.
