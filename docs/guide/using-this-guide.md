@@ -76,7 +76,7 @@ In the command palette (**Ctrl+K**), choose a command with the arrow keys and pr
 read about it before you run it. The palette stays open.
 
 **F1** used to open the keyboard shortcut editor. That is now **Ctrl+Alt+Shift+K**, as in
-Animate, or **Help › Keyboard Shortcuts**. See
+Animate, or **Edit › Keyboard Shortcuts**. See
 [Preferences, shortcuts, accessibility and languages](preferences-shortcuts-accessibility.md#keyboard-shortcuts).
 
 ## Searching from the command line

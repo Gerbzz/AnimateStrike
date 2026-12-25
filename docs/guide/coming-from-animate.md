@@ -124,7 +124,7 @@ Deco and the Spray Brush. More on the tools in [Drawing](drawing.md); Asset Warp
 | Zoom in and out | **Ctrl+=**, **Ctrl+-** | View |
 | Preferences (Windows and Linux) | **Ctrl+U** | Edit › Preferences… |
 | Help | **F1** | Help › Help for This (the guide at the section for what you are pointing at) |
-| Keyboard Shortcuts | **Ctrl+Alt+Shift+K** | Help › Keyboard Shortcuts |
+| Keyboard Shortcuts | **Ctrl+Alt+Shift+K** | Edit › Keyboard Shortcuts |
 
 AniCraft also has **Home** and **End** (and **Shift+,** and **Shift+.**) for the first and last
 frame, and **Shift+PageUp** and **Shift+PageDown** for the previous and next scene.
@@ -139,7 +139,7 @@ frame, and **Shift+PageUp** and **Shift+PageDown** for the previous and next sce
 * **Ctrl+F8** (New Symbol): not there yet. Draw something and convert it with **F8**.
 * **Ctrl+0** fits the stage in the window and **Ctrl+1** shows it at 100 %.
 
-Any key can be changed in **Help › Keyboard Shortcuts** (**Ctrl+Alt+Shift+K**, as in Animate), so you can bring back a habit
+Any key can be changed in **Edit › Keyboard Shortcuts** (**Ctrl+Alt+Shift+K**, as in Animate), so you can bring back a habit
 of your own. See [Preferences, shortcuts, accessibility and languages](preferences-shortcuts-accessibility.md)
 and the full list in [the shortcut reference](reference/shortcuts.md).
 

@@ -683,10 +683,17 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui, top: &str, cmds: &
                 crate::tabs::quit(app);
             }
         }
-        "Edit" if platform::OS != Os::Mac => {
+        "Edit" => {
+            if platform::OS != Os::Mac {
+                ui.separator();
+                if ui_item(ui, tr!("Preferences…"), "Ctrl+U", None) {
+                    app.open_prefs();
+                }
+            }
             ui.separator();
-            if ui_item(ui, tr!("Preferences…"), "Ctrl+U", None) {
-                app.open_prefs();
+            // Next to Preferences, where Animate users look for it (and where the guide points).
+            if ui_item(ui, tr!("Keyboard Shortcuts"), "Ctrl+Alt+Shift+K", None) {
+                app.show_shortcuts = true;
             }
         }
         "View" => {
@@ -847,9 +854,6 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui, top: &str, cmds: &
             }
             if ui_item(ui, tr!("Command Palette…"), "Ctrl+K", None) {
                 app.palette = Some(crate::dialogs::Palette::default());
-            }
-            if ui_item(ui, tr!("Keyboard Shortcuts"), "Ctrl+Alt+Shift+K", None) {
-                app.show_shortcuts = true;
             }
             ui.separator();
             // (The web build has no folders to show.)

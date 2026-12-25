@@ -178,7 +178,7 @@ damaged preferences file never stops AniCraft from starting: it falls back to th
 * **Wayland: Test Movie opens in a different place each time.** On Wayland the desktop decides
   where windows go. To keep the movie inside the editor, turn off **Preferences › Test Movie ›
   Play Test Movie in a window of its own**.
-* **A shortcut doesn't do anything.** Check what the key is bound to in **Help › Keyboard
+* **A shortcut doesn't do anything.** Check what the key is bound to in **Edit › Keyboard
   Shortcuts** (**Ctrl+Alt+Shift+K**): type the key in the filter. See
   [Preferences, shortcuts, accessibility and languages](preferences-shortcuts-accessibility.md).
 

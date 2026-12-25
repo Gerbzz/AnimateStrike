@@ -714,6 +714,39 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_shortcuts_sits_next_to_preferences_in_edit() {
+        let (_, mut app, ctx) = tree(|_, _| {});
+        let cmds = anicraft_engine::commands();
+        // Each named item as (name, top, bottom). A button's name also carries its shortcut
+        // ("Preferences… Ctrl+U"), and the nodes come in no menu order, so items are found by
+        // name prefix and placed by their rectangles.
+        let items = |app: &mut App, top: &str| -> Vec<(String, f64, f64)> {
+            let mut out = None;
+            for _ in 0..2 {
+                let mut r = ctx.run_ui(input(app.prefs.ui_scale), |ui| crate::menus::menu_contents(app, ui, top, &cmds));
+                r.textures_delta.clear();
+                out = r.platform_output.accesskit_update;
+            }
+            out.map(|t| t.nodes.into_iter().filter_map(|(_, n)| Some((n.label()?.to_string(), n.bounds()?.y0, n.bounds()?.y1))).collect())
+                .unwrap_or_default()
+        };
+        let edit = items(&mut app, "Edit");
+        let help = items(&mut app, "Help");
+        let find =
+            |menu: &[(String, f64, f64)], prefix: &str| menu.iter().find(|(l, _, _)| l.starts_with(prefix)).map(|(_, top, bottom)| (*top, *bottom));
+        let (shortcuts_top, _) = find(&edit, "Keyboard Shortcuts").expect("Edit has Keyboard Shortcuts");
+        assert!(find(&help, "Keyboard Shortcuts").is_none(), "Help has no Keyboard Shortcuts: {help:?}");
+        if crate::platform::OS != crate::platform::Os::Mac {
+            let (_, prefs_bottom) = find(&edit, "Preferences").expect("Edit has Preferences…");
+            assert!(shortcuts_top >= prefs_bottom, "Keyboard Shortcuts is below Preferences…: {edit:?}");
+            assert!(
+                !edit.iter().any(|(_, top, bottom)| *top >= prefs_bottom && *bottom <= shortcuts_top),
+                "only a separator sits between them: {edit:?}"
+            );
+        }
+    }
+
+    #[test]
     fn access_keys_take_the_first_free_letter() {
         let keys = crate::menus::access_keys(&["File", "Edit", "View", "Insert", "Modify", "Commands", "Control", "Window", "Help"]);
         let letters: String = keys.iter().map(|k| k.map_or('-', |(_, c)| c)).collect();
