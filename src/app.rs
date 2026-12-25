@@ -1262,7 +1262,7 @@ impl App {
         let name: String = std::path::Path::new(&p.name).file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().chars().take(128).collect());
         let path = std::path::PathBuf::from(&name);
         match p.data.and_then(|data| anicraft_engine::vfs::put(&path, data).map_err(|e| e.to_string())) {
-            Ok(()) => self.request(p.cmd, json!({"path": name})),
+            Ok(()) => self.request(p.cmd, picker_params(p.cmd, "path", &name)),
             Err(e) => self.status_err(tr!("Could not open {name}: {e}", name = name, e = e)),
         }
     }
@@ -4064,7 +4064,8 @@ impl App {
                 let undo = tr!("{undo} to undo.", undo = self.undo_key());
                 // A drawing with clip paths or masks comes in as a folder of layers (ADR 0021).
                 let placed = match (v["layers"].as_u64().unwrap_or(1), v["masks"].as_u64().unwrap_or(0)) {
-                    (0 | 1, _) => trn!("{n} element on a new layer.", "{n} elements on a new layer.", n),
+                    (0, _) => trn!("{n} element on the active layer.", "{n} elements on the active layer.", n),
+                    (1, _) => trn!("{n} element on a new layer.", "{n} elements on a new layer.", n),
                     (l, 1) => trn!("{n} element in a new folder of {layers} layers with a mask.", "{n} elements in a new folder of {layers} layers with a mask.", n, layers = l),
                     (l, m) => trn!("{n} element in a new folder of {layers} layers with {masks} masks.", "{n} elements in a new folder of {layers} layers with {masks} masks.", n, layers = l, masks = m),
                 };
@@ -4208,6 +4209,9 @@ impl App {
     /// name first when it needs one.
     pub fn invoke(&mut self, id: &'static str) {
         if crate::array_panel::blocked_command(self, id) {
+            return;
+        }
+        if id == "file.import" && !crate::menus::enabled(self, id) {
             return;
         }
         // Ctrl+X/C/V act on frames when the timeline was used last and has frames to act on
@@ -5048,7 +5052,7 @@ impl App {
                     return;
                 }
                 // Through `request`, so opening over unsaved work or saving over a file asks first.
-                self.request(p.cmd, json!({ p.key: p.text }));
+                self.request(p.cmd, picker_params(p.cmd, p.key, &p.text));
             }
         } else if cancel {
             self.prompt = None;
@@ -5415,7 +5419,7 @@ impl App {
                 Ok(Some(path)) => {
                     let (id, key) = (*id, *key);
                     self.file_dialog = None;
-                    self.request(id, json!({ key: path.display().to_string() }));
+                    self.request(id, picker_params(id, key, &path.to_string_lossy()));
                 }
                 Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.file_dialog = None,
             }
@@ -6002,9 +6006,98 @@ mod prompt_enter_tests {
     }
 }
 
+fn picker_params(cmd: &str, key: &str, value: &str) -> Value {
+    if cmd == "file.import" && key == "path" && anicraft_engine::is_image(std::path::Path::new(value)) {
+        json!({"path": value, "layer": "active"})
+    } else {
+        json!({key: value})
+    }
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod file_dialog_tests {
     use super::*;
+
+    #[test]
+    fn layer_lock_gates_stage_import_menu_and_shortcut() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some("unused.png".into()));
+        app.shot = None;
+        app.prefs.native_dialogs = true;
+        for locked in [true, false] {
+            app.run("layer.toggle_lock", json!({})).unwrap();
+            assert_eq!(crate::menus::enabled(&app, "file.import"), !locked);
+            assert!(crate::menus::enabled(&app, "file.import_to_library"));
+            let modifiers = Modifiers { ctrl: true, command: true, ..Default::default() };
+            let input = egui::RawInput {
+                events: vec![
+                    egui::Event::ModifiersChanged(modifiers),
+                    egui::Event::Key { key: Key::R, physical_key: None, pressed: true, repeat: false, modifiers },
+                ],
+                ..Default::default()
+            };
+            ctx.run_ui(input, |_| app.handle_shortcuts(&ctx)).textures_delta.clear();
+            assert_eq!(app.file_request.take().map(|r| r.0), (!locked).then_some("file.import"));
+            app.invoke("file.import_to_library");
+            assert_eq!(app.file_request.take().map(|r| r.0), Some("file.import_to_library"));
+        }
+    }
+
+    #[test]
+    fn picker_targets_active_layer_only_for_stage_bitmaps() {
+        for ext in ["PNG", "jpg", "JPEG", "bmp", "webp", "gif", "svg", "psd", "wav", "mp4"] {
+            let path = format!("sample.{ext}");
+            let stage = picker_params("file.import", "path", &path);
+            assert_eq!(stage.get("layer").and_then(Value::as_str), matches!(ext, "PNG" | "jpg" | "JPEG" | "bmp" | "webp" | "gif").then_some("active"));
+            assert_eq!(picker_params("file.import_to_library", "path", &path), json!({"path": path}));
+        }
+    }
+
+    #[test]
+    fn picked_bitmap_appends_at_playhead_and_undo_restores_scene_or_symbol() {
+        let path = std::env::temp_dir().join(format!("anicraft-picker-bitmap-{}.png", std::process::id()));
+        std::fs::write(&path, anicraft_render::encode_png(2, 4, &[255; 32]).unwrap()).unwrap();
+        for symbol in [false, true] {
+            let ctx = egui::Context::default();
+            let mut app = App::with_context(&ctx, anicraft_engine::Session::new(anicraft_engine::doc::sample::demo()), Some("unused.png".into()));
+            if symbol {
+                let id = app.s.doc.library[0].id.0;
+                app.run("symbol.edit", json!({"symbol": id})).unwrap();
+            }
+            app.run("timeline.goto", json!({"frame": 2})).unwrap();
+            app.run("draw.rect", json!({"x": 1, "y": 2, "w": 3, "h": 4})).unwrap();
+            let before = app.s.doc.clone();
+            let layer = app.s.layer;
+            let frame = app.s.frame;
+            let layers = app.s.timeline().layers.len();
+            let elements = app.s.active_layer().unwrap().keyframe_at(frame).unwrap().elements.clone();
+            let pick = |app: &mut App| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                app.file_dialog = Some(("file.import", "path", rx));
+                tx.send(Some(path.clone())).unwrap();
+                app.poll_file_dialog();
+            };
+            pick(&mut app);
+            assert_eq!(app.s.layer, layer);
+            assert_eq!(app.s.timeline().layers.len(), layers);
+            let key = app.s.active_layer().unwrap().keyframe_at(frame).unwrap();
+            assert_eq!(key.elements.len(), elements.len() + 1);
+            assert_eq!(key.elements[..elements.len()], elements[..]);
+            assert_eq!(app.s.doc.bitmaps.len(), before.bitmaps.len() + 1);
+            let stage = before.stage;
+            let bounds = app.s.selection_bounds();
+            assert_eq!(bounds.min.x, (stage.width as f32 - 2.0) * 0.5);
+            assert_eq!(bounds.min.y, (stage.height as f32 - 4.0) * 0.5);
+            app.s.undo().unwrap();
+            assert_eq!(app.s.doc, before);
+            app.run("layer.toggle_lock", json!({})).unwrap();
+            let locked = app.s.doc.clone();
+            pick(&mut app);
+            assert_eq!(app.s.doc, locked);
+            assert!(app.status.as_ref().is_some_and(|status| status.error && status.text.contains("locked")));
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 
     /// A document the system hands over while a file dialog is up waits for its answer and the
     /// overwrite question after it, so a Save As saves the document that asked, not the one

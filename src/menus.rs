@@ -452,6 +452,7 @@ pub(crate) fn enabled(app: &App, id: &str) -> bool {
         return on;
     }
     match id {
+        "file.import" => app.s.active_layer().is_some_and(|layer| !layer.locked && !app.s.timeline().locked_by_folder(layer.id)),
         "edit.undo" => app.s.can_undo(),
         "edit.redo" => app.s.can_redo(),
         "edit.delete" | "edit.duplicate" | "modify.convert_to_symbol" | "modify.convert_to_bitmap" | "modify.break_apart" | "arrange.bring_to_front" | "arrange.send_to_back" => !app.s.selection.is_empty(),

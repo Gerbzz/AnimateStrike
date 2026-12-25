@@ -110,7 +110,7 @@ pub use anicraft_render as render;
 pub use anicraft_svg as svg;
 /// Whether a path is an Animate document (`.fla`, `.xfl`, or an XFL folder) that `file.open`
 /// imports.
-pub use cmds_file::{Import, import_package, is_animate};
+pub use cmds_file::{Import, import_package, is_animate, is_image};
 pub use cmds_array::{ArrayEaseMode, ArrayEasing, ArrayPropertyStop, CLOSED_SWEEP_LIMIT, GridPropertyDistribution, GridStagger, GridStaggerAxis, MAX_ARRAY_INSTANCES, RadialDistribution, array_timeline_default_duration};
 pub use cmds_modify::{Item as SelectedItem, transform_origins};
 
@@ -1613,6 +1613,8 @@ mod selection_tests;
 mod scale_grid_tests;
 #[cfg(test)]
 mod drop_tests;
+#[cfg(test)]
+mod import_tests;
 #[cfg(test)]
 mod template_tests;
 #[cfg(test)]
