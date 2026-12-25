@@ -8,7 +8,7 @@ use crate::cmds_draw::{MAX_EXTENT, add_shape, object_param};
 use crate::merge::{self, Order};
 use crate::params::*;
 use crate::{CommandSpec, EngineError, Result, Session};
-use anicraft_doc::{ColorEffect, Element, ElementId, ElementKind, MAX_WIDTH_POINTS, Paint, Rgba, Shape, Stroke, WidthPoint, WidthProfile};
+use anicraft_doc::{ColorEffect, Document, Element, ElementId, ElementKind, LayerId, MAX_WIDTH_POINTS, Paint, Rgba, Shape, Stroke, WidthPoint, WidthProfile};
 use anicraft_geom::planar;
 use anicraft_geom::brush::{MAX_SAMPLES, Sample, Shaping, Tilt, Tip, TipShape, centre_stroke, outline_shaped};
 use anicraft_geom::{Affine, FillRule, Path, PathCmd, Vec2};
@@ -282,6 +282,72 @@ impl PreparedStroke {
     #[cfg(test)]
     pub(crate) fn with_path(self, path: Path) -> PreparedStroke {
         PreparedStroke { path, ..self }
+    }
+}
+
+/// The editing state a deferred Brush command needs to paint into a recovery copy. The
+/// document is held by the checkpoint. The live session and its undo history stay in the editor.
+pub struct RecoveryContext {
+    scene: usize,
+    editing: Vec<crate::editing::EditLevel>,
+    frame: u32,
+    layer: LayerId,
+    selection: crate::Selection,
+    style: crate::ToolStyle,
+    brushes: BrushLibrary,
+    floating: Option<crate::Floating>,
+    provisional: Option<crate::Provisional>,
+    gesture: Option<crate::history::Snapshot>,
+    gesture_cut: Option<Document>,
+    state: crate::StateId,
+    saved_state: Option<crate::StateId>,
+    origin: u64,
+}
+
+impl RecoveryContext {
+    pub fn capture(s: &Session) -> Self {
+        Self {
+            scene: s.scene,
+            editing: s.editing.clone(),
+            frame: s.frame,
+            layer: s.layer,
+            selection: s.selection.clone(),
+            style: s.style.clone(),
+            brushes: s.brushes.clone(),
+            floating: s.floating.clone(),
+            provisional: s.provisional.clone(),
+            gesture: s.gesture.clone(),
+            gesture_cut: s.gesture_cut.clone(),
+            state: s.state,
+            saved_state: s.saved_state,
+            origin: s.origin,
+        }
+    }
+
+    /// Pending strokes cannot cross another edit (ADR 0129). Check the replay target
+    /// and inputs too, since e.g. changing the selection need not change the document.
+    /// Compare immutable gesture/cut states by id, never traverse their documents.
+    pub fn matches(&self, s: &Session) -> bool {
+        self.origin == s.origin && self.state == s.state && self.saved_state == s.saved_state
+            && self.scene == s.scene && self.frame == s.frame && self.layer == s.layer
+            && self.gesture.as_ref().map(|g| g.state) == s.gesture.as_ref().map(|g| g.state)
+            && self.provisional.as_ref().map(|p| p.state) == s.provisional.as_ref().map(|p| p.state)
+            && self.gesture_cut.is_some() == s.gesture_cut.is_some()
+            // An EditLevel can hold a whole document in its return path. Painting only
+            // needs the open timeline and instance at each level.
+            && self.editing.len() == s.editing.len()
+            && self.editing.iter().zip(&s.editing).all(|(a, b)| {
+                a.open == b.open && a.instance == b.instance && a.transform == b.transform && a.frame == b.frame && a.layer == b.layer
+            })
+            && self.selection == s.selection && self.floating == s.floating
+            && self.style == s.style && self.brushes == s.brushes
+    }
+
+    /// Build the session on the thread that will replay the strokes. The checkpoint's document
+    /// already came from an editor, so it needs no import sanitation or selection reset.
+    pub fn into_session(self, doc: Document) -> Session {
+        let Self { scene, editing, frame, layer, selection, style, brushes, floating, provisional, gesture, gesture_cut, state, saved_state, origin } = self;
+        Session { doc, scene, editing, frame, layer, selection, style, brushes, floating, provisional, gesture, gesture_cut, state, saved_state, origin, ..Session::default() }
     }
 }
 

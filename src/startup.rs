@@ -101,6 +101,33 @@ pub fn plan(forced: Option<WindowBackend>, chosen: WindowBackend, platform: &[(W
     out
 }
 
+/// After device loss, try explicit alternatives before automatic selection can pick the
+/// failed API again. The stage also runs on the CPU for this replacement.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn recovery_plan(failed: WindowBackend, platform: &[(WindowBackend, bool)], supported: &[WindowBackend], last: &[String]) -> Vec<Attempt> {
+    let mut candidates = platform.to_vec();
+    for &backend in supported.iter().filter(|&&b| b != WindowBackend::Auto) {
+        if !candidates.iter().any(|&(b, _)| b == backend) {
+            candidates.push((backend, false));
+        }
+    }
+    let mut attempts = plan(None, WindowBackend::Auto, &candidates, last);
+    attempts.sort_by_key(|a| {
+        if a.backend == failed {
+            4
+        } else if a.backend == WindowBackend::Auto {
+            3
+        } else if last.contains(&a.label()) {
+            2
+        } else if a.backend == WindowBackend::OpenGl {
+            0
+        } else {
+            1
+        }
+    });
+    attempts
+}
+
 /// Starts the record of a mid-session loss counts for: that many starts try another way first,
 /// then the fastest way gets its chance again (the driver may have been updated, or the load
 /// that brought it down gone).
@@ -227,9 +254,9 @@ struct Log {
 static LOG: Mutex<Option<Log>> = Mutex::new(None);
 static FRAMES: AtomicU32 = AtomicU32::new(0);
 /// The attempt the window runs on now (for the record a mid-session loss leaves).
-static CURRENT: Mutex<Option<String>> = Mutex::new(None);
+static CURRENT: Mutex<Option<(Attempt, WindowBackend)>> = Mutex::new(None);
 /// The window closed to open again another way (ADR 0092), with the document to open then.
-static REOPEN: Mutex<Option<Option<PathBuf>>> = Mutex::new(None);
+static REOPEN: Mutex<Option<Vec<PathBuf>>> = Mutex::new(None);
 
 /// Opens the log in `dir` for this run (the previous run's becomes `anicraft.previous.log`) and
 /// returns the attempts to try last: the one an earlier session lost its graphics device in (for
@@ -237,6 +264,14 @@ static REOPEN: Mutex<Option<Option<PathBuf>>> = Mutex::new(None);
 /// starts), the previous start's last of all if its marker is still there. Panics are written
 /// to the log from now on.
 pub fn begin(dir: Option<PathBuf>) -> Vec<String> {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        // Never waits: the panic may have happened while the log was being written.
+        write(&format!("panic: {info}"), false);
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::gpu_watch::recover_painter_panic(info);
+        previous(info);
+    }));
     let Some(dir) = dir else { return Vec::new() };
     let _ = std::fs::create_dir_all(&dir);
     let died_in = std::fs::read_to_string(dir.join(MARKER_NAME)).ok().map(|s| s.trim().chars().take(200).collect::<String>()).filter(|s| !s.is_empty());
@@ -260,12 +295,6 @@ pub fn begin(dir: Option<PathBuf>) -> Vec<String> {
         *g = Some(Log { dir, file, since: std::time::Instant::now(), written: 0 });
     }
     FRAMES.store(0, Ordering::Relaxed);
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        // Never waits: the panic may have happened while the log was being written.
-        write(&format!("panic: {info}"), false);
-        previous(info);
-    }));
     let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     line(&format!("{} {} ({}), {} {}, started at {unix} (Unix time)", crate::platform::name(), env!("ANICRAFT_BUILT_VERSION"), crate::app::RELEASE_STAGE, std::env::consts::OS, std::env::consts::ARCH));
     if let Some((l, left)) = &lost {
@@ -312,20 +341,156 @@ pub fn lost_mid_session() {
 
 /// The attempt the window runs on now.
 pub fn current() -> Option<String> {
-    CURRENT.lock().ok().and_then(|g| g.clone())
+    CURRENT.lock().ok().and_then(|g| g.map(|(attempt, _)| attempt.label()))
 }
 
-/// The window is closing to open again another way, then with `file` (the app asks this when
-/// its graphics device is gone).
-pub fn ask_reopen(file: Option<PathBuf>) {
+/// The window closed after a surface stall. Open these saved tabs in the next window.
+pub fn ask_reopen(files: Vec<PathBuf>) {
     if let Ok(mut g) = REOPEN.lock() {
-        *g = Some(file);
+        *g = Some(files);
     }
 }
 
-/// Whether the window that just closed asked to open again, and with which document.
-pub fn take_reopen() -> Option<Option<PathBuf>> {
+/// Take the reopen request, which can have no saved paths when all work is in recovery.
+pub fn take_reopen() -> Option<Vec<PathBuf>> {
     REOPEN.lock().ok().and_then(|mut g| g.take())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const REOPEN_PIPE: &str = "ANICRAFT_GPU_REOPEN_PIPE";
+
+/// EOF orders startup after the original's final profile update. It does not order
+/// Windows' release of the original process's individual recovery file locks.
+#[cfg(not(target_arch = "wasm32"))]
+const REOPEN_SESSIONS: &str = "ANICRAFT_GPU_REOPEN_SESSIONS";
+
+#[cfg(not(target_arch = "wasm32"))]
+pub const HANDOFF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Neither a stalled parent nor a lingering OS handle may hang a replacement. On
+/// failure the replacement exits before discovery, leaving all copies untouched.
+#[cfg(not(target_arch = "wasm32"))]
+fn bounded_wait(timeout: std::time::Duration, wait: impl FnOnce() -> std::io::Result<()> + Send + 'static) -> std::io::Result<()> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("anicraft-recovery-wait".into()).spawn(move || {
+        let _ = tx.send(wait());
+    })?;
+    rx.recv_timeout(timeout).map_err(|error| {
+        let kind = match error {
+            std::sync::mpsc::RecvTimeoutError::Timeout => std::io::ErrorKind::TimedOut,
+            std::sync::mpsc::RecvTimeoutError::Disconnected => std::io::ErrorKind::BrokenPipe,
+        };
+        std::io::Error::new(kind, format!("graphics recovery handoff: {error}. Reopen AniCraft to recover your work.")) // i18n-exempt: startup diagnostic
+    })?
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn wait_for_failed_window() -> std::io::Result<Option<WindowBackend>> {
+    let Some(backend) = std::env::var_os(REOPEN_PIPE) else { return Ok(None) };
+    let backend = backend.to_str().and_then(|name| crate::platform::forced_backend(Some(name)))
+        .ok_or_else(|| std::io::Error::other("invalid graphics recovery backend"))?; // i18n-exempt: startup diagnostic
+    bounded_wait(HANDOFF_TIMEOUT, || match std::io::Read::read_exact(&mut std::io::stdin().lock(), &mut [0]) {
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(()),
+        Err(e) => Err(e),
+        Ok(()) => Err(std::io::Error::other("invalid graphics recovery pipe")), // i18n-exempt: startup diagnostic
+    })?;
+    Ok(Some(backend))
+}
+
+/// Only after profile validation is the replacement's recovery directory known.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn wait_for_recovery_copies(timeout: std::time::Duration) -> std::io::Result<()> {
+    let ids = std::env::var(REOPEN_SESSIONS).map_err(std::io::Error::other)?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let dir = crate::platform::recovery_dir().ok_or_else(|| std::io::Error::other("missing recovery directory"))?; // i18n-exempt: startup diagnostic
+    bounded_wait(timeout, move || {
+        for id in ids.split(',') {
+            anicraft_engine::recovery::wait_for_release(&dir, id).map_err(std::io::Error::other)?;
+        }
+        Ok(())
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn replacement_command(
+    exe: &std::path::Path,
+    profile: &craft_nightly::Profile,
+    failed: WindowBackend,
+    files: &[PathBuf],
+    options: &crate::WindowOptions,
+) -> std::process::Command {
+    use std::ffi::OsString;
+
+    let backend = match failed {
+        WindowBackend::Auto => "auto",
+        WindowBackend::Vulkan => "vulkan",
+        WindowBackend::Dx12 => "dx12",
+        WindowBackend::Metal => "metal",
+        WindowBackend::OpenGl => "gl",
+    };
+    let mut child = std::process::Command::new(exe);
+    child.env(REOPEN_PIPE, backend).env("ANICRAFT_STAGE_RENDERER", "cpu").env_remove(crate::launch_profile::ROOT_ENV)
+        .stdin(std::process::Stdio::piped());
+    let mut args = Vec::<OsString>::new();
+    if let Some(path) = &options.shot {
+        args.extend(["--screenshot".into(), path.as_os_str().to_owned()]);
+        if let Some(width) = options.look.shot_width {
+            args.extend(["--shot-width".into(), width.to_string().into()]);
+        }
+    }
+    if let Some(lang) = &options.look.lang {
+        args.extend(["--lang".into(), OsString::from(lang.as_str())]);
+    }
+    if let Some(percent) = options.look.scale_percent {
+        args.extend(["--scale".into(), percent.to_string().into()]);
+    }
+    if let Some(path) = &options.look.theme_file {
+        args.extend(["--theme".into(), path.as_os_str().to_owned()]);
+    } else if let Some(palette) = options.look.theme {
+        use crate::theme::Palette;
+        let name = match palette {
+            Palette::Graphite => "graphite",
+            Palette::HighContrast => "high-contrast",
+            Palette::Light => "light",
+        };
+        args.extend(["--theme".into(), name.into()]);
+    }
+    if let Some(view) = options.reopen_view(false) {
+        args.extend(["--open".into(), view.into()]);
+    }
+    if !profile.is_nightly() && let Some(port) = options.control {
+        args.extend(["--control".into(), port.to_string().into()]);
+    }
+    args.push("--".into());
+    args.extend(files.iter().map(|path| path.as_os_str().to_owned()));
+    if let Some(root) = profile.root() {
+        // The shared bootstrap removes its own separator. The application separator in
+        // `args` still protects document names, including a sole file named "--version".
+        child.env_remove(anicraft_cli::control::PORT_ENV).args(craft_nightly::launch_arguments(root, &args));
+    } else {
+        child.args(args);
+    }
+    child
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn replace_lost_window(files: &[PathBuf], sessions: &[String], options: &crate::WindowOptions) -> std::io::Result<std::process::Child> {
+    if options.shot.is_some() {
+        return Err(std::io::Error::other("interrupted screenshot must be retried by the caller")); // i18n-exempt: console diagnostic
+    }
+    if std::env::var_os(REOPEN_PIPE).is_some() {
+        return Err(std::io::Error::other("the replacement window also lost its device")); // i18n-exempt: startup diagnostic
+    }
+    let failed = CURRENT.lock().ok().and_then(|current| current.map(|(_, backend)| backend)).unwrap_or_default();
+    let mut command = replacement_command(&std::env::current_exe()?, crate::launch_profile::current(), failed, files, options);
+    command.env(REOPEN_SESSIONS, sessions.join(","));
+    #[cfg(test)]
+    if std::env::var_os(handoff_tests::ROOT).is_some() {
+        return handoff_tests::spawn(&command);
+    }
+    command.spawn()
 }
 
 /// Whether a failure after the window was up came from the graphics (wgpu, its surface, the
@@ -365,7 +530,7 @@ pub fn log_path() -> Option<PathBuf> {
 pub fn trying(a: &Attempt, n: usize, of: usize) {
     line(&format!("opening the window with {} (attempt {n} of {of})", a.label()));
     if let Ok(mut g) = CURRENT.lock() {
-        *g = Some(a.label());
+        *g = Some((*a, a.backend));
     }
     let marker = LOG.lock().ok().and_then(|g| g.as_ref().map(|l| l.dir.join(MARKER_NAME)));
     if let Some(m) = marker {
@@ -413,6 +578,16 @@ pub fn log_adapter(rs: Option<&eframe::egui_wgpu::RenderState>) {
     match rs {
         Some(rs) => {
             let i = rs.adapter.get_info();
+            use eframe::wgpu::Backend;
+            if let Ok(mut current) = CURRENT.lock() && let Some((_, backend)) = current.as_mut() {
+                *backend = match i.backend {
+                    Backend::Vulkan => WindowBackend::Vulkan,
+                    Backend::Dx12 => WindowBackend::Dx12,
+                    Backend::Metal => WindowBackend::Metal,
+                    Backend::Gl => WindowBackend::OpenGl,
+                    _ => *backend,
+                };
+            }
             line(&format!("window graphics: {} ({:?}, {:?}), driver {} {}", i.name, i.backend, i.device_type, i.driver, i.driver_info));
         }
         None => line("window graphics: OpenGL"), // i18n-exempt: log text
@@ -439,9 +614,212 @@ pub fn give_up(why: &str) {
 }
 
 #[cfg(test)]
+#[path = "gpu_handoff_tests.rs"]
+mod handoff_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use WindowBackend::*;
+    use crate::launch_profile;
+    use craft_nightly::{BuildFlavor, Launch, Profile};
+    use std::ffi::OsString;
+    use std::path::Path;
+
+    fn read_command(flavor: BuildFlavor, command: &std::process::Command) -> Launch {
+        launch_profile::parse_startup(flavor, command.get_args().map(OsString::from)).unwrap()
+    }
+
+    #[test]
+    fn stable_replacement_keeps_screenshot_options_and_literal_document_paths() {
+        let files = [PathBuf::from("walk cycle.anicraft"), PathBuf::from("--profile-root")];
+        let shot = Path::new("screen shot.png");
+        let options = crate::WindowOptions { shot: Some(shot.into()), look: crate::Look { shot_width: Some(800), ..Default::default() }, ..Default::default() };
+        let command = replacement_command(Path::new("anicraft"), &Profile::Stable, Dx12, &files, &options);
+        let launch = read_command(BuildFlavor::Stable, &command);
+        let args = crate::parse_args(launch.passthrough_args.into_iter().map(|arg| arg.into_string().unwrap())).unwrap();
+        assert_eq!(launch.profile, Profile::Stable);
+        assert_eq!(args.files, files);
+        assert_eq!(args.shot.as_deref(), Some(shot));
+        assert_eq!(args.look.shot_width, Some(800));
+    }
+
+    #[test]
+    fn graphics_reopen_regression_preserves_run_options() {
+        let original = crate::parse_args([
+            "--lang", "pseudo", "--scale", "137.5%", "--open", "testmovie", "--control", "9878", "--theme", "theme file.json",
+            "--", "scene with spaces.anicraft", "--control",
+        ].into_iter().map(str::to_owned)).unwrap();
+        let mut options = crate::WindowOptions { look: original.look.clone(), open: original.open.clone(), control: original.control, ..Default::default() };
+        let command = replacement_command(Path::new("anicraft"), &Profile::Stable, Dx12, &original.files, &options);
+        let launch = read_command(BuildFlavor::Stable, &command);
+        let restarted = crate::parse_args(launch.passthrough_args.into_iter().map(|arg| arg.into_string().unwrap())).unwrap();
+        assert_eq!(launch.profile, Profile::Stable);
+        assert_eq!(restarted, original);
+        assert_eq!(options.reopen_view(true), None, "the demo must not be recreated while its edits could be restored");
+
+        options.open = Some("publishreport".into());
+        let command = replacement_command(Path::new("anicraft"), &Profile::Stable, Dx12, &original.files, &options);
+        let launch = read_command(BuildFlavor::Stable, &command);
+        let args = crate::parse_args(launch.passthrough_args.into_iter().map(|arg| arg.into_string().unwrap())).unwrap();
+        assert_eq!(args.open, None, "a replacement must not publish again");
+    }
+
+    #[test]
+    fn nightly_replacement_uses_the_shared_launcher_grammar_and_preserves_literal_files() {
+        let root = std::env::temp_dir().join("Nightly private profile").join("anicraft");
+        let profile = Profile::NightlyV1(root.clone());
+        let files = [PathBuf::from("--launch-profile"), PathBuf::from("scene with spaces.anicraft")];
+        let exe = Path::new("anicraft");
+        let command = replacement_command(exe, &profile, Vulkan, &["--version".into()], &crate::WindowOptions::default());
+        assert!(command.get_envs().any(|(key, value)| key == launch_profile::ROOT_ENV && value.is_none()));
+        let launch = read_command(BuildFlavor::NightlyV1, &command);
+        assert_eq!(launch.profile, profile);
+        assert!(!launch.is_version_query());
+        let args = crate::parse_args(launch.passthrough_args.into_iter().map(|arg| arg.into_string().unwrap())).unwrap();
+        assert_eq!(args.files, [PathBuf::from("--version")]);
+
+        let shot = Path::new("nightly shot.png");
+        for shot in [None, Some(shot)] {
+            let options = crate::WindowOptions {
+                shot: shot.map(PathBuf::from),
+                look: crate::Look {
+                    shot_width: shot.map(|_| 640),
+                    lang: Some("pseudo".into()),
+                    scale_percent: Some(125.0),
+                    theme: Some(crate::theme::Palette::HighContrast),
+                    ..Default::default()
+                },
+                open: Some("shortcuts".into()),
+                control: Some(9878),
+            };
+            let command = replacement_command(exe, &profile, Vulkan, &files, &options);
+            assert!(command.get_envs().any(|(key, value)| key == anicraft_cli::control::PORT_ENV && value.is_none()));
+            let launch = read_command(BuildFlavor::NightlyV1, &command);
+            let args = crate::parse_args(launch.passthrough_args.into_iter().map(|arg| arg.into_string().unwrap())).unwrap();
+            assert_eq!(launch.profile, profile);
+            assert_eq!(args.files, files);
+            assert_eq!(args.shot.as_deref(), shot);
+            assert_eq!(args.look, options.look);
+            assert_eq!(args.open, options.open);
+            assert_eq!(args.control, None);
+        }
+    }
+
+    #[test]
+    fn recovery_tries_other_explicit_apis_before_automatic_or_the_failed_api() {
+        let order = recovery_plan(Vulkan, WINDOWS, &[Auto, Vulkan, Dx12, OpenGl], &[]);
+        assert_eq!(order.iter().map(|a| a.backend).collect::<Vec<_>>(), [OpenGl, Dx12, Auto, Vulkan]);
+        let no_gl = recovery_plan(Vulkan, &[(Auto, false), (Dx12, true)], &[Auto, Vulkan, Dx12], &[]);
+        assert_eq!(no_gl.iter().map(|a| a.backend).collect::<Vec<_>>(), [Dx12, Auto, Vulkan]);
+    }
+
+    #[test]
+    fn native_handoff_releases_the_profile_and_publishes_recovery_without_unwinding() {
+        use anicraft_engine::{doc::sample, format, recovery::{self, Autosaver, SessionLock}};
+        use crate::nightly_session::Session;
+        use std::process::{Child, Command, Stdio};
+        use std::time::{Duration, Instant};
+        const PHASE: &str = "ANICRAFT_TEST_HANDOFF_PHASE";
+        const ROOT: &str = "ANICRAFT_TEST_HANDOFF_ROOT";
+        const TEST: &str = "startup::tests::native_handoff_releases_the_profile_and_publishes_recovery_without_unwinding";
+
+        fn process(phase: &str, root: &Path) -> Command {
+            let mut command = Command::new(std::env::current_exe().unwrap());
+            command.args(["--exact", TEST, "--nocapture"]).env(PHASE, phase).env(ROOT, root).env_remove(launch_profile::ROOT_ENV);
+            command
+        }
+
+        fn wait(mut child: Child) {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                if let Some(status) = child.try_wait().unwrap() {
+                    assert_eq!(status.code(), Some(1), "{status}");
+                    return;
+                }
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("the graphics handoff subprocess stalled");
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+
+        match std::env::var(PHASE).as_deref() {
+            Ok("original") => {
+                let root = PathBuf::from(std::env::var_os(ROOT).unwrap());
+                let health = Session::begin(Some(&root), "parent", None).unwrap().unwrap();
+                let recovery = root.join("Recovery");
+                let described = Autosaver::start(SessionLock::acquire(&recovery).unwrap()).unwrap();
+                described.checkpoint(&sample::demo(), None).unwrap().flush().unwrap();
+                let saver = Autosaver::start(SessionLock::acquire(&recovery).unwrap()).unwrap();
+                let id = saver.id();
+                std::fs::create_dir(recovery.join(format!("{id}.json"))).unwrap();
+                let (result, available) = saver.checkpoint(&sample::demo(), None).unwrap().flush_for_restart();
+                assert!(result.is_err() && available);
+                assert!(!recovery.join(format!("{id}.json")).is_file(), "no description was written");
+                assert_eq!(format::load(&recovery::document_path(&recovery, id)).unwrap(), sample::demo());
+                assert!(recovery::scan(&recovery, None).is_empty());
+                let _replacement = process("replacement", &root)
+                    .env(REOPEN_PIPE, "dx12")
+                    .env(REOPEN_SESSIONS, format!("{},{}", described.id(), id))
+                    .stdin(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                health.finish(false).unwrap();
+                // Deliberately skip dropping the autosaver, just as the losing window does.
+                std::process::exit(i32::from(result.is_err()));
+            }
+            Ok("replacement") => {
+                let root = PathBuf::from(std::env::var_os(ROOT).unwrap());
+                let result = || {
+                    assert_eq!(wait_for_failed_window().unwrap(), Some(Dx12));
+                    assert!(replace_lost_window(&[], &[], &crate::WindowOptions::default()).is_err());
+                    let command = replacement_command(
+                        Path::new("anicraft"), &Profile::NightlyV1(root.clone()), Dx12, &["--version".into()], &crate::WindowOptions::default(),
+                    );
+                    let launch = launch_profile::prepare_launch(BuildFlavor::NightlyV1, command.get_args().map(OsString::from)).unwrap();
+                    assert!(!launch.is_version_query());
+                    assert_eq!(launch_profile::current().root(), Some(root.as_path()));
+                    assert_eq!(crate::platform::recovery_dir(), Some(root.join("Recovery")));
+                    wait_for_recovery_copies(HANDOFF_TIMEOUT).unwrap();
+                    let health = Session::begin(launch_profile::current().root(), "child", None).unwrap().unwrap();
+                    assert!(!health.previous_unclean());
+                    let recovery = root.join("Recovery");
+                    recovery::prune(&recovery);
+                    let entries = recovery::scan(&recovery, None);
+                    assert_eq!(entries.len(), 2);
+                    assert_eq!(entries.iter().filter(|entry| !recovery.join(format!("{}.json", entry.session)).is_file()).count(), 1);
+                    for entry in entries {
+                        assert_eq!(recovery::find(&recovery, &entry.session).unwrap(), entry);
+                        assert_eq!(recovery::load(&recovery, &entry.session).unwrap().0, sample::demo());
+                    }
+                    health.finish(false).unwrap();
+                };
+                let passed = std::panic::catch_unwind(result).is_ok();
+                std::fs::write(root.join("result"), if passed { "passed" } else { "failed" }).unwrap();
+                assert!(passed);
+            }
+            _ => {
+                let root = std::env::temp_dir().join(format!("anicraft-gpu-handoff-{}-{}", std::process::id(), anicraft_engine::recovery::now_secs()));
+                std::fs::create_dir(&root).unwrap();
+                // The Nightly validator rejects symlink components, including temp-directory aliases.
+                let root = std::fs::canonicalize(root).unwrap();
+                wait(process("original", &root).env_remove(REOPEN_PIPE).spawn().unwrap());
+                let deadline = Instant::now() + Duration::from_secs(20);
+                let result = loop {
+                    if let Ok(result) = std::fs::read_to_string(root.join("result")) && !result.is_empty() {
+                        break result;
+                    }
+                    assert!(Instant::now() < deadline, "the replacement never reported its result");
+                    std::thread::sleep(Duration::from_millis(20));
+                };
+                std::fs::remove_dir_all(&root).unwrap();
+                assert_eq!(result, "passed");
+            }
+        }
+    }
 
     /// An order with whatever wgpu finds first (as macOS and Linux have; the plan is the same
     /// for any order).

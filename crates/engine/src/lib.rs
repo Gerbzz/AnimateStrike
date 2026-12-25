@@ -306,7 +306,7 @@ pub(crate) fn pick_index(dl: &DisplayList, p: Vec2, slop: f32, ok: impl Fn(usize
 }
 
 /// Drawing defaults used by the drawing commands when params omit colours.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ToolStyle {
     pub fill: anicraft_doc::Rgba,
     /// The fill swatch holds a gradient or a bitmap (set in the Colour panel or picked with the

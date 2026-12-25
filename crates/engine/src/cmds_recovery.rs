@@ -64,15 +64,13 @@ fn list(_: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"dir": dir.display().to_string(), "documents": found.iter().map(recovery::Entry::to_json).collect::<Vec<_>>()}))
 }
 
-/// Opens an autosaved copy as the document: unsaved, with its original path remembered so Save
-/// goes back there, unless that file was saved after the copy was made (then Save asks for a
-/// name, so newer work on disk is never replaced by older recovered work).
+/// Opens an autosaved copy as unsaved work. Save goes to the original path when the description
+/// matches the copy and the original has not been saved since. Otherwise Save asks for a name.
 fn recover(s: &mut Session, p: &Value) -> Result<Value> {
     let dir = dir(p)?;
     let id = str_req(p, "session")?;
-    let entry = recovery::find(&dir, id)?;
-    let newer = entry.original_is_newer();
     let (doc, meta) = recovery::load(&dir, id)?;
+    let newer = meta.original_is_newer();
     let path = if newer { None } else { meta.original.clone() };
     s.replace_document(doc, path);
     s.mark_unsaved();

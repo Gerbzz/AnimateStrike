@@ -178,6 +178,16 @@ impl DocSaver {
         self.saver.as_ref().map(|s| s.id().to_string())
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn owns_checkpoint(&self, copy: &recovery::Checkpoint) -> bool {
+        self.saver.as_ref().is_some_and(|writer| writer.owns_checkpoint(copy))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn graphics_checkpoint(&self, s: &anicraft_engine::Session) -> Option<recovery::Checkpoint> {
+        self.saver.as_ref()?.checkpoint(s.committed_document().0, s.path.as_deref())
+    }
+
     /// Writes a copy of unsaved work now, without waiting for the interval (the graphics driver
     /// reported trouble, ADR 0092: the next thing may be the window going). Whether one was
     /// started; nothing to do when the newest copy already holds this state.
@@ -203,6 +213,13 @@ impl DocSaver {
             let keep = !clean && s.is_dirty();
             saver.finish(keep.then(|| (s.committed_document().0.clone(), s.path.clone())));
         }
+    }
+
+    /// The graphics handoff already flushed the copy. Release the writer and its lock without
+    /// overwriting that copy (which can include deferred ink) or clearing an earlier one.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn release_checkpoint(&mut self) {
+        self.saver = None;
     }
 }
 
@@ -314,6 +331,12 @@ pub fn tick(app: &mut App, ctx: &egui::Context) {
             }
             Outcome::Cleared { .. } => {}
         }
+    }
+    // A stuck-surface checkpoint already includes deferred ink. Closing frames can still
+    // commit part of that queue, so don't replace or clear the copy from the live document.
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.reopen_after_surface_stall.is_some() {
+        return;
     }
     let r = &mut app.recovery.doc;
     let (doc, state) = app.s.committed_document();

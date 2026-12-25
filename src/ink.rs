@@ -20,6 +20,7 @@ use anicraft_engine::cmds_brush::{PaintMode, PreparedStroke, stroke_request};
 use anicraft_engine::doc::Rgba;
 use anicraft_engine::geom::Vec2;
 use serde_json::Value;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 /// Strokes with fewer samples are traced where they are: they take less than a frame.
@@ -35,7 +36,7 @@ pub struct Pending {
     paint: Rgba,
     alpha: f32,
     /// What `draw.brush` is run with.
-    params: Value,
+    params: Arc<Value>,
     mode: PaintMode,
     done: Receiver<PreparedStroke>,
 }
@@ -63,7 +64,7 @@ pub fn defer(app: &mut App, ctx: &egui::Context, samples: &[(Vec2, Option<f32>)]
     let tip = *brushtool::options(app);
     let paint = app.s.style.fill;
     let alpha = brushtool::intended_alpha(&tip, paint.a, samples);
-    app.ink.push(Pending { samples: samples.to_vec(), tip, paint, alpha, params: params.clone(), mode, done });
+    app.ink.push(Pending { samples: samples.to_vec(), tip, paint, alpha, params: Arc::new(params.clone()), mode, done });
     true
 }
 
@@ -101,8 +102,96 @@ pub fn flush(app: &mut App) {
 
 fn paint(app: &mut App, p: &Pending, traced: Option<PreparedStroke>) {
     app.s.staged_stroke = traced;
-    brushtool::paint(app, p.params.clone(), p.mode);
+    brushtool::paint(app, (*p.params).clone(), p.mode);
     app.s.staged_stroke = None;
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub fn control_trace_for_tests(stroke: &mut Pending) -> std::sync::mpsc::Sender<PreparedStroke> {
+    let (send, receive) = channel();
+    stroke.done = receive;
+    send
+}
+
+/// Completed strokes and their editing context. The command data is shared with the live
+/// queue, so attaching it to a paint snapshot never waits for a trace.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Recovery {
+    context: anicraft_engine::cmds_brush::RecoveryContext,
+    strokes: Vec<(Arc<Value>, PaintMode)>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Recovery {
+    pub fn capture(app: &App) -> Self {
+        Self {
+            context: anicraft_engine::cmds_brush::RecoveryContext::capture(&app.s),
+            strokes: app.ink.iter().map(|p| (p.params.clone(), p.mode)).collect(),
+        }
+    }
+
+    pub fn matches(&self, app: &App) -> bool {
+        self.strokes.len() == app.ink.len()
+            && self.strokes.iter().zip(&app.ink).all(|((params, mode), p)| Arc::ptr_eq(params, &p.params) && *mode == p.mode)
+            && self.context.matches(&app.s)
+    }
+
+    /// Replay against the checkpoint only after confirmed loss. Tracing again here is bounded
+    /// and independent of the original workers and their repaint callbacks. A separate thread
+    /// lets the painter's panic hook wait without running brush code while already panicking.
+    pub fn apply(self, doc: &mut anicraft_engine::doc::Document) -> (bool, usize) {
+        let base = doc.clone();
+        let count = self.strokes.len();
+        let replay = std::thread::Builder::new().name("anicraft-ink-recovery".into()).spawn(move || self.replay(base));
+        match replay {
+            Ok(worker) => match worker.join() {
+                Ok((painted, failures)) => {
+                    let changed = *doc != painted;
+                    *doc = painted;
+                    (changed, failures)
+                }
+                Err(_) => {
+                    crate::startup::line("the graphics recovery stroke worker stopped unexpectedly"); // i18n-exempt: startup log
+                    (false, count)
+                }
+            },
+            Err(error) => {
+                crate::startup::line(&format!("could not start the graphics recovery stroke worker: {error}"));
+                (false, count)
+            }
+        }
+    }
+
+    fn replay(self, doc: anicraft_engine::doc::Document) -> (anicraft_engine::doc::Document, usize) {
+        let mut session = self.context.into_session(doc);
+        let mut failures = 0;
+        let mut waiting = self.strokes.into_iter();
+        while let Some((params, mode)) = waiting.next() {
+            let before = session.doc.clone();
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                session.execute("draw.brush", &params)?;
+                // The regular Brush leaves its drawing deselected except in Paint Selection.
+                if mode != PaintMode::Selection {
+                    let _ = session.execute("edit.deselect", &serde_json::json!({}));
+                }
+                Ok::<_, anicraft_engine::EngineError>(())
+            }));
+            match result {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    failures += 1;
+                    crate::startup::line(&format!("could not paint a deferred stroke in graphics recovery: {error}"));
+                }
+                Err(_) => {
+                    // A panic can interrupt a command before it rolls back. Keep the last
+                    // complete document and stop before another stroke can observe partial state.
+                    crate::startup::line("deferred stroke replay panicked during graphics recovery"); // i18n-exempt: startup log
+                    return (before, failures + 1 + waiting.len());
+                }
+            }
+        }
+        (session.doc, failures)
+    }
 }
 
 /// Whether what this frame brings may go ahead of the waiting strokes: looking around and

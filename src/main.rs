@@ -183,7 +183,8 @@ struct Look {
     /// `--theme <file>.json`: a theme file of the user's (ADR 0117), its folder the themes
     /// folder for the run.
     theme_file: Option<PathBuf>,
-    scale: Option<f32>,
+    /// Keep the percentage as parsed so a replacement can pass it back without rounding.
+    scale_percent: Option<f32>,
     /// `--lang`: a locale code, `auto` or `pseudo` (ADR 0040).
     lang: Option<String>,
     /// `--shot-width`: the screenshot scaled down to this many pixels across (the user guide's
@@ -191,10 +192,30 @@ struct Look {
     shot_width: Option<u32>,
 }
 
-/// This run's Nightly session record, shared with the window's exit hook, and what the first
-/// window says about it. `session` is read by the exit hook, which only macOS has.
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Debug, Default, PartialEq)]
+struct WindowOptions {
+    shot: Option<PathBuf>,
+    open: Option<String>,
+    look: Look,
+    control: Option<u16>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl WindowOptions {
+    /// Most `--open` targets are one-shot demos that edit documents or run commands.
+    /// Repeat only view requests and the built-in Test Movie demo if no work awaits restore.
+    fn reopen_view(&self, recovery_pending: bool) -> Option<&str> {
+        match self.open.as_deref() {
+            view @ Some("about" | "files" | "licenses" | "palette" | "prefs" | "shortcuts") => view,
+            view @ Some("testmovie" | "testmovieinside") if !recovery_pending => view,
+            _ => None,
+        }
+    }
+}
+
+/// This run's Nightly session record, shared by the desktop exit paths.
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone)]
 struct Nightly {
     session: nightly_session::Shared,
@@ -207,8 +228,15 @@ struct Nightly {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn run(attempt: startup::Attempt, file: Option<&Path>, shot: Option<PathBuf>, open: Option<String>, look: Look, control: Option<u16>, nightly: Nightly) -> eframe::Result {
-    let options = attempt.options(eframe::NativeOptions {
+impl Nightly {
+    fn finish(&self, window_drew: bool) {
+        nightly_session::finish_once(&self.session, window_drew && self.notice_shown.load(std::sync::atomic::Ordering::Relaxed));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run(attempt: startup::Attempt, files: &[PathBuf], options: WindowOptions, reopening: bool, nightly: Nightly) -> eframe::Result {
+    let native = attempt.options(eframe::NativeOptions {
         viewport: platform::viewport(egui::ViewportBuilder::default().with_title(platform::name()).with_inner_size([1600.0, 940.0]).with_min_inner_size([960.0, 600.0])),
         ..Default::default()
     });
@@ -216,21 +244,29 @@ fn run(attempt: startup::Attempt, file: Option<&Path>, shot: Option<PathBuf>, op
     // opening an Animate document from the command line lays its text out right here.
     anicraft_engine::text::Fonts::register(theme::embedded_fonts());
     // `--lang` before the window exists, so its first status line is in that language too.
-    i18n::force(look.lang.as_deref());
-    let (session, report) = open_session(file);
-    let file_given = file.map(Path::to_path_buf);
+    i18n::force(options.look.lang.as_deref());
+    let (session, report) = open_session(files.first().map(PathBuf::as_path));
+    let files = files.to_vec();
     // Agents in the open window are a stable service, like the control port: a screenshot run and
     // Nightly don't accept them.
-    let agents_allowed_here = shot.is_none() && platform::stable_services_allowed();
+    let agents_allowed_here = options.shot.is_none() && platform::stable_services_allowed();
     eframe::run_native(
         platform::name(),
-        options,
+        native,
         Box::new(move |cc| {
+            let look = &options.look;
             // A document the system hands over while AniCraft is idle wakes it (ADR 0062).
             platform::wake_on_requests(&cc.egui_ctx);
             startup::log_adapter(cc.wgpu_render_state.as_ref());
-            let starting_fresh = file_given.is_none() && shot.is_none();
-            let mut a = app::App::new(cc, session, shot);
+            let starting_fresh = files.is_empty() && options.shot.is_none();
+            let mut a = app::App::new(cc, session, options.shot.clone());
+            // A file named on the command line keeps its tab, even an imported one (ADR 0112).
+            if let Some((_, more)) = files.split_first() {
+                a.tabs.keep_first();
+                for path in more {
+                    a.request("file.open", serde_json::json!({ "path": path }));
+                }
+            }
             // The previous Nightly session did not finish, or this window cannot record its own:
             // said once, in the status bar, as the recovery notes are.
             if nightly.previous_unclean {
@@ -245,19 +281,14 @@ fn run(attempt: startup::Attempt, file: Option<&Path>, shot: Option<PathBuf>, op
                     "AniCraft Nightly could not record its session health in its profile. You can still edit, but an abnormal exit is not noticed."
                 ));
             }
-            // macOS has no code path after `run_native`: a clean quit finishes here.
-            #[cfg(target_os = "macos")]
-            {
-                let shared = nightly.session.clone();
-                let shown = nightly.notice_shown.clone();
-                a.at_exit = Some(Box::new(move || nightly_session::finish_once(&shared, shown.load(std::sync::atomic::Ordering::Relaxed))));
-            }
-            // A file named on the command line keeps its tab, even an imported one (ADR 0112).
-            if file_given.is_some() {
-                a.tabs.keep_first();
+            // macOS has no return path from run_native. A screenshot can also exit
+            // here with a write error, so finish the profile before publishing it.
+            if cfg!(target_os = "macos") || a.shot.is_some() {
+                let exit = nightly.clone();
+                a.at_exit = Some(Box::new(move || exit.finish(true)));
             }
             if let Some(s) = a.shot.as_mut() {
-                s.width = look.shot_width;
+                s.require_output(look.shot_width);
             }
             if a.shot.is_none() && platform::stable_services_allowed() {
                 a.show_update_outcome_on_start();
@@ -266,9 +297,9 @@ fn run(attempt: startup::Attempt, file: Option<&Path>, shot: Option<PathBuf>, op
             if starting_fresh && a.prefs.start_screen {
                 start::open(&mut a);
             }
-            a.preview_look(&cc.egui_ctx, look.theme, look.theme_file.as_deref(), look.scale);
+            a.preview_look(&cc.egui_ctx, look.theme, look.theme_file.as_deref(), look.scale_percent.map(|pct| pct / 100.0));
             // `--control`: an assistant can edit this window live (ADR 0104).
-            if let Some(port) = control {
+            if let Some(port) = options.control {
                 remote::start(&mut a, &cc.egui_ctx, port);
             } else if agents_allowed_here {
                 // Otherwise agents reach the window while the person lets them ("Let AI agents
@@ -276,12 +307,16 @@ fn run(attempt: startup::Attempt, file: Option<&Path>, shot: Option<PathBuf>, op
                 // `--control` manages the connection itself, as before.
                 remote::start_agents(&mut a, &cc.egui_ctx);
             }
-            a.open_panel(open.as_deref());
+            let view = if reopening { options.reopen_view(!a.recovery.found.is_empty()) } else { options.open.as_deref() };
+            a.open_panel(view);
             match report {
                 // An imported document says what came across, as opening it from the menu does.
                 Opened::Imported(r) => a.status_ok(tr!("{report} Save to keep it as an AniCraft document.", report = r)),
                 Opened::Failed(name, e) => a.status_err(tr!("Could not open {name}: {e}", name = name, e = e)),
                 Opened::Quiet => {}
+            }
+            if cc.wgpu_render_state.is_some() {
+                gpu_watch::begin_window(&a, options, move || nightly.finish(startup::started()));
             }
             Ok(Box::new(a))
         }),
@@ -302,7 +337,7 @@ fn main() {
 #[derive(Debug, Default, PartialEq)]
 struct Args {
     shot: Option<PathBuf>,
-    file: Option<PathBuf>,
+    files: Vec<PathBuf>,
     open: Option<String>,
     renderer: Option<String>,
     look: Look,
@@ -310,6 +345,16 @@ struct Args {
     control: Option<u16>,
     /// `--version` / `--help`: print and leave.
     print: Option<Print>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn files_to_open(mut files: Vec<PathBuf>, replacing: bool) -> Vec<PathBuf> {
+    if !replacing && files.len() > 1 {
+        // An ordinary launch has always opened only the last file.
+        files.split_off(files.len() - 1)
+    } else {
+        files
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -351,7 +396,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
                 out.look.theme_file = file;
             }
             "--scale" => match args.next().and_then(|s| s.trim_end_matches('%').parse::<f32>().ok()) {
-                Some(pct) if pct.is_finite() => out.look.scale = Some(pct / 100.0),
+                Some(pct) if pct.is_finite() => out.look.scale_percent = Some(pct),
                 _ => return Err("--scale takes a percentage, such as 150".into()), // i18n-exempt: a console message
             },
             "--lang" => match args.next() {
@@ -368,13 +413,11 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             // End of the options: everything after it is a file, even a name that reads like one
             // of the flags above.
             "--" => {
-                for rest in args.by_ref() {
-                    out.file = Some(PathBuf::from(rest));
-                }
+                out.files.extend(args.by_ref().map(PathBuf::from));
             }
             // Not a file: what older macOS added when Finder started an app.
             other if platform::is_system_argument(other) => {}
-            other => out.file = Some(PathBuf::from(other)),
+            other => out.files.push(PathBuf::from(other)),
         }
     }
     Ok(out)
@@ -496,7 +539,19 @@ fn control_port(flag: Option<u16>) -> Option<u16> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
+    // Wait before even probing the launch profile: the original still owns its profile,
+    // logs and recovery copies. Check the individual locks once the profile is known.
+    let failed_backend = startup::wait_for_failed_window().map_err(|error| {
+        eprintln!("AniCraft could not start graphics recovery: {error}"); // i18n-exempt: console diagnostic
+        eframe::Error::AppCreation(error.into())
+    })?;
     let Some(arguments) = prepare_launch() else { return Ok(()) };
+    if failed_backend.is_some() {
+        startup::wait_for_recovery_copies(startup::HANDOFF_TIMEOUT).map_err(|error| {
+            eprintln!("AniCraft could not resume graphics recovery: {error}"); // i18n-exempt: console diagnostic
+            eframe::Error::AppCreation(error.into())
+        })?;
+    }
     // Nightly has no updater: the Launcher owns its version (`docs/nightly-release-preparation.md`).
     if platform::stable_services_allowed()
         && let Some(result) = updates::finish_helper()
@@ -562,10 +617,12 @@ fn main() -> eframe::Result {
         }
         None => {}
     }
-    let Args { shot, file, open, renderer, look, control, .. } = args;
+    let Args { shot, files, open, renderer, look, control, .. } = args;
+    let mut files = files_to_open(files, failed_backend.is_some());
     // The control port is a stable service: Nightly never opens one, nor reads a port left in the
     // environment by a launch that forwarded its variables.
     let control = if platform::stable_services_allowed() { control_port(control) } else { None };
+    let options = WindowOptions { shot, open, look, control };
     // macOS hands documents over as Apple Events, the one that launched the app included: listen
     // from before the event loop starts until it ends (ADR 0062).
     let _documents = platform::listen_for_documents();
@@ -589,9 +646,7 @@ fn main() -> eframe::Result {
     };
     let previous_unclean = nightly_record.as_ref().is_some_and(nightly_session::Session::previous_unclean);
     let notice_shown = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let nightly_session: nightly_session::Shared = std::sync::Arc::new(std::sync::Mutex::new(nightly_record));
-    let nightly = Nightly { session: nightly_session.clone(), previous_unclean, health_warning, notice_shown: notice_shown.clone() };
-    let mut file = file;
+    let nightly = Nightly { session: std::sync::Arc::new(std::sync::Mutex::new(nightly_record)), previous_unclean, health_warning, notice_shown };
     let mut reopened = 0;
     let mut why = String::from("no attempt"); // i18n-exempt: log text
     // Once, and again each time the window closed to reopen another way.
@@ -603,14 +658,20 @@ fn main() -> eframe::Result {
     let result: eframe::Result = 'attempts: {
         while opening {
             opening = false;
-            let attempts = startup::plan(forced, prefs::Prefs::load().window_backend, &platform::window_attempts(platform::OS), &last);
+            let platform_attempts = platform::window_attempts(platform::OS);
+            let attempts = if let Some(failed) = failed_backend {
+                startup::recovery_plan(failed, &platform_attempts, platform::window_backends(platform::OS), &last)
+            } else {
+                startup::plan(forced, prefs::Prefs::load().window_backend, &platform_attempts, &last)
+            };
             for (n, attempt) in attempts.iter().enumerate() {
                 startup::trying(attempt, n + 1, attempts.len());
                 let mut unwound = false;
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(*attempt, file.as_deref(), shot.clone(), open.clone(), look.clone(), control, nightly.clone())));
+                let reopening = failed_backend.is_some() || reopened != 0;
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(*attempt, &files, options.clone(), reopening, nightly.clone())));
                 why = match result {
                     Ok(Ok(())) => {
-                        // The window's graphics device was lost mid-session (ADR 0092): it closed
+                        // The window's surface stayed stuck mid-session (ADR 0092): it closed
                         // with the work autosaved, to open again another way, which offers it back.
                         if let Some(reopen) = startup::take_reopen()
                             && reopened < MAX_REOPENS
@@ -620,7 +681,7 @@ fn main() -> eframe::Result {
                             last.retain(|l| *l != attempt.label());
                             last.push(attempt.label());
                             forced = None;
-                            file = reopen;
+                            files = reopen;
                             opening = true;
                             break;
                         }
@@ -658,7 +719,7 @@ fn main() -> eframe::Result {
     // A window that drew and then panicked is not a controlled return: the record stays so the next
     // start reports the interruption (a panic before the first frame was retried or reported above).
     if !ended_in_panic {
-        nightly_session::finish_once(&nightly_session, notice_shown.load(std::sync::atomic::Ordering::Relaxed));
+        nightly.finish(true);
     }
     result
 }
@@ -694,7 +755,7 @@ mod args_tests {
         }
         let a = parse(&["--open", "testmovie", "--renderer", "wgpu", "walk.anicraft"]);
         assert_eq!((a.open.as_deref(), a.renderer.as_deref()), (Some("testmovie"), Some("wgpu")));
-        assert_eq!(a.file, Some(PathBuf::from("walk.anicraft")));
+        assert_eq!(a.files, [PathBuf::from("walk.anicraft")]);
     }
 
     /// Windows (`"%1"`) and Linux (`%f`) hand a double-clicked document over as the one plain
@@ -702,12 +763,12 @@ mod args_tests {
     #[test]
     fn a_double_clicked_document_arrives_on_the_command_line_and_opens() {
         for path in [r"C:\Users\Ana Lima\My Films\walk cycle.anicraft", "/home/ana/Films/old scene.fla", "/home/ana/Films/Scene/DOMDocument.xfl", "relative.anicraft"] {
-            assert_eq!(parse(&[path]).file, Some(PathBuf::from(path)), "{path}");
+            assert_eq!(parse(&[path]).files, [PathBuf::from(path)], "{path}");
         }
         // The process serial number older macOS added is not a file.
-        assert_eq!(parse(&["-psn_0_1234567"]).file, None);
+        assert!(parse(&["-psn_0_1234567"]).files.is_empty());
         let a = parse(&["walk.anicraft", "--screenshot", "shots/x.png", "--open", "testmovie"]);
-        assert_eq!((a.file, a.shot, a.open.as_deref()), (Some(PathBuf::from("walk.anicraft")), Some(PathBuf::from("shots/x.png")), Some("testmovie")));
+        assert_eq!((a.files, a.shot, a.open.as_deref()), (vec![PathBuf::from("walk.anicraft")], Some(PathBuf::from("shots/x.png")), Some("testmovie")));
         assert!(parse_args(["--scale".to_string(), "lots".to_string()]).is_err());
         assert!(parse_args(["--screenshot".to_string()]).is_err());
         assert_eq!(parse(&["--screenshot", "a.png", "--shot-width", "1200"]).look.shot_width, Some(1200));
@@ -721,14 +782,16 @@ mod args_tests {
         assert!(parse_args(["--check-theme".to_string()]).is_err());
         // `--` ends the options: everything after it is a file, even a name that reads like a flag
         // (the Launcher hands a Nightly start its documents over the same delimiter).
-        assert_eq!((parse(&["--"]).file, parse(&["--"]).print), (None, None));
+        assert_eq!((parse(&["--"]).files, parse(&["--"]).print), (Vec::new(), None));
         let flag_named_file = parse(&["--", "--version"]);
-        assert_eq!((flag_named_file.file, flag_named_file.print), (Some(PathBuf::from("--version")), None));
-        assert_eq!(parse(&["--", "a.anicraft"]).file, Some(PathBuf::from("a.anicraft")));
+        assert_eq!((flag_named_file.files, flag_named_file.print), (vec![PathBuf::from("--version")], None));
+        assert_eq!(parse(&["--", "a.anicraft"]).files, [PathBuf::from("a.anicraft")]);
         // Files on both sides of the delimiter open in the order the plain arguments always took:
         // the last one named is the one that is opened.
-        assert_eq!(parse(&["--", "a.anicraft", "--other.anicraft"]).file, Some(PathBuf::from("--other.anicraft")));
-        assert_eq!(parse(&["--screenshot", "shot.png", "--"]).file, None);
+        let files = parse(&["--", "a.anicraft", "--other.anicraft"]).files;
+        assert_eq!(files_to_open(files.clone(), false), [PathBuf::from("--other.anicraft")]);
+        assert_eq!(files_to_open(files, true), [PathBuf::from("a.anicraft"), PathBuf::from("--other.anicraft")]);
+        assert!(parse(&["--screenshot", "shot.png", "--"]).files.is_empty());
         // `--control <port>` (ADR 0104): a port from 1 to 65535, or an error before any window.
         assert_eq!(parse(&["--control", "9878"]).control, Some(9878));
         for bad in [&["--control"][..], &["--control", "0"], &["--control", "99999"], &["--control", "port"]] {
@@ -740,8 +803,8 @@ mod args_tests {
         let path = dir.join("walk cycle.anicraft");
         let mut s = Session::new(anicraft_engine::doc::sample::interactive());
         s.execute("file.save", &serde_json::json!({"path": path.display().to_string()})).unwrap();
-        let file = parse(&[&path.display().to_string()]).file;
-        let (opened, _) = open_session(file.as_deref());
+        let files = parse(&[&path.display().to_string()]).files;
+        let (opened, _) = open_session(files.first().map(PathBuf::as_path));
         assert_eq!(opened.path.as_deref(), Some(path.as_path()));
         assert!(opened.doc == s.doc, "the document on the command line, not the sample");
         // A file that isn't there: the sample, never a crash.

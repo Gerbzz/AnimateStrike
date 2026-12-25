@@ -285,6 +285,30 @@ pub fn finish_all(app: &mut App, clean: bool) {
     }
 }
 
+/// Release the writers after a graphics checkpoint. Clean tabs still get the ordinary
+/// cleanup, while dirty tabs and the active tab's deferred ink keep their recovery copies.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn finish_graphics_checkpoints(app: &mut App) {
+    let finish = |session: &Session, saver: &mut DocSaver, has_ink| {
+        if session.is_dirty() || has_ink {
+            saver.release_checkpoint();
+        } else {
+            saver.finish(session, true);
+        }
+    };
+    finish(&app.s, &mut app.recovery.doc, !app.ink.is_empty());
+    for parked in app.tabs.slots.iter_mut().filter_map(|slot| slot.parked.as_mut()) {
+        finish(&parked.s, &mut parked.saver, false);
+    }
+}
+
+/// Parked documents followed by the active one, which should be opened last on restart.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn graphics_sessions(app: &App) -> impl Iterator<Item = (&Session, &DocSaver)> {
+    app.tabs.slots.iter().filter_map(|slot| slot.parked.as_ref()).map(|p| (&p.s, &p.saver))
+        .chain(std::iter::once((&app.s, &app.recovery.doc)))
+}
+
 /// Why another document can't be shown right now, if it can't: something is open that belongs
 /// to this one and has to be finished first.
 fn busy(app: &App) -> Option<&'static str> {
@@ -685,6 +709,10 @@ pub fn tick(app: &mut App, ctx: &egui::Context) {
         }
         let Some(&id) = flow.ids.first() else {
             if flow.quit {
+                // All versions have a final decision. A late device loss must not turn
+                // this ordinary quit into a restart with discarded work.
+                #[cfg(not(target_arch = "wasm32"))]
+                crate::gpu_watch::accept_quit(app);
                 app.allow_close = true;
                 ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
             }
@@ -729,7 +757,7 @@ pub fn tick(app: &mut App, ctx: &egui::Context) {
 }
 
 /// Moves the tab at `from` to `to` in the bar; the shown document stays shown.
-fn move_tab(app: &mut App, from: usize, to: usize) {
+pub(super) fn move_tab(app: &mut App, from: usize, to: usize) {
     let n = app.tabs.len();
     if from == to || from >= n || to >= n {
         return;

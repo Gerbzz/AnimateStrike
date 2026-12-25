@@ -314,11 +314,15 @@ pub fn from_json(text: &str) -> Result<Document, EngineError> {
 }
 
 pub fn load(path: &std::path::Path) -> Result<Document, EngineError> {
+    from_json(&read_json(path)?)
+}
+
+pub(crate) fn read_json(path: &std::path::Path) -> Result<String, EngineError> {
     let len = crate::vfs::len(path)?;
     if len > MAX_FILE_BYTES {
         return Err(EngineError::Format(format!("file is {len} bytes; the limit is {MAX_FILE_BYTES}")));
     }
-    from_json(&crate::vfs::read_to_string(path)?)
+    Ok(crate::vfs::read_to_string(path)?)
 }
 
 pub fn save(doc: &Document, path: &std::path::Path) -> Result<(), EngineError> {
