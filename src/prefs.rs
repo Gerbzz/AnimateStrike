@@ -91,6 +91,27 @@ impl StageRenderer {
     ];
 }
 
+/// What a frame's picture sits on (#984). Only how the picture is shown: never the artwork or
+/// an export.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThumbnailBackground {
+    /// The document's Stage colour.
+    #[default]
+    Stage,
+    Light,
+    Dark,
+    Checkerboard,
+}
+
+impl ThumbnailBackground {
+    pub const ALL: [(ThumbnailBackground, &'static str); 4] =
+        [(ThumbnailBackground::Stage, tr_noop!("Stage")), (ThumbnailBackground::Light, tr_noop!("Light")), (ThumbnailBackground::Dark, tr_noop!("Dark")), (ThumbnailBackground::Checkerboard, tr_noop!("Checkerboard"))];
+}
+
+fn lenient_thumbnail_background<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ThumbnailBackground, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
 /// Saved theme settings held aside while `--theme` overrides them for this run only.
 #[derive(Clone, Debug, PartialEq)]
 struct PersistedTheme {
@@ -156,6 +177,9 @@ pub struct Prefs {
     pub timeline_layer_w: f32,
     /// The timeline's parenting view (ADR 0113): the layer list shows each layer's parent.
     pub timeline_parenting: bool,
+    /// What the Frame Picker's pictures sit on (#984).
+    #[serde(deserialize_with = "lenient_thumbnail_background")]
+    pub thumbnail_background: ThumbnailBackground,
     /// Keyboard shortcuts the user changed: action id → its full list of keys (empty =
     /// unbound). Actions not listed keep their defaults (`keymap`).
     pub shortcuts: std::collections::BTreeMap<String, Vec<String>>,
@@ -277,6 +301,7 @@ impl Default for Prefs {
             timeline_short_rows: false,
             timeline_layer_w: LAYER_W_DEFAULT,
             timeline_parenting: false,
+            thumbnail_background: ThumbnailBackground::Stage,
             shortcuts: Default::default(),
             autosave: true,
             autosave_secs: 60,

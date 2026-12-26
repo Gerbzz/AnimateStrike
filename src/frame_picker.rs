@@ -17,8 +17,9 @@
 
 use crate::a11y::{self, Named};
 use crate::app::App;
-use crate::theme::{T, TARGET, Type, color, font, text};
-use anicraft_engine::doc::{ElementKind, LoopMode, SymbolId, SymbolKind};
+use crate::prefs::ThumbnailBackground;
+use crate::theme::{T, TARGET, THUMB_CHECKER, THUMB_DARK, THUMB_LIGHT, Type, color, font, text, to_color32};
+use anicraft_engine::doc::{Document, ElementKind, LoopMode, Rgba, SymbolId, SymbolKind};
 use anicraft_engine::{StateId, geom};
 use egui::{Key, Rect, Role, Sense, Stroke, StrokeKind, pos2, vec2};
 use serde_json::{Value, json};
@@ -39,6 +40,10 @@ const THUMBS_PER_PASS: usize = 6;
 const THUMB_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
 /// The largest picture rendered, in pixels a side.
 const MAX_THUMB_PX: u32 = 512;
+/// The panel-coloured rim round a picture's background, where the frame's marks are drawn.
+const RIM: f32 = 2.0;
+/// A checkerboard square's edge, in points.
+const CHECK: f32 = 6.0;
 
 /// How the frames show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -87,6 +92,9 @@ pub struct FramePicker {
     /// Pictures of the listed symbol's frames, and what they were drawn for.
     thumbs: HashMap<u32, egui::TextureHandle>,
     thumbs_key: Option<(StateId, SymbolId, u32)>,
+    /// The document at that state (cheap: a persistent tree), to tell a new Stage colour from
+    /// an edit that changes the pictures.
+    thumbs_doc: Option<Document>,
     /// The frame to move keyboard focus to on the next repaint.
     focus: Option<u32>,
     /// Times the list was asked for (tests: it is not per repaint).
@@ -96,7 +104,23 @@ pub struct FramePicker {
 
 impl Default for FramePicker {
     fn default() -> FramePicker {
-        FramePicker { view: View::default(), create_keyframe: false, keys_only: false, size: SIZE_DEFAULT, pinned: None, from: 0, listing: None, thumbs: HashMap::new(), thumbs_key: None, focus: None, #[cfg(test)] listed: 0 }
+        FramePicker { view: View::default(), create_keyframe: false, keys_only: false, size: SIZE_DEFAULT, pinned: None, from: 0, listing: None, thumbs: HashMap::new(), thumbs_key: None, thumbs_doc: None, focus: None, #[cfg(test)] listed: 0 }
+    }
+}
+
+impl FramePicker {
+    /// The document shown is another one from here on: its pictures and the copy they were drawn
+    /// from (which holds its bitmaps and sounds) are let go.
+    pub fn forget_document(&mut self) {
+        self.thumbs.clear();
+        self.thumbs_key = None;
+        self.thumbs_doc = None;
+    }
+
+    /// Whether anything of a document is still held for the pictures.
+    #[cfg(test)]
+    pub fn holds_document(&self) -> bool {
+        self.thumbs_doc.is_some() || self.thumbs_key.is_some() || !self.thumbs.is_empty()
     }
 }
 
@@ -132,6 +156,17 @@ fn listing(app: &mut App, symbol: SymbolId) -> Option<&Listing> {
     app.frame_picker.listing.as_ref()
 }
 
+/// Whether `now` is `was` but for the Stage colour, which no picture holds. The documents are
+/// compared only when that colour changed, so other edits cost nothing more.
+fn only_stage_colour_differs(was: &Document, now: &Document) -> bool {
+    if was.stage.background == now.stage.background {
+        return false;
+    }
+    let mut was = was.clone();
+    was.stage.background = now.stage.background;
+    was == *now
+}
+
 /// A picture of frame `frame` of `symbol`, `px` pixels a side, framed on `bounds`.
 fn picture(ctx: &egui::Context, app: &App, symbol: SymbolId, frame: u32, bounds: &geom::Rect, px: u32) -> Option<egui::TextureHandle> {
     let sym = app.s.doc.symbol(symbol)?;
@@ -148,6 +183,49 @@ fn picture(ctx: &egui::Context, app: &App, symbol: SymbolId, frame: u32, bounds:
     let (pm, _) = anicraft_engine::render::render(&dl, &view).ok()?;
     let image = egui::ColorImage::from_rgba_premultiplied([px as usize, px as usize], &pm.to_premul_rgba8());
     Some(ctx.load_texture("frame-picker", image, egui::TextureOptions::LINEAR))
+}
+
+/// Paints what a frame's picture sits on (#984). The pictures themselves are transparent, so a
+/// change of choice or of Stage colour shows on the next repaint with nothing redrawn.
+fn paint_background(p: &egui::Painter, r: Rect, choice: ThumbnailBackground, stage: Rgba) {
+    let fill = match choice {
+        // Opaque, as the stage's paper is.
+        ThumbnailBackground::Stage => to_color32(Rgba { a: 1.0, ..stage }),
+        ThumbnailBackground::Light => THUMB_LIGHT,
+        ThumbnailBackground::Dark => THUMB_DARK,
+        ThumbnailBackground::Checkerboard => THUMB_CHECKER[0],
+    };
+    p.rect_filled(r, T.rc(), fill);
+    if choice != ThumbnailBackground::Checkerboard {
+        return;
+    }
+    let (cols, rows) = ((r.width() / CHECK).ceil() as usize, (r.height() / CHECK).ceil() as usize);
+    for (x, y) in (0..cols).flat_map(|x| (0..rows).map(move |y| (x, y))).filter(|(x, y)| (x + y) % 2 == 1) {
+        let square = Rect::from_min_size(r.min + vec2(x as f32, y as f32) * CHECK, vec2(CHECK, CHECK));
+        // Square but for the picture's own corners, which are rounded as the base is.
+        let (left, top, right, bottom) = (x == 0, y == 0, x + 1 == cols, y + 1 == rows);
+        let (rc, mut corners) = (egui::CornerRadius::from(T.rc()), egui::CornerRadius::ZERO);
+        if left && top {
+            corners.nw = rc.nw;
+        }
+        if right && top {
+            corners.ne = rc.ne;
+        }
+        if left && bottom {
+            corners.sw = rc.sw;
+        }
+        if right && bottom {
+            corners.se = rc.se;
+        }
+        p.rect_filled(square.intersect(r), corners, THUMB_CHECKER[1]);
+    }
+}
+
+/// Chooses the background of the pictures, kept with the preferences.
+fn set_background(app: &mut App, ctx: &egui::Context, choice: ThumbnailBackground) {
+    let mut p = app.prefs.clone();
+    p.thumbnail_background = choice;
+    app.set_prefs(ctx, p);
 }
 
 /// A frame's name for people and assistive technology: "Frame 3", "Frame 3: smile".
@@ -270,6 +348,25 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr!("Background"));
+        let now = app.prefs.thumbnail_background;
+        let mut choice = now;
+        let shown = ThumbnailBackground::ALL.iter().find(|(v, _)| *v == now).map_or("", |(_, label)| crate::i18n::t(label));
+        egui::ComboBox::from_id_salt("frame_picker_background")
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (v, label) in ThumbnailBackground::ALL {
+                    ui.selectable_value(&mut choice, v, crate::i18n::t(label));
+                }
+            })
+            .response
+            .on_hover_text(tr!("What shows behind the artwork in the pictures; the artwork and exports don't change"))
+            .set_name(tr!("Background of the pictures"));
+        if choice != now {
+            set_background(app, ui.ctx(), choice);
+        }
+    });
     if app.frame_picker.view == View::Thumbnails {
         ui.horizontal(|ui| {
             // The bar gives way to its number in a narrow dock.
@@ -284,8 +381,12 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
     let px = ((edge * ui.ctx().pixels_per_point().clamp(0.5, 4.0)).round() as u32).clamp(8, MAX_THUMB_PX);
     let tkey = Some((app.s.state, symbol, px));
     if app.frame_picker.thumbs_key != tkey {
-        app.frame_picker.thumbs.clear();
+        let same_size = app.frame_picker.thumbs_key.is_some_and(|k| (k.1, k.2) == (symbol, px));
+        if !(same_size && app.frame_picker.thumbs_doc.as_ref().is_some_and(|was| only_stage_colour_differs(was, &app.s.doc))) {
+            app.frame_picker.thumbs.clear();
+        }
         app.frame_picker.thumbs_key = tkey;
+        app.frame_picker.thumbs_doc = Some(app.s.doc.clone());
     }
     // Leave room for the pager under the frames.
     let pager = app.frame_picker.from > 0 || next.is_some();
@@ -352,6 +453,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                     let art = Rect::from_min_size(rect.min, vec2(edge, edge));
                     let p = ui.painter();
                     p.rect_filled(art, T.rc(), T.field);
+                    paint_background(p, art.shrink(RIM), app.prefs.thumbnail_background, app.s.doc.stage.background);
                     if !app.frame_picker.thumbs.contains_key(&row.frame) && drawn < THUMBS_PER_PASS && (drawn == 0 || started.elapsed() < THUMB_BUDGET) {
                         drawn += 1;
                         if let Some(tex) = picture(ui.ctx(), app, symbol, row.frame, &bounds, px) {
@@ -372,6 +474,8 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                     let hot = resp.hovered() || resp.has_focus();
                     p.rect_stroke(art, T.rc(), Stroke::new(if selected { 2.0 } else { 1.0 }, if selected { T.accent } else if hot { T.text } else { T.border }), StrokeKind::Inside);
                     if row.key {
+                        // A halo, so the dot shows on any background.
+                        p.circle_filled(art.left_top() + vec2(6.0, 6.0), 4.0, T.field);
                         p.circle_filled(art.left_top() + vec2(6.0, 6.0), 2.5, T.text);
                     }
                     let caption = if list { Rect::from_min_max(pos2(art.right() + GAP, rect.top()), rect.max) } else { Rect::from_min_max(pos2(rect.left(), art.bottom()), rect.max) };

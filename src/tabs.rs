@@ -374,6 +374,7 @@ fn settle(app: &mut App) {
 fn arrived(app: &mut App) {
     app.new_symbol = None;
     app.stage_cache.forget_document();
+    app.frame_picker.forget_document();
     app.array_panel.discard_draft();
     app.last_revision = 0;
     app.heard = None;

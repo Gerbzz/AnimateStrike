@@ -85,7 +85,7 @@ The **Headless** column at the end of each table says whether `anicraft-cli` and
 | Motion Editor panel | **done** | See Tweens. |
 | Layer Depth panel | **done** | [ADR 0082](adr/0082-camera-depth-attaching-and-colour.md). |
 | Brush Library panel | **done** | [ADR 0068](adr/0068-brush-library-pressure-curves-and-the-paint-brush.md). |
-| Frame Picker panel | **done** | Window › Frame Picker ([ADR 0141](adr/0141-effects-on-a-layer-and-a-keyframe-and-the-frame-picker.md); [#452](https://github.com/storytold/anicraft/issues/452), [#656](https://github.com/storytold/anicraft/issues/656)): pictures or a list, all frames or keyframes only, labels, Create Keyframe, looping, a size slider, a pin. One panel at a time. | yes: `library.symbol_frames` lists the frames, `element.set_loop` picks one |
+| Frame Picker panel | **done** | Window › Frame Picker ([ADR 0141](adr/0141-effects-on-a-layer-and-a-keyframe-and-the-frame-picker.md); [#452](https://github.com/storytold/anicraft/issues/452), [#656](https://github.com/storytold/anicraft/issues/656)): pictures or a list, all frames or keyframes only, labels, Create Keyframe, looping, a size slider, a pin, a picture background (Stage colour, Light, Dark or Checkerboard; [#984](https://github.com/storytold/anicraft/issues/984)). One panel at a time. | yes: `library.symbol_frames` lists the frames, `element.set_loop` picks one |
 | Motion Presets panel | **missing** | P-041. |
 | Components and Component Parameters panels | **won't do** | They hold a ready-made widget set for a retired runtime. Buttons, text fields and plug-ins cover the use; see Interactivity. |
 | Code Snippets panel | **missing** | P-051. The Actions panel's list of simple actions covers the commonest snippets. |

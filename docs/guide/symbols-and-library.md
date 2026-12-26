@@ -153,6 +153,10 @@ instance starts on has a heavier border and a filled caption.
   picture per pose with Keyframes only. A dot marks the frames where a keyframe starts, and a
   frame's label shows beside its number.
 * **Pictures** or **List**, and a slider for the size of the pictures.
+* **Background** is what shows behind the artwork in the pictures: **Stage** (the document's
+  Stage colour, the default), **Light**, **Dark** or **Checkerboard**. Choose another when a
+  drawing is hard to see. It is kept with your preferences and changes neither the document nor
+  anything you export.
 * **Pin** keeps the panel on this symbol when you select something else. A pick then goes to
   that symbol's instance at the playhead.
 
