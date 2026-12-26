@@ -2,6 +2,12 @@ name: Release Windows x64
 
 on:
   workflow_dispatch:
+    inputs:
+      require_signed:
+        description: 'Fail the build if Azure Artifact Signing credentials are not configured'
+        required: false
+        default: false
+        type: boolean
   push:
     tags:
       - 'v*'
@@ -13,6 +19,9 @@ jobs:
   release-windows:
     name: Build and package AnimateStrike (windows-x64)
     runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
     defaults:
       run:
         shell: pwsh
@@ -62,17 +71,133 @@ jobs:
           & (Join-Path $binDir 'anicraft-cli.exe') --version
           if ($LASTEXITCODE -ne 0) { throw "anicraft-cli --version failed" }
 
-      - name: Stage portable zip and build-manifest.json
+      - name: Stage portable bundle
         run: |
           $ErrorActionPreference = 'Stop'
           $target = 'x86_64-pc-windows-msvc'
           $binDir = Join-Path 'target' "$target\release"
           $dist = 'dist'
           $stage = Join-Path 'target' 'windows-x64-stage'
-          $archiveName = 'AnimateStrike-windows-x64.zip'
 
           Remove-Item -Recurse -Force $stage, $dist -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $stage, $dist | Out-Null
+
+          Copy-Item -LiteralPath (Join-Path $binDir 'anicraft.exe') -Destination $stage
+          Copy-Item -LiteralPath (Join-Path $binDir 'anicraft-cli.exe') -Destination $stage
+          foreach ($doc in @('LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'ATTRIBUTION.md', 'README.md', 'PROJECT.md', 'strike-app.json')) {
+            if (Test-Path -LiteralPath $doc) {
+              Copy-Item -LiteralPath $doc -Destination $stage
+            }
+          }
+
+      - name: Check Windows signing configuration
+        id: sign_cfg
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_CERT_PROFILE: ${{ vars.AZURE_CERT_PROFILE || secrets.AZURE_CERT_PROFILE }}
+          REQUIRE_SIGNED: ${{ inputs.require_signed || github.event.inputs.require_signed }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $clientId = "$($env:AZURE_CLIENT_ID)".Trim()
+          $tenantId = "$($env:AZURE_TENANT_ID)".Trim()
+          $clientSecret = "$($env:AZURE_CLIENT_SECRET)".Trim()
+          $endpoint = "$($env:AZURE_SIGNING_ENDPOINT)".Trim()
+          $account = "$($env:AZURE_SIGNING_ACCOUNT)".Trim()
+          $profile = "$($env:AZURE_CERT_PROFILE)".Trim()
+          $requireSigned = ("$($env:REQUIRE_SIGNED)".Trim().ToLowerInvariant() -eq 'true')
+
+          $hasCore = (-not [string]::IsNullOrWhiteSpace($clientId)) -and
+                     (-not [string]::IsNullOrWhiteSpace($tenantId)) -and
+                     (-not [string]::IsNullOrWhiteSpace($endpoint)) -and
+                     (-not [string]::IsNullOrWhiteSpace($account)) -and
+                     (-not [string]::IsNullOrWhiteSpace($profile))
+
+          $enabled = if ($hasCore) { 'true' } else { 'false' }
+          $useOidc = if ($hasCore -and [string]::IsNullOrWhiteSpace($clientSecret)) { 'true' } else { 'false' }
+
+          "enabled=$enabled" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "use_oidc=$useOidc" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "endpoint=$endpoint" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "account=$account" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "profile=$profile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "SIGNING_ENABLED=$enabled" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          if ($enabled -eq 'true') {
+            $authMode = if ($useOidc -eq 'true') { 'OIDC' } else { 'Service Principal' }
+            Write-Host "Azure Artifact Signing enabled ($authMode): account=$account profile=$profile"
+          } elseif ($requireSigned) {
+            throw 'Azure Artifact Signing is required (require_signed=true), but signing credentials are not configured.'
+          } else {
+            Write-Output '::warning::Azure Artifact Signing not configured; building unsigned release artifacts.'
+          }
+
+      - name: Azure Login (OIDC)
+        if: steps.sign_cfg.outputs.enabled == 'true' && steps.sign_cfg.outputs.use_oidc == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          allow-no-subscriptions: true
+
+      - name: Sign staged Windows binaries (OIDC)
+        if: steps.sign_cfg.outputs.enabled == 'true' && steps.sign_cfg.outputs.use_oidc == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ steps.sign_cfg.outputs.endpoint }}
+          signing-account-name: ${{ steps.sign_cfg.outputs.account }}
+          certificate-profile-name: ${{ steps.sign_cfg.outputs.profile }}
+          files-folder: ${{ github.workspace }}/target/windows-x64-stage
+          files-folder-filter: 'exe,msi'
+          files-folder-recurse: true
+          file-digest: 'SHA256'
+          timestamp-rfc3161: 'http://timestamp.acs.microsoft.com'
+          timestamp-digest: 'SHA256'
+
+      - name: Sign staged Windows binaries (Service Principal)
+        if: steps.sign_cfg.outputs.enabled == 'true' && steps.sign_cfg.outputs.use_oidc != 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ steps.sign_cfg.outputs.endpoint }}
+          signing-account-name: ${{ steps.sign_cfg.outputs.account }}
+          certificate-profile-name: ${{ steps.sign_cfg.outputs.profile }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          files-folder: ${{ github.workspace }}/target/windows-x64-stage
+          files-folder-filter: 'exe,msi'
+          files-folder-recurse: true
+          file-digest: 'SHA256'
+          timestamp-rfc3161: 'http://timestamp.acs.microsoft.com'
+          timestamp-digest: 'SHA256'
+
+      - name: Verify Authenticode signatures
+        if: steps.sign_cfg.outputs.enabled == 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $targets = @(Get-ChildItem -LiteralPath 'target/windows-x64-stage' -Recurse -File | Where-Object { $_.Extension -in @('.exe', '.msi') })
+          if ($targets.Count -eq 0) {
+            throw 'No staged .exe or .msi files found for Authenticode verification.'
+          }
+          foreach ($f in $targets) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $f.FullName
+            Write-Host "$($f.FullName): Status=$($sig.Status)"
+            if ($sig.Status -ne 'Valid') {
+              throw "Invalid Authenticode signature on $($f.FullName): $($sig.Status) ($($sig.StatusMessage))"
+            }
+          }
+
+      - name: Package portable zip and build-manifest.json
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $target = 'x86_64-pc-windows-msvc'
+          $dist = 'dist'
+          $stage = Join-Path 'target' 'windows-x64-stage'
+          $archiveName = 'AnimateStrike-windows-x64.zip'
 
           # Determine version from v* tag or [workspace.package] version in Cargo.toml.
           $version = ''
@@ -87,14 +212,6 @@ jobs:
           }
           if (-not $version) { throw 'Could not determine release version' }
           $commit = (git rev-parse HEAD).Trim()
-
-          Copy-Item -LiteralPath (Join-Path $binDir 'anicraft.exe') -Destination $stage
-          Copy-Item -LiteralPath (Join-Path $binDir 'anicraft-cli.exe') -Destination $stage
-          foreach ($doc in @('LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'ATTRIBUTION.md', 'README.md', 'PROJECT.md', 'strike-app.json')) {
-            if (Test-Path -LiteralPath $doc) {
-              Copy-Item -LiteralPath $doc -Destination $stage
-            }
-          }
 
           $checksums = [ordered]@{}
           Get-ChildItem -LiteralPath $stage -File | Sort-Object Name | ForEach-Object {
@@ -111,6 +228,7 @@ jobs:
             binary_name     = 'anicraft.exe'
             cli_binary_name = 'anicraft-cli.exe'
             archive         = $archiveName
+            signed          = ($env:SIGNING_ENABLED -eq 'true')
             built_at_utc    = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
             checksums       = $checksums
           }
