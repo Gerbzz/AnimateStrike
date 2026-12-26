@@ -1,14 +1,43 @@
 {
   "app": "AnimateStrike",
   "asset": "assets/branding/AnimateStrike.png",
-  "method": "Byte-exact approved 2026-10-25 corrected 512px handoff. No cropping, translation, recoloring or padding changes.",
-  "sha256": "423c61242f423dc88d905eed52cbb5c05536eaa03e0fafa972423a614c003a9e",
+  "updated_utc": "2026-12-26",
+  "method": "Approved v2 Instant-Recognition PWDS Strike 512x512 transparent-corner PNG and 7-size Windows ICO handoff. No cropping, translation, recoloring or padding changes.",
+  "sha256": "4aaf789b16cef5fd9a00ab62f1b7e66f9067e880a81d9905ddb8db742326b6db",
+  "git_blob_sha": "9fc132ab5aba35436f1f8172f35cfc4189a6641f",
   "dimensions": [
     512,
     512
   ],
   "mode": "RGBA",
-  "decoded_rgba_sha256": "f7002ba53949cdfb3298be00dc22e9fd68887b436720a3f2d96c071e671e04f1",
+  "decoded_rgba_sha256": "df0b9642eb390e1a5957bded596eafc3d75bea6630672f15c1b116fcbe1e4afa",
+  "derivatives": {
+    "ico": {
+      "path": "assets/branding/AnimateStrike.ico",
+      "sha256": "19e08d6ad20276b352397c623fc87415248fcbd1844a30089669fdf57739385d",
+      "git_blob_sha": "1be5a6def37cbdbce4d0a7f36a785c1ce04887db",
+      "bytes": 154642,
+      "sizes": [
+        16,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256
+      ]
+    },
+    "rgba_128": {
+      "path": "assets/branding/AnimateStrike-128.rgba",
+      "sha256": "cc0aa06bb596649253d43c4e466ec04548095467dc4004fbb1071c11833bc11d",
+      "bytes": 65536
+    },
+    "readme_webp": {
+      "path": "docs/branding/AnimateStrike.webp",
+      "sha256": "a69486253d7ece738538743703c16a885960b68751b994a1af87925483132b08",
+      "bytes": 174300
+    }
+  },
   "previous_asset_provenance": {
     "app": "AnimateStrike",
     "asset": "assets/branding/AnimateStrike.png",

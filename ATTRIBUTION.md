@@ -8,7 +8,7 @@ AnimateStrike is built on the upstream open-source [storytold/anicraft](https://
 
 | Item | Use | Author | Source | Licence |
 |---|---|---|---|---|
-| `assets/branding/AnimateStrike.png` | Approved canonical 512px AnimateStrike icon source (SHA-256 `423c61242f423dc88d905eed52cbb5c05536eaa03e0fafa972423a614c003a9e`) | PWDS / Neil Gerbe | First-party Strike suite artwork (`assets/branding/provenance.json`) | First-party brand asset (not open source) |
+| `assets/branding/AnimateStrike.png` | Approved canonical 512px AnimateStrike icon source (SHA-256 `4aaf789b16cef5fd9a00ab62f1b7e66f9067e880a81d9905ddb8db742326b6db`) | PWDS / Neil Gerbe | First-party Strike suite artwork (`assets/branding/provenance.json`) | First-party brand asset (not open source) |
 | `assets/branding/AnimateStrike-128.rgba` | Runtime 128×128 RGBA window/UI icon derivative | PWDS / Neil Gerbe | Derived from `assets/branding/AnimateStrike.png` via `scripts/generate_brand_icons.py` | First-party brand asset (not open source) |
 | `assets/branding/AnimateStrike.ico` | 7-size Windows executable icon (16–256px) embedded by `build.rs` | PWDS / Neil Gerbe | Derived from `assets/branding/AnimateStrike.png` via `scripts/generate_brand_icons.py` | First-party brand asset (not open source) |
 | `docs/branding/AnimateStrike.webp` | Approved README masthead icon | PWDS / Neil Gerbe | First-party Strike suite artwork | First-party brand asset (not open source) |
