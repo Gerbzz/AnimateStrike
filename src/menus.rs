@@ -444,6 +444,7 @@ impl MenuKeys {
 }
 
 pub(crate) fn enabled(app: &App, id: &str) -> bool {
+    if app.stagger.is_some() { return false; }
     if app.s.array_preview_active() {
         return crate::array_panel::history_action(id).is_some_and(|redo| app.array_panel.can_step(redo));
     }
@@ -465,6 +466,7 @@ pub(crate) fn enabled(app: &App, id: &str) -> bool {
         // Envelope and Distort bend shapes and drawing objects (ADR 0080, 0142).
         "modify.distort" => selected_shape(app, |sh| sh.warp.is_none()),
         // The timeline and symbol commands of ADR 0140: what each has to act on.
+        crate::stagger_ui::COMMAND => crate::stagger_ui::enabled(app),
         "timeline.reverse_frames" => crate::timeline::has_frame_ops(app, false),
         "timeline.convert_to_frame_by_frame" => crate::timeline::has_frame_ops(app, true),
         "modify.distribute_to_keyframes" => app.s.selection.len() > 1,

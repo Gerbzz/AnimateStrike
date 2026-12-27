@@ -177,6 +177,10 @@ pub struct Prefs {
     pub timeline_layer_w: f32,
     /// The timeline's parenting view (ADR 0113): the layer list shows each layer's parent.
     pub timeline_parenting: bool,
+    pub(crate) stagger_hold_first: bool,
+    pub(crate) stagger_overwrite: bool,
+    pub(crate) stagger_stretch_tweens: bool,
+    pub(crate) stagger_padding: crate::stagger_ui::Padding,
     /// What the Frame Picker's pictures sit on (#984).
     #[serde(deserialize_with = "lenient_thumbnail_background")]
     pub thumbnail_background: ThumbnailBackground,
@@ -301,6 +305,10 @@ impl Default for Prefs {
             timeline_short_rows: false,
             timeline_layer_w: LAYER_W_DEFAULT,
             timeline_parenting: false,
+            stagger_hold_first: false,
+            stagger_overwrite: false,
+            stagger_stretch_tweens: false,
+            stagger_padding: Default::default(),
             thumbnail_background: ThumbnailBackground::Stage,
             shortcuts: Default::default(),
             autosave: true,

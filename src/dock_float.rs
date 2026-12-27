@@ -199,7 +199,10 @@ fn own_window(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, ac
             if app.array_quit_pending {
                 ui.disable();
             }
-            crate::array_panel::escape(app, ui.ctx());
+            if !app.tool_flyout.dismissed_here(ui.ctx()) {
+                crate::array_panel::escape(app, ui.ctx());
+                crate::stagger_ui::escape(app, ui.ctx());
+            }
             crate::array_panel::history_shortcut(app, ui.ctx());
         }
         if class == egui::ViewportClass::EmbeddedWindow {
@@ -216,7 +219,7 @@ fn own_window(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, ac
         }
         // The app's shortcuts with Ctrl (⌘) or Alt still work over it (Undo, Save, Test Movie),
         // unless a text field has the keyboard.
-        let commands: Vec<&'static str> = if ui.ctx().text_edit_focused() {
+        let commands: Vec<&'static str> = if app.stagger.is_some() || ui.ctx().text_edit_focused() {
             Vec::new()
         } else {
             ui.input_mut(|i| shortcuts.iter().filter(|(m, _, id)| (m.command || m.ctrl || m.alt) && !id.starts_with("view.") && !id.starts_with("tool.")).filter_map(|(m, k, id)| i.consume_key(*m, *k).then_some(*id)).collect())

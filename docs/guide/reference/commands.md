@@ -1,6 +1,6 @@
 # Command reference
 
-Everything you can do in AniCraft is a command: the menus, the shortcuts, the command palette (**Ctrl+K**, macOS **⌘K**), `anicraft-cli` and AI assistants over MCP all run the same 436 commands, listed here by menu. The id is what scripts and [working headless](../working-headless.md) use; the parameters are what a command takes as JSON. Commands that change the document are one undo step each. Your own shortcuts (**Edit › Keyboard Shortcuts**) replace the defaults shown here; see the [shortcut reference](shortcuts.md).
+Everything you can do in AniCraft is a command: the menus, the shortcuts, the command palette (**Ctrl+K**, macOS **⌘K**), `anicraft-cli` and AI assistants over MCP all run the same 437 commands, listed here by menu. The id is what scripts and [working headless](../working-headless.md) use; the parameters are what a command takes as JSON. Commands that change the document are one undo step each. Your own shortcuts (**Edit › Keyboard Shortcuts**) replace the defaults shown here; see the [shortcut reference](shortcuts.md).
 
 This page is generated from the command registry, so it always matches the version of AniCraft it came with.
 
@@ -164,6 +164,8 @@ This page is generated from the command registry, so it always matches the versi
   Parameters: `{} opens an envelope around the selected shapes and drawing objects on the active layer (ADR 0080): a mesh of 4 × 4 Bézier control points over their bounds, at rest → {points: [[x, y] × 16] (row by row from the top-left), bounds: [x, y, w, h], shapes}. Then modify.envelope_move bends them. Symbols, text, groups and bitmaps can't be bent: break them apart first`
 - **Distort** `modify.distort` · Modify › Transform
   Parameters: `{} opens a distortion of the selected shapes and drawing objects on the active layer (ADR 0142): a frame round their bounds whose four corners move freely, at rest → {corners: [[x, y] × 4] (clockwise from the top-left), bounds: [x, y, w, h], shapes}. Then modify.distort_move reshapes them, and modify.envelope_close ends it. Symbols, text, groups and bitmaps can't be distorted: break them apart first`
+- **Stagger Frames…** `timeline.stagger_frames` · Modify › Timeline · changes the document
+  Parameters: `{layers | layer?, frame?, count?, interval: signed frames from -100 to 100, hold_first?: bool, overwrite?: bool, stretch_tweens?: bool (Ripple only, default false), padding?: none | empty | held}`
 - **Delete Layer** `layer.delete` · Modify › Timeline · changes the document
   Parameters: `{layer? | layers?: [ids] (default: every layer selected in the layer list; a folder goes with its contents)}`
 - **Move Layer Up** `layer.move_up` · Modify › Timeline · changes the document

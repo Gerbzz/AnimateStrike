@@ -173,9 +173,13 @@ impl mcp::Host for Live<'_> {
         &self.0.s
     }
     fn execute(&mut self, id: &str, params: &Value) -> Result<Value, String> {
+        if self.0.stagger.is_some() {
+            // i18n-exempt: command error for the live control protocol
+            return Err("Stagger Frames is open. Commit or cancel the preview before running commands.".into());
+        }
         let selected = self.0.s.selection.len();
         let revision = self.0.s.revision;
-        let v = self.0.s.execute(id, params).map_err(|e| e.to_string())?;
+        let v = self.0.execute_with_frame_selection(id, params).map_err(|e| e.to_string())?;
         // An edit to the document behind the start screen: show the document, so the person
         // sees it land (ADR 0059's start screen otherwise covers the workspace).
         if self.0.s.revision != revision {
@@ -186,6 +190,11 @@ impl mcp::Host for Live<'_> {
         anicraft_engine::access::unconfined(|| self.0.announce(id, &v, selected));
         Ok(v)
     }
+}
+
+#[cfg(test)]
+pub(crate) fn live_command(app: &mut App, id: &str, params: &Value) -> Result<Value, String> {
+    mcp::Host::execute(&mut Live(app), id, params)
 }
 
 #[cfg(test)]

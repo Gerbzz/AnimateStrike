@@ -522,10 +522,54 @@ const VOLUME_W: f32 = 56.0;
 /// a small window or at a large interface scale, instead of being cut off.
 pub fn header_tools(app: &mut App, ui: &mut egui::Ui, width: f32) {
     crate::theme::toolbar_scroll_bars(ui);
-    let out = egui::ScrollArea::horizontal().id_salt("tl_header").max_width(width.max(40.0)).show(ui, |ui| ui.horizontal(|ui| header(app, ui)));
+    let out = egui::ScrollArea::horizontal().id_salt("tl_header").max_width(width.max(40.0)).show(ui, |ui| ui.horizontal(|ui| {
+        if app.stagger.is_some() { ui.disable(); }
+        header(app, ui);
+    }));
     #[cfg(test)]
     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("test_timeline_scroll"), (out.inner_rect, out.state.clamped_offset().x)));
     app.tl_header_spill = out.content_size.x - out.inner_rect.width();
+}
+
+fn layer_filter_root(app: &App) -> LayerId {
+    app.tl_layer_drag.map_or(app.s.layer, |d| d.filter_root)
+}
+
+fn displayed_rows(app: &App) -> Vec<usize> {
+    // Rows are the layers not inside a closed folder (`rows[r]` is row r's layer index), or
+    // with View Only the Active Layer on, the active layer alone — or the active folder with
+    // the layers inside it, still respecting closed folders (#529, #653). While a layer drag is
+    // in progress, keep the filter root that was in effect when it started so dragging a child
+    // out of an active folder still has sibling rows to drop on.
+    let filter_root = layer_filter_root(app);
+    {
+        let tl = app.s.timeline();
+        if app.tl_only_active {
+            match tl.layers.iter().enumerate().find(|(_, l)| l.id == filter_root).or_else(|| tl.layers.iter().enumerate().find(|(_, l)| l.id == app.s.layer)) {
+                Some((ai, layer)) if layer.kind == LayerKind::Folder => {
+                    let active = layer.id;
+                    (0..tl.layers.len())
+                        .filter(|&i| (i == ai || tl.is_inside(i, active)) && !app.tl_collapsed.iter().any(|f| tl.is_inside(i, *f) && !tl.is_inside(ai, *f)))
+                        .collect()
+                }
+                Some((ai, _)) => vec![ai],
+                None => Vec::new(),
+            }
+        } else {
+            (0..tl.layers.len()).filter(|&i| !app.tl_collapsed.iter().any(|f| tl.is_inside(i, *f))).collect()
+        }
+    }
+}
+
+pub(crate) fn stagger_rows(app: &App, sel: FrameSel) -> Vec<LayerId> {
+    let layers = &app.s.timeline().layers;
+    let Some((top, bottom)) = sel.rows(layers) else { return Vec::new() };
+    let rows = displayed_rows(app);
+    if !rows.contains(&top) || !rows.contains(&bottom) {
+        return Vec::new();
+    }
+    rows.into_iter().filter(|i| (top..=bottom).contains(i)).filter_map(|i| layers.get(i))
+        .filter(|layer| layer.kind != LayerKind::Folder).map(|layer| layer.id).collect()
 }
 
 /// The timeline panel's body: layers and frames (its header is in the dock's tab row).
@@ -536,9 +580,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let (f0, f1) = sel.frames();
         let gone = sel.layers(&app.s.timeline().layers).is_empty();
         if gone || app.playing || (app.tl_drag == TlDrag::None && !(f0..=f1).contains(&app.s.frame)) {
-            app.frame_sel = None;
+            app.set_frame_selection(None);
         }
     }
+
+    crate::stagger_ui::controls(app, ui.ctx());
 
     // ---- body -----------------------------------------------------------------------------
     let body = ui.available_rect_before_wrap();
@@ -554,6 +600,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let layer_w = (app.tl_layer_w_drag.unwrap_or(app.prefs.timeline_layer_w) + parent_w).min(body.width() - MIN_FRAMES_W).max(MIN_LAYER_W);
     let grid = Rect::from_min_max(pos2(body.left() + layer_w, body.top()), body.right_bottom());
     let frames_total = app.s.frame_count();
+    let padding_target = app.stagger.as_ref().map_or(0, |draft| draft.padding_target(app.s.timeline()));
+    let scroll_extent = app.stagger.as_ref().map_or(frames_total, |draft| frames_total.max(draft.preview_end(app.s.timeline())).max(padding_target));
     app.tl_cell_w = app.tl_cell_w.clamp(*CELL_RANGE.start(), *CELL_RANGE.end());
     // Ctrl+wheel (or pinch) over the frames zooms about the pointer: the frame under it stays put.
     // Room before frame 1: exactly what the playhead's flag needs to be drawn whole when it
@@ -598,29 +646,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // sideways wheels / trackpad swipes scroll the frames (egui turns Shift+wheel into a
     // horizontal delta). Anywhere over the timeline, rows and cells included. Only visible
     // rows and columns are painted, so cost is independent of document size.
-    // Rows are the layers not inside a closed folder (`rows[r]` is row r's layer index), or
-    // with View Only the Active Layer on, the active layer alone — or the active folder with
-    // the layers inside it, still respecting closed folders (#529, #653). While a layer drag is
-    // in progress, keep the filter root that was in effect when it started so dragging a child
-    // out of an active folder still has sibling rows to drop on.
-    let filter_root = app.tl_layer_drag.map_or(app.s.layer, |d| d.filter_root);
-    let rows: Vec<usize> = {
-        let tl = app.s.timeline();
-        if app.tl_only_active {
-            match tl.layers.iter().enumerate().find(|(_, l)| l.id == filter_root).or_else(|| tl.layers.iter().enumerate().find(|(_, l)| l.id == app.s.layer)) {
-                Some((ai, layer)) if layer.kind == LayerKind::Folder => {
-                    let active = layer.id;
-                    (0..tl.layers.len())
-                        .filter(|&i| (i == ai || tl.is_inside(i, active)) && !app.tl_collapsed.iter().any(|f| tl.is_inside(i, *f) && !tl.is_inside(ai, *f)))
-                        .collect()
-                }
-                Some((ai, _)) => vec![ai],
-                None => Vec::new(),
-            }
-        } else {
-            (0..tl.layers.len()).filter(|&i| !app.tl_collapsed.iter().any(|f| tl.is_inside(i, *f))).collect()
-        }
-    };
+    let rows = displayed_rows(app);
     let n_layers = rows.len();
     // Each row is its layer's height (100, 200 or 300 % of a normal or short row, ADR 0061).
     let base_h = base_row_h(app.prefs.timeline_short_rows);
@@ -651,9 +677,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
         app.tl_last_layer = Some(app.s.layer);
     }
+    // The frame grid and edit controls become read-only. The bottom scrollbar
+    // and frame zoom use a separate enabled scope, and wheel navigation ran above.
+    let mut navigation = app.stagger.is_some().then(|| {
+        ui.new_child(egui::UiBuilder::new().id_salt("stagger_navigation").max_rect(body))
+    });
+    if navigation.is_some() {
+        ui.disable();
+    }
+
     let first_row = app.tl_vscroll.floor() as usize;
     let rows_visible = rows_fitting(&heights, first_row, avail);
-    let max_scroll = (frames_total + 30).saturating_sub(visible_cols) as f32;
+    let max_scroll = (scroll_extent + 30).saturating_sub(visible_cols) as f32;
     app.tl_scroll = app.tl_scroll.min(max_scroll.max(0.0));
     // keep the playhead visible while playing
     if app.playing {
@@ -664,6 +699,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     let scroll = app.tl_scroll;
     let first = scroll.floor() as u32;
+    if let Some(draft) = &mut app.stagger {
+        let visible = rows.get(first_row..first_row + rows_visible).unwrap_or_default();
+        draft.prepare(&app.s, visible, first..first + visible_cols + 1, padding_target);
+    }
     let x_of = |f: u32| grid.left() + pad + (f as f32 - scroll) * cell_w;
     // The padding is dead space: a click there means frame 1, never a frame before it.
     let frame_at = |x: f32| ((x - grid.left() - pad) / cell_w + scroll).floor().max(0.0) as u32;
@@ -782,7 +821,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             // The frame keys then act as they do with no selection, as in Animate: F5, Shift+F5
             // and Shift+F6 on every layer that reaches the playhead, F6 and F7 on the active
             // layer (ADR 0131).
-            app.frame_sel = None;
+            app.set_frame_selection(None);
         }
     // The onion menu on a right-click, as the markers live here (ADR 0047).
     ruler_resp.context_menu(|ui| crate::onion::menu(app, ui));
@@ -950,7 +989,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         // on top.
         let nr = ui.interact(name_rect, ui.scope_id().with(("lname", layer.id.0)), if layer.kind == LayerKind::Camera { Sense::click() } else { Sense::click_and_drag() });
         if nr.drag_started_by(egui::PointerButton::Primary) && layer.kind != LayerKind::Camera {
-            app.tl_layer_drag = Some(LayerDrag { layer: layer.id, filter_root });
+            app.tl_layer_drag = Some(LayerDrag { layer: layer.id, filter_root: layer_filter_root(app) });
             // A drag that starts on one of several selected layers takes them all.
             if !is_picked {
                 app.run("layer.select", json!({"layer": layer.id.0}));
@@ -1195,14 +1234,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
         // Spans are solid square blocks, separated by a one-pixel gap rather than outlines:
         // mint holds artwork, violet tweens, graphite is empty. Marks on them are ink.
-        for (ki, k) in layer.keyframes.iter().enumerate() {
-            if k.end() < first || k.start > first + visible_cols {
-                continue;
-            }
+        // Paint one set of glyphs. A draft replaces the row's keys, including
+        // downstream ripple changes, but never changes the editing target.
+        let preview = app.stagger.as_ref().and_then(|draft| draft.preview_row(layer.id));
+        let keys = preview.map_or(&layer.keyframes, |row| &row.keys);
+        let begin = keys.partition_point(|k| k.end() < first);
+        for (ki, k) in keys.iter().enumerate().skip(begin).take_while(|(_, k)| k.start <= first + visible_cols) {
             let x0 = x_of(k.start);
             let x1 = x_of(k.end());
             let span = Rect::from_min_max(pos2(x0, y + 3.0), pos2(x1 - 1.0, y + rh - 3.0));
-            let next_adjacent = layer.keyframes.get(ki + 1).is_some_and(|n| n.start == k.end());
+            let next_adjacent = keys.get(ki + 1).is_some_and(|n| n.start == k.end());
             let motion = k.motion.as_ref();
             let tweened = k.tween.is_some() && next_adjacent && motion.is_none();
             let empty = k.elements.is_empty();
@@ -1215,10 +1256,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             } else {
                 T.span
             };
-            let mark = if empty && !tweened { T.text } else { T.ink };
             cp.rect_filled(span, SQUARE, fill);
+            if let Some(row) = preview {
+                row.highlight(&cp, span, k, x_of);
+            }
+            let ink = |frame, normal| preview.map_or(normal, |row| row.mark(frame, empty, normal));
+            let mark = ink(k.start, if empty && !tweened { T.text } else { T.ink });
             // A muted layer's waveform is faint (ADR 0039).
-            let wave = if layer.muted { T.text_faint } else if empty && !tweened { T.waveform } else { T.ink };
+            let wave = if layer.muted { T.text_faint } else if empty && !tweened { T.waveform } else { mark };
             if let Some(fs) = &k.sound
                 && !waveform(&cp, &app.s.doc, fs, k, span, x0, cell_w, wave)
             {
@@ -1226,6 +1271,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             }
             let kc = pos2(x0 + cell_w * 0.5, y + rh * 0.5);
+            let scale = if preview.is_some() { (cell_w / 10.0).min(1.0) } else { 1.0 };
             if let Some(m) = motion {
                 // Property keyframes: small diamonds where any property has a key. A frame a
                 // motion path point is pinned to (ADR 0049) has a larger one with a hole, as the
@@ -1234,16 +1280,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 for f in m.key_frames().into_iter().filter(|f| *f > 0 && *f < k.duration) {
                     let c = pos2(x_of(k.start + f) + cell_w * 0.5, kc.y);
                     let pinned = pins.iter().any(|p| p.frame == f);
-                    let r = (cell_w * 0.35).clamp(2.5, 4.5) + if pinned { 1.0 } else { 0.0 };
-                    cp.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)], T.ink, Stroke::NONE));
+                    let r = ((cell_w * 0.35).clamp(2.5, 4.5) + if pinned { 1.0 } else { 0.0 }) * scale;
+                    cp.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)], ink(k.start + f, T.ink), Stroke::NONE));
                     if pinned {
                         cp.circle_filled(c, r * 0.4, T.tween_motion);
                     }
                 }
             } else if tweened && k.duration > 1 {
-                let end = pos2(x1 - cell_w * 0.5 - 4.0, kc.y);
-                cp.line_segment([kc + vec2(5.0, 0.0), end], Stroke::new(1.5, T.tween_line));
-                cp.add(egui::Shape::convex_polygon(vec![end + vec2(0.0, -3.5), end + vec2(5.0, 0.0), end + vec2(0.0, 3.5)], T.tween_line, Stroke::NONE));
+                let end = pos2(x1 - cell_w * 0.5 - 4.0 * scale, kc.y);
+                let line = ink(k.start, T.tween_line);
+                cp.line_segment([kc + vec2(5.0 * scale, 0.0), end], Stroke::new(1.5, line));
+                cp.add(egui::Shape::convex_polygon(vec![end + vec2(0.0, -3.5), end + vec2(5.0 * scale, 0.0), end + vec2(0.0, 3.5)], ink(k.end() - 1, T.tween_line), Stroke::NONE));
             } else if k.tween.is_some() && motion.is_none() && !next_adjacent && k.duration > 1 {
                 // broken tween: dashed line
                 let mut x = kc.x + 6.0;
@@ -1252,13 +1299,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     x += 6.0;
                 }
             } else if k.duration > 1 {
-                let er = Rect::from_center_size(pos2(x1 - cell_w * 0.5 - 1.0, kc.y + 2.0), vec2(5.0, 7.0));
-                cp.rect_stroke(er, 0.0, Stroke::new(1.2, mark), StrokeKind::Inside);
+                let er = Rect::from_center_size(pos2(x1 - cell_w * 0.5 - scale, kc.y + 2.0), vec2(5.0 * scale, 7.0));
+                let end_mark = ink(k.end() - 1, if empty { T.text } else { T.ink });
+                cp.rect_stroke(er, 0.0, Stroke::new(1.2, end_mark), StrokeKind::Inside);
             }
             if empty {
-                cp.circle_stroke(kc, 3.5, Stroke::new(1.5, mark));
+                cp.circle_stroke(kc, 3.5 * scale, Stroke::new((1.5 * scale).max(0.8), mark));
             } else {
-                cp.circle_filled(kc, 4.0, mark);
+                cp.circle_filled(kc, 4.0 * scale, mark);
             }
             // Keyframes that run actions carry an "a" after the dot (Animate puts one there too).
             let after = if k.script.is_some() {
@@ -1277,8 +1325,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         {
             let (f0, f1) = sel.frames();
             let r = Rect::from_min_max(pos2(x_of(f0), y + 1.0), pos2(x_of(f1 + 1) - 1.0, y + rh - 1.0));
-            cp.rect_filled(r, SQUARE, T.selection.gamma_multiply(0.28));
+            if preview.is_none() {
+                cp.rect_filled(r, SQUARE, T.selection.gamma_multiply(0.28));
+            }
             cp.rect_stroke(r, SQUARE, Stroke::new(2.0, T.selection), StrokeKind::Inside);
+        }
+        if let Some(row) = preview {
+            row.accents(&cp, cells, x_of);
         }
         // Where a keyframe drag would drop them: shifted in time and, across rows, onto this row.
         if let (TlDrag::Move { by, rows_by, .. }, Some(sel)) = (app.tl_drag, app.frame_sel)
@@ -1403,7 +1456,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             let m = ui.input(|inp| inp.modifiers);
             let grab = app.frame_sel.is_some_and(|s| s.contains(&layers, i, f) && s.has_keys(&layers));
             if !grab && !m.shift && !m.command && span_end_at(p.x).is_none() {
-                app.frame_sel = Some(whole_motion_span(layer, f).unwrap_or(FrameSel::cell(layer.id, f)));
+                app.set_frame_selection(Some(whole_motion_span(layer, f).unwrap_or(FrameSel::cell(layer.id, f))));
                 select_here(app, f);
             }
         }
@@ -1421,11 +1474,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             if grab.is_some() {
                 app.tl_drag = TlDrag::Move { grab: f, by: 0, grab_row: i, rows_by: 0 };
             } else if let Some(sel) = span {
-                app.frame_sel = Some(sel);
+                app.set_frame_selection(Some(sel));
                 app.tl_drag = TlDrag::Move { grab: f, by: 0, grab_row: i, rows_by: 0 };
                 select_here(app, f);
             } else {
-                app.frame_sel = Some(FrameSel::cell(layer.id, f));
+                app.set_frame_selection(Some(FrameSel::cell(layer.id, f)));
                 app.tl_drag = TlDrag::Select;
                 select_here(app, f);
                 // A drag that starts on a keyframe nobody selected selects frames, as in
@@ -1506,7 +1559,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     // The selection follows the frames: shifted in time and onto the target rows.
                     let shift_by = |f: u32| (i64::from(f) + by).max(0) as u32;
                     let row_of = |id: LayerId| layers.iter().position(|l| l.id == id).and_then(|r| layers.get((r as i64 + rows_by).max(0) as usize)).map_or(id, |l| l.id);
-                    app.frame_sel = Some(FrameSel { anchor: (row_of(sel.anchor.0), shift_by(sel.anchor.1)), head: (row_of(sel.head.0), shift_by(sel.head.1)) });
+                    app.set_frame_selection(Some(FrameSel { anchor: (row_of(sel.anchor.0), shift_by(sel.anchor.1)), head: (row_of(sel.head.0), shift_by(sel.head.1)) }));
                     let n = f1 - f0 + 1;
                     // One sentence per direction; the frame count is a phrase of its own.
                     let frames = trn!("{n} frame", "{n} frames", n);
@@ -1530,6 +1583,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         if cr.clicked()
             && let Some(p) = cr.interact_pointer_pos()
         {
+            app.restored_stagger = None;
             let f = frame_at(p.x);
             let ctrl = ui.input(|inp| inp.modifiers.command);
             match app.frame_sel.as_mut() {
@@ -1546,7 +1600,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         {
             let f = frame_at(p.x);
             if !app.frame_sel.is_some_and(|s| s.contains(&layers, i, f)) {
-                app.frame_sel = Some(FrameSel::cell(layer.id, f));
+                app.set_frame_selection(Some(FrameSel::cell(layer.id, f)));
                 select_here(app, f);
             } else {
                 app.playing = false;
@@ -1561,7 +1615,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             for id in ["timeline.cut_frames", "timeline.copy_frames", "timeline.paste_frames"] {
                 menus::cmd_item(app, ui, id);
             }
-            for id in ["timeline.reverse_frames", "timeline.convert_to_frame_by_frame"] {
+            for id in ["timeline.reverse_frames", "timeline.convert_to_frame_by_frame", crate::stagger_ui::COMMAND] {
                 menus::cmd_item(app, ui, id);
             }
             ui.separator();
@@ -1856,6 +1910,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
     }
 
+    let ui = navigation.as_mut().unwrap_or(ui);
     // Horizontal scrollbar under the frames: the thumb is the visible part of the timeline.
     let bar = Rect::from_min_max(pos2(grid.left(), body.bottom() - FOOTER_H), body.right_bottom());
     painter.rect_filled(bar, 0.0, T.panel_alt);
@@ -1865,7 +1920,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let zoom_area = Rect::from_min_max(pos2((bar.right() - ZOOM_W).max(bar.left()), bar.top()), bar.right_bottom());
     let bar = Rect::from_min_max(bar.left_top(), pos2(zoom_area.left(), bar.bottom()));
     let track = bar.shrink2(vec2(10.0, (FOOTER_H - 12.0) * 0.5));
-    let content = (frames_total + 30).max(visible_cols) as f32;
+    let content = (scroll_extent + 30).max(visible_cols) as f32;
     let frac = (visible_cols as f32 / content).clamp(0.05, 1.0);
     let thumb_w = (track.width() * frac).max(TARGET);
     let travel = (track.width() - thumb_w).max(1.0);
@@ -2045,18 +2100,23 @@ fn frame_nodes(app: &mut App, ui: &mut egui::Ui, grid: &egui::Response, layer: &
     let ctx = ui.ctx().clone();
     let child = ui.new_child(egui::UiBuilder::new().id_salt(("frame_list", layer.id.0)).accessibility_parent(grid.id).max_rect(grid.rect).sense(Sense::hover()));
     let ak = |r: Rect| egui::accesskit::Rect { x0: r.min.x.into(), y0: r.min.y.into(), x1: r.max.x.into(), y1: r.max.y.into() };
-    let total = layer.keyframes.len();
+    let preview = app.stagger.as_ref().and_then(|d| d.preview_row(layer.id));
+    let keys = preview.map_or(&layer.keyframes, |row| &row.keys);
+    // The cached neighbours establish adjacency, but aren't part of the visible preview list.
+    let begin = if preview.is_some() { keys.partition_point(|k| x_of(k.end()) <= grid.rect.left()) } else { 0 };
+    let end = if preview.is_some() { keys.partition_point(|k| x_of(k.start) < grid.rect.right()) } else { keys.len() };
+    let total = end.saturating_sub(begin);
     ctx.accesskit_node_builder(child.unique_id(), |n| {
         n.set_role(Role::List);
         n.set_label(trn!("{n} keyframe span on {name}", "{n} keyframe spans on {name}", total, name = layer.name));
         n.set_bounds(ak(grid.rect));
     });
     let mut goto = None;
-    for (ki, k) in layer.keyframes.iter().enumerate().take(MAX_SPAN_NODES) {
+    for (ki, k) in keys.iter().enumerate().skip(begin).take(total.min(MAX_SPAN_NODES)) {
         let id = child.unique_id().with(("span", k.start));
         let r = Rect::from_min_max(pos2(x_of(k.start), y), pos2(x_of(k.end()), y + ROW_H)).intersect(grid.rect);
         child.interact(Rect::from_center_size(r.center(), egui::Vec2::ZERO), id, Sense::hover());
-        let next_adjacent = layer.keyframes.get(ki + 1).is_some_and(|n| n.start == k.end());
+        let next_adjacent = keys.get(ki + 1).is_some_and(|n| n.start == k.end());
         let name = span_text(k, next_adjacent);
         ctx.accesskit_node_builder(id, |n| {
             n.set_role(Role::ListItem);
@@ -2065,9 +2125,11 @@ fn frame_nodes(app: &mut App, ui: &mut egui::Ui, grid: &egui::Response, layer: &
             if r.is_positive() {
                 n.set_bounds(ak(r));
             }
-            n.set_position_in_set(ki + 1);
+            n.set_position_in_set(ki - begin + 1);
             n.set_size_of_set(total);
-            n.add_action(Action::Click);
+            if app.stagger.is_none() {
+                n.add_action(Action::Click);
+            }
         });
         if ctx.input(|i| i.has_accesskit_action_request(id, Action::Click)) {
             goto = Some(k.start);

@@ -995,3 +995,22 @@ fn the_selection_title_reads_like_the_engines_label_in_english() {
     }
     assert!(seen > 3, "the sample has elements ({seen})");
 }
+
+#[test]
+fn stagger_summary_catalog_supports_distinct_layer_and_frame_plural_categories() {
+    const ONE: &str = "{n} layer selected · Maximum delay {delay}";
+    const OTHER: &str = "{n} layers selected · Maximum delay {delay}";
+    let app = concat!(
+        "@plural\t{n} frame|{n} frames\t{n} кадр|{n} кадра|{n} кадров\n",
+        "@plural\t{n} layer selected · Maximum delay {delay}|{n} layers selected · Maximum delay {delay}\t",
+        "{n} слой · {delay}|{n} слоя · {delay}|{n} слоёв · {delay}\n",
+    );
+    let (languages, problems) = Languages::new(&[("ru", "", app)], &["ru"]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let ru = languages.find("ru").expect("Russian catalog");
+    for (n, frames, expected) in [(2_u64, 5_u64, "2 слоя · 5 кадров"), (5, 2, "5 слоёв · 2 кадра")] {
+        let delay = fill(languages.count(ru, "{n} frame", "{n} frames", frames), &[("n", &frames)]);
+        let summary = fill(languages.count(ru, ONE, OTHER, n), &[("n", &n), ("delay", &delay)]);
+        assert_eq!(summary, expected);
+    }
+}

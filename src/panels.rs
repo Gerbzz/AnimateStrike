@@ -846,7 +846,7 @@ pub(crate) fn history(app: &mut App, ui: &mut egui::Ui) {
         crate::macros_ui::open_save(app);
     }
     if let Some(t) = target
-        && let Err(e) = app.s.travel_to(t)
+        && let Err(e) = app.travel_history(t)
     {
         // The engine's English, translated when a catalog has that exact message.
         app.status_err(crate::i18n::t_dyn(&e.to_string()).into_owned());

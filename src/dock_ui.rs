@@ -489,9 +489,13 @@ pub fn workspace(app: &mut App, ui: &mut egui::Ui) -> Vec<crate::tabs::Act> {
     let stage_region = ui.available_rect_before_wrap();
     let stage = egui::CentralPanel::default().frame(egui::Frame::NONE.fill(T.pasteboard)).show(ui, |ui| {
         let tabs = egui::Panel::top("stage_document_tabs").exact_size(crate::tabs::BAR_HEIGHT)
-            .frame(egui::Frame::NONE.fill(T.chrome)).show(ui, |ui| crate::tabs::bar(app, ui)).inner;
+            .frame(egui::Frame::NONE.fill(T.chrome)).show(ui, |ui| {
+                if app.stagger.is_some() { ui.disable(); }
+                crate::tabs::bar(app, ui)
+            }).inner;
         let frame = egui::Frame::NONE.fill(T.panel).inner_margin(egui::Margin::symmetric(8, 2));
         egui::Panel::top("stage_edit_bar").exact_size(edit_bar_height).frame(frame).show(ui, |ui| {
+            if app.stagger.is_some() { ui.disable(); }
             if app.s.array_preview_active() {
                 crate::array_panel::edit_bar(app, ui);
             } else {
@@ -1012,7 +1016,7 @@ pub(crate) fn panel_menu(ui: &mut egui::Ui, at: Where, p: Panel, layout: &Layout
 
 /// The shown panel's contents, wherever it is.
 pub fn panel_body(app: &mut App, ui: &mut egui::Ui, p: Panel) {
-    if p != Panel::Array && app.s.array_preview_active() {
+    if p != Panel::Array && app.s.array_preview_active() || p != Panel::Timeline && app.stagger.is_some() {
         ui.disable();
     }
     // A vertical scroll area grows to its widest row and remembers it; held to the panel's

@@ -620,6 +620,9 @@ pub struct App {
     pub motion_drag: Option<anicraft_engine::geom::Path>,
     /// Selected frames on the timeline, and the drag on the frame grid.
     pub frame_sel: Option<timeline::FrameSel>,
+    pub(crate) stagger: Option<crate::stagger_ui::Draft>,
+    pub(crate) restored_stagger: Option<anicraft_engine::StateId>,
+    pub(crate) stagger_undo: std::collections::BTreeMap<anicraft_engine::StateId, crate::stagger_ui::UndoSelection>,
     pub tl_drag: timeline::TlDrag,
     /// The layer being dragged by its name to another place in the stack (#407).
     pub tl_layer_drag: Option<timeline::LayerDrag>,
@@ -1021,6 +1024,9 @@ impl App {
             motion_anchors: Vec::new(),
             motion_drag: None,
             frame_sel: None,
+            stagger: None,
+            restored_stagger: None,
+            stagger_undo: Default::default(),
             tl_drag: timeline::TlDrag::None,
             tl_layer_drag: None,
             tl_parent_drag: None,
@@ -1195,7 +1201,22 @@ impl App {
         Some(v)
     }
 
+    /// Local and live commands must leave the Timeline selection at the same history state.
+    pub(crate) fn execute_with_frame_selection(&mut self, id: &str, params: &Value) -> anicraft_engine::Result<Value> {
+        let navigating = matches!(id, "edit.undo" | "edit.redo");
+        let history = (navigating || self.restored_stagger.is_some()).then(|| crate::stagger_ui::HistoryNavigation::capture(self));
+        let state = self.s.state;
+        let value = self.s.execute(id, params)?;
+        if let Some(history) = history
+            && (navigating || self.s.state != state || matches!(id, "scene.select" | "scene.prev" | "scene.next" | "symbol.edit" | "symbol.exit"))
+        {
+            history.finish(self, id == "edit.undo");
+        }
+        Ok(value)
+    }
+
     pub fn run(&mut self, id: &str, params: Value) -> Option<Value> {
+        if self.stagger.is_some() { return None; }
         if self.s.array_preview_active() && let Some(redo) = crate::array_panel::history_action(id) {
             return crate::array_panel::history_command(self, redo);
         }
@@ -1205,7 +1226,7 @@ impl App {
         // Strokes still on their way in are painted first: commands run in the order they
         // were asked for (ADR 0129).
         crate::ink::flush(self);
-        let result = self.s.execute(id, &params);
+        let result = self.execute_with_frame_selection(id, &params);
         if platform::WEB && id.starts_with("file.") {
             // In a browser, what a save or an export wrote is in memory: hand it to the
             // browser as downloads (ADR 0036).
@@ -1243,6 +1264,25 @@ impl App {
                 None
             }
         }
+    }
+
+    /// An explicit frame selection replaces any rectangle restored by Stagger Undo.
+    pub(crate) fn set_frame_selection(&mut self, selection: Option<timeline::FrameSel>) {
+        self.frame_sel = selection;
+        self.restored_stagger = None;
+    }
+
+    pub(crate) fn travel_history(&mut self, target: usize) -> anicraft_engine::Result<Value> {
+        if self.stagger.is_some() {
+            return Ok(json!({"steps": 0, "position": self.s.history_len()}));
+        }
+        let position = self.s.history_len();
+        let history = crate::stagger_ui::HistoryNavigation::capture(self);
+        let result = self.s.travel_to(target)?;
+        if result["steps"].as_u64().unwrap_or(0) != 0 {
+            history.finish(self, target <= position);
+        }
+        Ok(result)
     }
 
     /// Something the system asked of the app outside its windows (ADR 0062): documents open as
@@ -3147,6 +3187,20 @@ impl App {
                 self.run("paint.pick", json!({"x": 640, "y": 40}));
                 self.tool = Tool::Eyedropper;
             }
+            Some("staggerframes") => {
+                self.start = None;
+                self.dock.bottom.size = Some(342.0);
+                let ids: Vec<_> = self.s.timeline().layers.iter()
+                    .filter(|l| l.kind != anicraft_engine::doc::LayerKind::Folder).take(4).map(|l| l.id).collect();
+                if let (Some(a), Some(b)) = (ids.first(), ids.last()) {
+                    self.run("timeline.goto", json!({"frame": 8}));
+                    self.frame_sel = Some(timeline::FrameSel { anchor: (*a, 5), head: (*b, 14) });
+                    crate::stagger_ui::open(self);
+                    if let Some(draft) = &mut self.stagger {
+                        draft.set_review_interval();
+                    }
+                }
+            }
             Some("frames") => {
                 // Frames 8–20 selected on the top three layers, with a keyframe drag in progress:
                 // 6 frames later and one layer down.
@@ -3841,7 +3895,7 @@ impl App {
 
     /// Any modal (prompt, confirmation, close guard) is open: global shortcuts pause.
     pub fn modal_open(&self) -> bool {
-        self.array_quit_pending || self.array_panel.timeline_modal_open() || self.document_modal_open()
+        self.stagger.is_some() || self.array_quit_pending || self.array_panel.timeline_modal_open() || self.document_modal_open()
     }
 
     pub(crate) fn document_modal_open(&self) -> bool {
@@ -3851,7 +3905,7 @@ impl App {
     /// The single entry point for user-initiated commands: asks first when the engine says the
     /// command needs confirmation (ADR 0004), otherwise runs it.
     pub fn request(&mut self, id: &str, mut params: Value) {
-        if crate::array_panel::blocked_command(self, id) {
+        if self.stagger.is_some() || crate::array_panel::blocked_command(self, id) {
             return;
         }
         // A saved command from a file goes into the user's commands folder (ADR 0097).
@@ -3896,7 +3950,7 @@ impl App {
 
     /// [`App::perform`] on the document being edited, whatever the command.
     pub(crate) fn perform_here(&mut self, id: &str, params: Value) -> Option<Value> {
-        if crate::array_panel::blocked_command(self, id) {
+        if self.stagger.is_some() || crate::array_panel::blocked_command(self, id) {
             return None;
         }
         if id == "file.publish" {
@@ -4208,7 +4262,11 @@ impl App {
     /// Invokes a command from a menu, shortcut, palette or context menu, asking for a path or
     /// name first when it needs one.
     pub fn invoke(&mut self, id: &'static str) {
-        if crate::array_panel::blocked_command(self, id) {
+        if id == crate::stagger_ui::COMMAND {
+            crate::stagger_ui::open(self);
+            return;
+        }
+        if self.stagger.is_some() || crate::array_panel::blocked_command(self, id) {
             return;
         }
         if id == "file.import" && !crate::menus::enabled(self, id) {
@@ -4600,6 +4658,7 @@ impl App {
     }
 
     pub fn toggle_play(&mut self) {
+        if self.stagger.is_some() { return; }
         if crate::array_panel::blocked(self) {
             return;
         }
@@ -4910,7 +4969,7 @@ impl App {
                     let layers = &self.s.timeline().layers;
                     if let (Some(a), Some(b)) = (layers.first(), layers.last()) {
                         let last = self.s.frame_count().saturating_sub(1);
-                        self.frame_sel = Some(timeline::FrameSel { anchor: (a.id, 0), head: (b.id, last) });
+                        self.set_frame_selection(Some(timeline::FrameSel { anchor: (a.id, 0), head: (b.id, last) }));
                         self.timeline_focus = true;
                         self.run("timeline.goto", json!({"frame": 0}));
                     }
@@ -5459,7 +5518,7 @@ impl App {
         crate::remote::poll(self, &ctx);
         self.poll_font_scan(&ctx);
         self.follow_system_look(&ctx);
-        if let Some(p) = platform::picked_file() {
+        if self.stagger.is_none() && let Some(p) = platform::picked_file() {
             self.open_picked(p);
         }
         // Documents the system handed over while running (macOS: Finder, the Dock; ADR 0062).
@@ -5492,9 +5551,11 @@ impl App {
         self.tool_flyout.prepare(&ctx, cancel_tools);
         if !self.tool_flyout.dismissed_here(&ctx) {
             crate::array_panel::escape(self, &ctx);
+            crate::stagger_ui::escape(self, &ctx);
         }
         // The colour pickers show the document's swatches (ADR 0078).
         crate::swatches_panel::publish_to_pickers(&ctx, self);
+        crate::stagger_ui::upkeep(self);
         self.handle_shortcuts(&ctx);
         timeline::announce(self, &ctx);
         // Switching away from a path tool keeps its work: a Pen path in progress is finished.
@@ -5556,7 +5617,10 @@ impl App {
 
         let bar = |fill| egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric(8, 2));
         crate::drop::begin_frame(self);
-        let menu = egui::Panel::top("menu_bar").frame(bar(T.chrome)).show(ui, |ui| menus::bar(self, ui));
+        let menu = egui::Panel::top("menu_bar").frame(bar(T.chrome)).show(ui, |ui| {
+            if self.stagger.is_some() { ui.disable(); }
+            menus::bar(self, ui);
+        });
         // Floating windows stay below the menu bar (crate::windows).
         crate::windows::set_work_area(&ctx, menu.response.rect.max.y);
         let tab_actions = if self.start.is_some() {

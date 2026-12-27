@@ -1205,7 +1205,7 @@ pub(crate) fn text_had_escape(ctx: &egui::Context) -> bool {
     current_or_previous_text(ctx).is_some()
 }
 
-fn current_or_previous_text(ctx: &egui::Context) -> Option<Id> {
+pub(crate) fn current_or_previous_text(ctx: &egui::Context) -> Option<Id> {
     // egui surrenders ordinary TextEdit focus before the frame on Escape. DragValue still
     // needs to see the key to discard the typed value rather than applying it on blur.
     let key = text_focus_id(ctx);
