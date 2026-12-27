@@ -403,6 +403,60 @@ mod tests {
         audit(&t).into_iter().map(|m| format!("[{name}] {m}")).collect()
     }
 
+    #[test]
+    fn floating_tools_has_two_columns_at_its_minimum_and_reflows_when_widened() {
+        use crate::dock::{Panel, Target};
+
+        let tool_rows = |wide, language: &str| {
+            let (t, app, _) = tree(|a, ctx| {
+                a.prefs.language = language.to_string();
+                a.apply_prefs(ctx);
+                a.dock.move_to(Panel::Tools, Target::Float(Some([480.0, 160.0])));
+                let window = &mut a.dock.floating[0];
+                window.size[0] = window.min_width() + if wide { 100.0 } else { 0.0 };
+                let saved = serde_json::to_string(&a.dock).expect("save workspace layout");
+                a.dock = serde_json::from_str(&saved).expect("reopen workspace layout");
+                a.dock.tidy();
+            });
+            let bounds = |label: &str| {
+                t.nodes.iter()
+                    .filter(|(_, n)| n.role() == Role::Button && n.label() == Some(label))
+                    .find_map(|(_, n)| n.bounds())
+                    .unwrap_or_else(|| panic!("{label} missing from the floating Tools accessibility tree"))
+            };
+            let tool = |tool: crate::app::Tool| {
+                let label = tr!("{tool} tool", tool = crate::i18n::t(tool.label()));
+                bounds(&with_key(&label, app.keymap.primary(crate::keymap::tool_id(tool))))
+            };
+            let first = tool(crate::app::Tool::Select);
+            let second = tool(crate::app::Tool::Subselect);
+            let third = tool(crate::app::Tool::Lasso);
+            assert_eq!(first.y0, second.y0);
+            assert!(first.x0 < second.x0);
+            let header = app.dock_view.drawn.iter().find(|d| d.first == Panel::Tools).expect("Tools floating").header;
+            let panel = crate::i18n::t(Panel::Tools.label());
+            for label in [panel, tr!("Dock"), tr!("Window grip: drag to dock this window"), &tr!("{panel} panel menu", panel = panel)] {
+                let r = bounds(label);
+                assert!(r.x0 >= f64::from(header.left()) && r.x1 <= f64::from(header.right()), "{label} extends past the header: {r:?}");
+            }
+            if !wide {
+                let tab = bounds(panel);
+                let dock = bounds(tr!("Dock"));
+                let menu = bounds(&tr!("{panel} panel menu", panel = panel));
+                assert!(dock.x1 <= menu.x0, "Dock leaves room for the panel menu ({language}): {dock:?}, {menu:?}");
+                assert!(tab.y0 < dock.y0 && (tab.x0 - dock.x0).abs() < 0.5, "Dock aligns below the Tools tab ({language}): {tab:?}, {dock:?}");
+            }
+            (first.y0, third.y0)
+        };
+
+        for language in ["en", "pseudo"] {
+            let (first, third) = tool_rows(false, language);
+            assert!(first < third, "the third tool wraps at the minimum width ({language})");
+            let (first, third) = tool_rows(true, language);
+            assert_eq!(first, third, "widening brings the third tool into the first row ({language})");
+        }
+    }
+
     /// Test Movie exposes its text fields (ADR 0066): input fields as text inputs named by their
     /// instance names, with what was typed as their value; dynamic text as a label.
     #[test]

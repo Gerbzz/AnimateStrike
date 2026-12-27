@@ -123,7 +123,7 @@ impl Panel {
             Panel::Swatches => [300.0, 300.0],
             Panel::LayerDepth => [440.0, 260.0],
             // Two columns of tools.
-            Panel::Tools => [MIN_FLOAT, 520.0],
+            Panel::Tools => [MIN_TOOLS_FLOAT, 520.0],
             Panel::FramePicker => [380.0, 440.0],
             _ => [320.0, 460.0],
         }
@@ -246,6 +246,11 @@ impl Float {
         Float { panel: tabs.first().copied(), tabs, active: 0, at, size, id }
     }
 
+    /// Only a standalone Tools grid can use the narrower floating size.
+    pub fn min_width(&self) -> f32 {
+        if self.tabs == [Panel::Tools] { MIN_TOOLS_FLOAT } else { MIN_FLOAT }
+    }
+
     /// The panel shown.
     pub fn shown(&self) -> Option<Panel> {
         self.tabs.get(self.active).or(self.tabs.first()).copied()
@@ -322,6 +327,8 @@ pub enum Target {
 pub const MIN_ZONE: f32 = 80.0;
 pub const MAX_ZONE: f32 = 4000.0;
 pub const MIN_FLOAT: f32 = 160.0;
+/// Fits two tool buttons and their padding, leaving room for the floating frame.
+const MIN_TOOLS_FLOAT: f32 = 120.0;
 
 fn left_bar() -> Option<Side> {
     Some(Side::Left)
@@ -698,8 +705,9 @@ impl Layout {
             }
             f.panel = f.tabs.first().copied();
             f.at = f.at.filter(|a| a.iter().all(|v| v.is_finite() && v.abs() < 1e6));
-            for v in &mut f.size {
-                *v = if v.is_finite() { v.clamp(MIN_FLOAT, MAX_ZONE) } else { MIN_FLOAT };
+            let min_width = f.min_width();
+            for (v, min) in f.size.iter_mut().zip([min_width, MIN_FLOAT]) {
+                *v = if v.is_finite() { v.clamp(min, MAX_ZONE) } else { min };
             }
         }
         self.floating.retain(|f| !f.tabs.is_empty());

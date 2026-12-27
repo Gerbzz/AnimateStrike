@@ -9,7 +9,7 @@
 
 use crate::a11y;
 use crate::app::App;
-use crate::dock::{Float, Layout, Panel};
+use crate::dock::{Float, Layout, MIN_FLOAT, Panel};
 use crate::dock_ui::{Act, Drag, Drawn, MENU_W, Over, Where, apply, end_drag, menu_button, panel_body, region, tab_row};
 use crate::theme::T;
 use egui::{Id, Rect, Sense, Role, pos2, vec2};
@@ -39,7 +39,11 @@ pub fn floating(app: &mut App, ctx: &egui::Context) {
 fn strip(app: &mut App, ui: &mut egui::Ui, f: &Float, layout: &Layout, anchor: bool, acts: &mut Vec<Act>) -> Rect {
     let at = Where::Floating { window: f.id, tabs: f.tabs.len() };
     let shown = f.shown();
-    ui.horizontal(|ui| {
+    let compact = f.tabs == [Panel::Tools] && ui.available_width() < MIN_FLOAT;
+    let draw = |ui: &mut egui::Ui| {
+        if compact {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+        }
         // The grip: dragged, the whole window; clicked, the shown panel's menu.
         let (g, resp) = ui.allocate_exact_size(vec2(14.0, 24.0), Sense::click_and_drag());
         a11y::control(ui, &resp, Role::Button, tr!("Window grip: drag to dock this window"), None);
@@ -65,7 +69,20 @@ fn strip(app: &mut App, ui: &mut egui::Ui, f: &Float, layout: &Layout, anchor: b
             a11y::anchor(ui, region(p), ui.max_rect(), r);
         }
         let tip = if f.tabs.len() > 1 { tr!("Put the panels back in the docks they came from") } else { tr!("Put the panel back in the dock it came from") };
-        if ui.button(tr!("Dock")).on_hover_text(tip).clicked() {
+        let dock = if compact {
+            // Keep a full-width row for the draggable tab, and reserve the menu's space
+            // beside Dock even when its translation needs to be elided.
+            ui.end_row();
+            ui.add_space(g.width() + ui.spacing().item_spacing.x);
+            let width = ui.available_size_before_wrap().x - MENU_W - ui.spacing().item_spacing.x;
+            ui.scope(|ui| {
+                ui.set_max_width(width);
+                ui.button(tr!("Dock"))
+            }).inner
+        } else {
+            ui.button(tr!("Dock"))
+        };
+        if dock.on_hover_text(tip).clicked() {
             acts.push(match (f.tabs.len(), shown) {
                 (1, Some(p)) => Act::DockBack(p),
                 _ => Act::DockBackWindow(f.id),
@@ -81,9 +98,8 @@ fn strip(app: &mut App, ui: &mut egui::Ui, f: &Float, layout: &Layout, anchor: b
                 menu_button(ui, at, p, r, layout, acts);
             }
         });
-    })
-    .response
-    .rect
+    };
+    if compact { ui.horizontal_wrapped(draw) } else { ui.horizontal(draw) }.response.rect
 }
 
 /// The viewport a drag began in, when it is a window of its own.
@@ -112,7 +128,7 @@ fn inside(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, acts: 
     let title = crate::i18n::t(p.label());
     let mut open = true;
     let size = vec2(f.size[0], f.size[1]);
-    let mut w = crate::windows::new(ctx, title).id(id).open(&mut open).collapsible(false).resizable(true).default_size(size).min_size([crate::dock::MIN_FLOAT, 120.0]);
+    let mut w = crate::windows::new(ctx, title).id(id).open(&mut open).collapsible(false).resizable(true).default_size(size).min_size([f.min_width(), 120.0]);
     let at = f.at.map_or_else(|| ctx.content_rect().center() - size * 0.5, |a| pos2(a[0], a[1]));
     w = if app.dock_view.placed.insert(f.id) { w.current_pos(at) } else { w.default_pos(at) };
     let shown = w.show(ctx, |ui| {
@@ -160,7 +176,7 @@ pub(crate) fn tools_shortcut(app: &mut App, ui: &egui::Ui, shortcuts: &[(egui::M
 fn own_window(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, acts: &mut Vec<Act>) {
     let Some(p) = f.shown() else { return };
     let title = crate::i18n::t(p.label()).to_string();
-    let mut builder = egui::ViewportBuilder::default().with_title(title.clone()).with_inner_size(f.size).with_min_inner_size([crate::dock::MIN_FLOAT, 120.0]);
+    let mut builder = egui::ViewportBuilder::default().with_title(title.clone()).with_inner_size(f.size).with_min_inner_size([f.min_width(), 120.0]);
     if let Some(at) = f.at.filter(|_| crate::platform::window_positions()) {
         builder = builder.with_position(at);
     }
@@ -169,6 +185,17 @@ fn own_window(app: &mut App, ctx: &egui::Context, f: &Float, layout: &Layout, ac
     // The window's surface is set up and drawn inside the call (ADR 0105).
     let paused = crate::gpu_stage::paused();
     let (close, commands) = ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("dock_float", f.id)), builder, |ui, class| {
+        if cfg!(target_os = "windows") && class != egui::ViewportClass::EmbeddedWindow {
+            // Windows hides the pair only when both buttons are off. Update the live window
+            // when stacking changes, since changing the builder flags recreates the viewport.
+            let allow_min_max = f.tabs != [Panel::Tools];
+            let ctx = ui.ctx();
+            let key = Id::unique(("dock_caption_buttons", ctx.viewport_id()));
+            let previous = ctx.data_mut(|data| std::mem::replace(data.get_temp_mut_or_insert_with(key, || true), allow_min_max));
+            if previous != allow_min_max || (!allow_min_max && ctx.cumulative_frame_nr() == 0) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::EnableButtons { close: true, minimized: allow_min_max, maximize: allow_min_max });
+            }
+        }
         let (close, outer, inner) = ui.input(|i| (i.viewport().close_requested(), i.viewport().outer_rect, i.viewport().inner_rect));
         if let (Some(o), Some(i)) = (outer, inner) {
             app.dock_view.live.insert(f.id, ([o.min.x.round(), o.min.y.round()], [i.width().round(), i.height().round()]));
