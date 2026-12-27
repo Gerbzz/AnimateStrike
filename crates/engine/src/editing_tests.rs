@@ -197,3 +197,38 @@ fn the_stage_shows_the_open_symbol_in_place_over_the_dimmed_stage() {
     run(&mut s, "symbol.exit", json!({}));
     assert_eq!(s.stage_picture().state, s.state);
 }
+
+#[test]
+fn guide_layers_inside_a_symbol_hide_on_the_stage_and_show_only_while_editing_it() {
+    let (mut s, inst1, sym) = boxed();
+    // Open the symbol and add an unlocked, visible guide layer with a shape far to the right.
+    run(&mut s, "symbol.edit", json!({"id": inst1.0}));
+    let guide_layer = run(&mut s, "layer.new", json!({"name": "Guide"}))["layer"].as_u64().unwrap_or(0);
+    run(&mut s, "layer.set_type", json!({"layer": guide_layer, "type": "guide"}));
+    let guide_shape = run(&mut s, "draw.rect", json!({"x": 300, "y": -20, "w": 40, "h": 40, "fill": "#00ff00", "stroke": "#00ff00", "object": true}))["element"].as_u64().unwrap_or(0);
+    run(&mut s, "symbol.exit", json!({}));
+
+    // Place a second instance of the same symbol lower down on the scene.
+    let inst2 = ElementId(run(&mut s, "library.place", json!({"symbol": sym.0, "x": 250, "y": 400}))["element"].as_u64().unwrap_or(0));
+
+    // On the scene: neither instance exposes the symbol's guide layer to the stage or hit testing.
+    assert!(s.display_list().items.iter().all(|i| !i.guide), "nested guide layer absent from scene display list");
+    assert_eq!(s.hit_test(Vec2::new(250.0, 140.0), 2.0).map(|(_, e)| e), Some(inst1));
+    assert_eq!(s.hit_test(Vec2::new(250.0, 400.0), 2.0).map(|(_, e)| e), Some(inst2));
+    assert_eq!(s.hit_test(Vec2::new(570.0, 140.0), 2.0), None, "cannot pick hidden nested guide artwork");
+    assert!(s.element_bounds(inst1).max.x < 400.0, "instance bounds exclude internal guide layer");
+
+    // Edit-in-place on inst1: the edited symbol's own guide shows and is pickable in its space,
+    // while the dimmed scene around it (including inst2 of the same symbol) carries no guides.
+    run(&mut s, "symbol.edit", json!({"id": inst1.0}));
+    assert!(s.edit_view().is_some_and(|v| v.in_place));
+    assert!(s.display_list().items.iter().any(|i| i.guide && i.element == ElementId(guide_shape)));
+    assert_eq!(s.hit_test(Vec2::new(320.0, 0.0), 4.0).map(|(_, e)| e), Some(ElementId(guide_shape)));
+    let pic = s.stage_picture();
+    assert!(anicraft_doc::evaluate_scene(&pic.doc, s.scene, pic.frame).items.iter().all(|i| !i.guide), "other instances' guides stay hidden in edit-in-place");
+
+    // Hiding the guide layer inside the symbol hides it while editing too.
+    run(&mut s, "layer.toggle_visible", json!({"layer": guide_layer, "on": false}));
+    assert!(s.display_list().items.iter().all(|i| !i.guide));
+    assert_eq!(s.hit_test(Vec2::new(320.0, 0.0), 4.0), None);
+}

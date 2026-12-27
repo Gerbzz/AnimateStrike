@@ -327,7 +327,7 @@ The **Headless** column at the end of each table says whether `anicraft-cli` and
 | Layer folders | **done** | |
 | Mask and masked layers | **done** | A new mask is locked, as in the reference app, so its edge in the layer colour shows only while it is unlocked for editing ([#429](https://github.com/storytold/anicraft/issues/429), [ADR 0131](adr/0131-layer-selection-the-ruler-and-new-masks.md)). |
 | Soft masks (alpha, luminance) | **ours** | [ADR 0070](adr/0070-soft-masks-and-text-on-a-path.md). |
-| Guide and motion guide layers | **done** | |
+| Guide and motion guide layers | **done** | A guide layer shows only while editing its own timeline, never through a symbol instance on a parent stage ([#761](https://github.com/storytold/anicraft/issues/761)). |
 | Layer Properties dialog | **done** | [ADR 0061](adr/0061-timeline-polish.md). For one layer or every selected one ([ADR 0141](adr/0141-effects-on-a-layer-and-a-keyframe-and-the-frame-picker.md)). | yes: `layer.set_properties` |
 | Selecting several layers; acting on them together | **partial** | Ctrl-click, Shift-click and Shift+Up/Down select; drag, Delete Layer and New Folder act on them all ([#512](https://github.com/storytold/anicraft/issues/512), [ADR 0131](adr/0131-layer-selection-the-ruler-and-new-masks.md)). Layer Properties and layer effects act on them all too. Missing: the row toggles and Move Layer Up and Down on several layers. |
 | Layer colour, layer height | **done** | |

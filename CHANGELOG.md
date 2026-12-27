@@ -157,6 +157,11 @@
   live artwork until you let go. The Selection tool also hides the selection box and raw
   selection stipple while the button is held (symbol instances and groups show a small unfilled
   circle at their transformation point instead); Free Transform keeps its box and handles.
+* **Guide layers inside a symbol stay inside the symbol** (#761, reported by T3rragon): plain
+  and motion-guide layers on a symbol's timeline no longer show or answer clicks on a parent
+  timeline's stage; they appear only while editing that symbol (including edit-in-place, on the
+  edited instance alone) and still steer guided tweens inside it.
+
 * **Third issue batch** (M8, ADR 0136; backlog P-012, P-018, P-020, P-021). Fifteen pull
   requests from outside, merged with their commits and listed below, by Yusuf Mantam (YusufMntm),
   Ap3pp3rs94 and Will Makes (WillMakes), with these fixes on top:
