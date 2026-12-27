@@ -41,13 +41,14 @@ craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a76
 craft-gif = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
 craft-image-codecs = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
 craft-webp = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
-craft-xfl = { git = "https://github.com/storytold/craft-libs", rev = "504a120487ea5b5c39482df3093b2574227295a9" }
+craft-xfl = { git = "https://github.com/storytold/craft-libs", rev = "ac3014720fcd6be775fcb45f18463cc8ef5657cf" }
 # Delimited text (CSV, TSV) for data tables (ADR 0118): encoding and delimiter detection and a
 # bounded record parser. The same reviewed commit as craft-mime and craft-gif.
 craft-csv = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
-craft-xml = { git = "https://github.com/storytold/craft-libs", rev = "504a120487ea5b5c39482df3093b2574227295a9" }
+craft-xml = { git = "https://github.com/storytold/craft-libs", rev = "ac3014720fcd6be775fcb45f18463cc8ef5657cf" }
 # The compound binary container ([MS-CFB]) of legacy Flash 8–CS4 .fla files (ADR 0120). The same
-# reviewed commit as craft-mime and craft-gif (craft-xfl and craft-xml are on a later rev, above).
+# reviewed commit as craft-mime and craft-gif. craft-xfl and craft-xml are on a later rev, above
+# (ac301472: the shared fill-outline gap rule, craft-libs #11732).
 craft-cfb = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
 # Adobe Photoshop PSD/PSB reader for Import to Stage.
 craft-psd = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }

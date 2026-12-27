@@ -357,7 +357,7 @@ dependencies = [
  "anicraft-xml",
  "craft-cfb",
  "craft-xfl",
- "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=504a120487ea5b5c39482df3093b2574227295a9)",
+ "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=ac3014720fcd6be775fcb45f18463cc8ef5657cf)",
  "thiserror 2.0.21",
 ]
 
@@ -488,7 +488,7 @@ name = "anicraft-xml"
 version = "0.4.0"
 dependencies = [
  "craft-xfl",
- "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=504a120487ea5b5c39482df3093b2574227295a9)",
+ "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=ac3014720fcd6be775fcb45f18463cc8ef5657cf)",
  "thiserror 2.0.21",
 ]
 
@@ -2308,9 +2308,9 @@ dependencies = [
 [[package]]
 name = "craft-xfl"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=504a120487ea5b5c39482df3093b2574227295a9#504a120487ea5b5c39482df3093b2574227295a9"
+source = "git+https://github.com/storytold/craft-libs?rev=ac3014720fcd6be775fcb45f18463cc8ef5657cf#ac3014720fcd6be775fcb45f18463cc8ef5657cf"
 dependencies = [
- "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=504a120487ea5b5c39482df3093b2574227295a9)",
+ "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=ac3014720fcd6be775fcb45f18463cc8ef5657cf)",
  "miniz_oxide 0.8.9",
  "thiserror 2.0.21",
 ]
@@ -2318,7 +2318,7 @@ dependencies = [
 [[package]]
 name = "craft-xml"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=504a120487ea5b5c39482df3093b2574227295a9#504a120487ea5b5c39482df3093b2574227295a9"
+source = "git+https://github.com/storytold/craft-libs?rev=ab3f6a7693b1012044e97451f6c4ac07919c92d5#ab3f6a7693b1012044e97451f6c4ac07919c92d5"
 dependencies = [
  "quick-xml 0.41.0",
  "serde",
@@ -2328,7 +2328,7 @@ dependencies = [
 [[package]]
 name = "craft-xml"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=ab3f6a7693b1012044e97451f6c4ac07919c92d5#ab3f6a7693b1012044e97451f6c4ac07919c92d5"
+source = "git+https://github.com/storytold/craft-libs?rev=ac3014720fcd6be775fcb45f18463cc8ef5657cf#ac3014720fcd6be775fcb45f18463cc8ef5657cf"
 dependencies = [
  "quick-xml 0.41.0",
  "serde",

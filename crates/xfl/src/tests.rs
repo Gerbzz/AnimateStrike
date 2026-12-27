@@ -347,6 +347,27 @@ fn a_curve_whose_ends_round_equal_keeps_its_control_point_in_the_fill() {
     assert!((to.x - 100.0).abs() < 0.01 && (to.y - 100.0).abs() < 0.01, "{to:?}: the curve ends where it started");
 }
 
+/// A 10 px square whose left side stops 1 px short of its corner, listed from halfway round. The
+/// shared craft-xfl rule starts the run beside the gap, so the closing segment bridges only the
+/// gap; traced from the first listed vertex the run would close straight across the square.
+#[test]
+fn a_small_gap_in_an_outline_costs_only_the_gap() {
+    let red = r##"<FillStyle index="1"><SolidColor color="#FF0000"/></FillStyle>"##;
+    // Twips, 20 per px: (200,200) to (0,200) to (0,20), then (0,0) to (200,0) to (200,200).
+    let runs = r#"<Edge fillStyle1="1" edges="!200 200|0 200|0 20"/><Edge fillStyle1="1" edges="!0 0|200 0|200 200"/>"#;
+    let (doc, _) = import_one_shape(&format!(r#"<DOMShape><fills>{red}</fills><edges>{runs}</edges></DOMShape>"#));
+    let shapes: Vec<&anicraft_doc::Shape> = doc.timeline(0).layers[0].keyframes[0]
+        .elements
+        .iter()
+        .filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s) } else { None })
+        .collect();
+    assert_eq!(shapes.len(), 1, "one region for the style");
+    for (x, y) in [(1.0, 1.5), (9.0, 1.0), (5.0, 5.0), (1.0, 9.0), (9.0, 9.0)] {
+        let p = anicraft_geom::Vec2::new(x, y);
+        assert!(shapes[0].path.contains(p, &anicraft_geom::Affine::IDENTITY, anicraft_geom::FillRule::EvenOdd), "{p:?} is filled");
+    }
+}
+
 /// A DOMShape that lists one style index twice. The first definition decides, and the bucket
 /// for that index is emitted once, so its region or stroke and its gaps are counted once.
 #[test]

@@ -26,6 +26,10 @@
   now creates or removes tweens on every selected layer whose span meets the selection, in one
   undo step. **Remove Tween** stays available whenever at least one selected layer has a tween
   in the selection, leaving layers without tweens unchanged.
+* **Shapes with a single gap in their outline fill whole** (#1018). A Flash (.fla) or XFL shape
+  whose outline has one gap, such as one that stops short of a corner, now fills its whole area;
+  only that gap is bridged, instead of the fill cutting straight across the shape. An outline
+  with several gaps still closes each run on its own, so its fill can still cut across the shape.
 
 ## 0.4.0 (2026-12-19)
 
