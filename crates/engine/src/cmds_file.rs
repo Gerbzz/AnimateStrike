@@ -943,7 +943,7 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
         .stderr(std::process::Stdio::piped());
     let mut child = crate::video::spawn(&mut command).map_err(|e| {
         EngineError::State(format!(
-            "AniCraft makes video with ffmpeg, which could not be started ({e}). Install it from ffmpeg.org, or point ANICRAFT_FFMPEG at it."
+            "AniCraft makes video with ffmpeg, which could not be started ({e}). Install it from ffmpeg.org, or point ANICRAFT_FFMPEG at it. See the guide: Exporting and Publish › Video › Setting up ffmpeg."
         ))
     })?;
     // Read ffmpeg's messages as they come, so a full pipe never stalls it.

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* **A step-by-step guide to setting up ffmpeg for video** (#1064, in part). The guide's Video
+  section now has **Setting up ffmpeg** for Windows, macOS, Linux and FreeBSD: where to get it,
+  how to put it on your path or set `ANICRAFT_FFMPEG`, how to check for the encoders WebM and
+  MP4 need, and why WebM is the royalty-free default. The troubleshooting page lists
+  the causes of a failed video export or import. The message AniCraft shows when ffmpeg can't be
+  started now names that section.
 * **A background for the Frame Picker's pictures** (#984; reported by ssyah00). Frames now sit
   on the document's Stage colour instead of the panel's, so black artwork shows in a dark theme
   and white artwork in a light one. **Background** in the panel also offers Light, Dark and

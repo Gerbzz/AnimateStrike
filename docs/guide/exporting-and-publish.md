@@ -73,13 +73,132 @@ AniCraft doesn't bundle a video encoder.
   **MP4** (H.264, if your ffmpeg has that encoder).
 * The soundtrack goes in too: Opus in WebM, AAC in MP4. Turn off **Include sound** in Publish
   Settings for a silent video.
-* AniCraft finds ffmpeg on your system path. To use another copy, set the `ANICRAFT_FFMPEG`
-  environment variable to its location. If ffmpeg can't be found, AniCraft says how to get it.
+* AniCraft uses the copy named by the `ANICRAFT_FFMPEG` environment variable if you set it, and
+  otherwise the `ffmpeg` on your system path. If ffmpeg can't be found, AniCraft says how to get
+  it and points here. The steps for each system are in [Setting up ffmpeg](#setting-up-ffmpeg).
 * Odd sizes are padded to even ones, which most video formats need.
 * Button sounds stay out of the soundtrack.
 * Video exports need permission to create a temporary file beside the target. On success they
   replace the destination entry rather than write through it. A failed or cancelled export leaves
   an existing file in place; after an interrupted export a leftover `.anicraft-video-…` file can remain.
+
+#### Setting up ffmpeg
+
+**Why ffmpeg is separate.** H.264 video, the codec MP4 files usually use, is covered by patent
+pools, so the project chooses not to bundle patent-pool encoders. That is a project policy, not a
+claim that bundling is legally impossible in all circumstances. The ffmpeg you install is your own
+copy, under its own licence, and AniCraft starts it to make the file. WebM (VP9 video with Opus
+sound) is royalty-free, so WebM is the default, but it still uses your ffmpeg: it needs the
+**libvpx-vp9** encoder, plus **libopus** if your animation has sound. MP4 needs **libx264**, plus
+**aac** if your animation has sound. Do not assume a given build includes these encoders; the
+checks below show whether yours has them.
+
+You need an `ffmpeg` program that AniCraft can find. It uses the program named by `ANICRAFT_FFMPEG`
+if that is set, and otherwise the `ffmpeg` on your path. Put ffmpeg on your path, or set
+`ANICRAFT_FFMPEG` to the full path of `ffmpeg` (`ffmpeg.exe` on Windows) if it lives somewhere
+else. AniCraft reads these settings when it starts, so restart it after you change them.
+
+##### Windows
+
+1. Open [ffmpeg.org](https://ffmpeg.org/download.html) and follow its Windows link to the gyan.dev
+   builds. Download the **release essentials** build as a `.zip` (Windows 10 can't open `.7z`
+   archives by itself). It needs Windows 10 or later.
+2. Unzip it into a folder you will keep, such as `C:\ffmpeg`. Don't leave it in Downloads, where a
+   clean-up can delete it. The archive normally unpacks into a versioned subfolder, so the program
+   ends up at a path like `C:\ffmpeg\ffmpeg-<version>-essentials_build\bin\ffmpeg.exe` rather than
+   directly under `C:\ffmpeg\bin` — check the actual folder name on your disk and use that.
+3. Add that `bin` folder to your path: open the Start menu, search for **Edit the system
+   environment variables**, choose **Environment Variables…**, select **Path** under User
+   variables, choose **Edit**, then **New**, and type the `bin` folder's full path. Press OK in
+   each window.
+   *Or* skip the path and create a user variable named `ANICRAFT_FFMPEG` whose value is the full
+   path of `ffmpeg.exe` inside that versioned subfolder.
+4. Close AniCraft and open it again. Windows reads the path when a program starts, so a window
+   that was already open won't see the change.
+5. Check it (see [Check that it works](#check-that-it-works)).
+
+##### macOS
+
+* **Homebrew:** run `brew install ffmpeg` in Terminal. Homebrew puts it in `/opt/homebrew/bin` on
+  Apple silicon and `/usr/local/bin` on Intel Macs.
+* **A static build** from a source you trust, such as a link on the ffmpeg.org download page.
+  Put it somewhere you keep, such as `~/bin/ffmpeg`, and make it executable.
+
+An app opened from the Dock or Finder doesn't read your Terminal's path, so AniCraft often can't
+find Homebrew's ffmpeg that way. Set `ANICRAFT_FFMPEG` to the full path instead. To set it for the
+apps you open from now until you log out, run this in Terminal, with your own path:
+
+    launchctl setenv ANICRAFT_FFMPEG /opt/homebrew/bin/ffmpeg
+
+Then quit AniCraft and open it again. The setting lasts until you log out or restart your Mac, so
+run the line again after that.
+
+If macOS says a downloaded ffmpeg can't be opened because its developer can't be checked, open
+**System Settings › Privacy & Security**, find the message about ffmpeg there, and choose
+**Open Anyway**. Do this only for a build you downloaded from a source you trust.
+
+Then check it (see [Check that it works](#check-that-it-works)).
+
+##### Linux
+
+Install ffmpeg with your distribution's package manager, so that it is on your path:
+
+* **Debian and Ubuntu:** `sudo apt install ffmpeg`
+* **Fedora:** the default `ffmpeg-free` package leaves out the patent-encumbered codecs. Add
+  RPM Fusion Free (from rpmfusion.org, with its setup instructions), then run
+  `sudo dnf swap ffmpeg-free ffmpeg --allowerasing`.
+* **Arch Linux:** `sudo pacman -S ffmpeg`
+
+The `.deb`, `.rpm`, AppImage and `.tar.gz` builds of AniCraft use the ffmpeg on your path.
+
+**The Flatpak is the exception.** Video export from the Flatpak build is still being verified: it
+runs in a sandbox, which may prevent it from starting an ffmpeg installed on your computer, and no
+ffmpeg binary is included inside the Flatpak itself. Do not rely on MP4 or WebM export from the
+Flatpak yet. Use one of the other packages for video, or export a GIF, animated PNG or WebP, or a
+PNG sequence from the Flatpak.
+
+Then check it (see [Check that it works](#check-that-it-works)).
+
+##### FreeBSD
+
+Install the package with `sudo pkg install ffmpeg`. Then check it (see
+[Check that it works](#check-that-it-works)).
+
+##### Check that it works
+
+The commands below run the `ffmpeg` on your path. If you set `ANICRAFT_FFMPEG` instead, they would
+check a different copy (or none), so run the configured executable itself: replace `ffmpeg` in both
+commands with the full path you set. On macOS and Linux that is the quoted path, such as
+`"/opt/homebrew/bin/ffmpeg" -version`. In PowerShell on Windows a quoted path needs the call
+operator in front of it, such as `& "C:\ffmpeg\ffmpeg-<version>-essentials_build\bin\ffmpeg.exe"
+-version`, with your actual folder name.
+
+1. Open a **new** terminal window (the old one keeps the path it started with) and run:
+
+       ffmpeg -version
+
+   It prints the version and its build settings. That only proves an ffmpeg binary runs; it says
+   nothing about which encoders the build includes, which is the next check. If it says
+   `command not found`, your path doesn't include ffmpeg yet: fix the path for your system, open a
+   new terminal, or set `ANICRAFT_FFMPEG` to the full path.
+2. Check for the encoders each format needs. On macOS and Linux:
+
+       ffmpeg -hide_banner -encoders | grep -E 'libvpx-vp9|libopus|libx264| aac '
+
+   On Windows, use `ffmpeg -hide_banner -encoders | findstr "libvpx-vp9 libopus libx264 aac"`.
+   WebM needs `libvpx-vp9`, plus `libopus` if your animation has sound. MP4 needs `libx264`, plus
+   `aac` if your animation has sound. A missing line means this ffmpeg lacks that encoder: use the
+   other format if its encoders are present, or install a build that includes the missing one.
+3. In AniCraft, choose **File › Export › Export Video…**. In the save window, name the file ending
+   in `.webm` (the default) or `.mp4`. A check passing in a terminal does not by itself guarantee
+   AniCraft launched from the desktop sees the same path or the same ffmpeg; if export still can't
+   find it, quit and reopen AniCraft, or set `ANICRAFT_FFMPEG` as above.
+
+If an export fails, AniCraft shows what ffmpeg said. A message about an unknown encoder, such as
+`Unknown encoder 'libx264'`, means this ffmpeg lacks an encoder the chosen format needs: check the
+list above, use the other format if its encoders are present, or install a build that includes the
+missing one. The [troubleshooting page](troubleshooting-and-faq.md#video-export-doesnt-work) lists
+the other causes.
 
 ### Sprite sheet
 
