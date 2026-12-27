@@ -428,8 +428,10 @@ mod tests {
                 let label = tr!("{tool} tool", tool = crate::i18n::t(tool.label()));
                 bounds(&with_key(&label, app.keymap.primary(crate::keymap::tool_id(tool))))
             };
+            // Grouped tools expose only their slot's face until the flyout opens, so
+            // measure the first three slots: Selection, Transform and Lasso.
             let first = tool(crate::app::Tool::Select);
-            let second = tool(crate::app::Tool::Subselect);
+            let second = tool(crate::app::Tool::Transform);
             let third = tool(crate::app::Tool::Lasso);
             assert_eq!(first.y0, second.y0);
             assert!(first.x0 < second.x0);
