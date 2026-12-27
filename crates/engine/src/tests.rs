@@ -1839,6 +1839,508 @@ fn ink_bottle_strokes_the_clicked_shape() {
 }
 
 #[test]
+fn ink_bottle_on_raw_fill_restyles_its_outline_without_adding_one() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 100, "h": 80, "fill": "#ff0000", "stroke": "#000000", "stroke_width": 2, "object": false}));
+    assert_eq!(shapes_on_layer(&s).len(), 5, "one fill and four sides");
+    let r = run(&mut s, "paint.ink", json!({"x": 50, "y": 40, "color": "#123456", "width": 4}));
+    let all = shapes_on_layer(&s);
+    assert_eq!(all.len(), 5, "no element added");
+    let fills: Vec<_> = all.iter().filter(|(_, f, _)| f.is_some()).collect();
+    let lines: Vec<_> = all.iter().filter(|(_, f, _)| f.is_none()).collect();
+    assert_eq!((fills.len(), lines.len()), (1, 4));
+    assert!(fills[0].2.is_none(), "the fill element has no stroke of its own");
+    assert!(lines.iter().all(|(_, _, st)| st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0x123456) && st.width == 4.0)));
+    assert!(r["element"].is_u64());
+    assert_eq!(r["elements"].as_array().map(Vec::len), Some(4));
+    // Clicking one line still restyles only that line.
+    let one = run(&mut s, "paint.ink", json!({"x": 50, "y": 0, "color": "#00ff00", "width": 6}));
+    assert!(one["element"].is_u64() && one["elements"].is_null());
+    let green = shapes_on_layer(&s).iter().filter(|(_, f, st)| f.is_none() && st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0x00ff00) && st.width == 6.0)).count();
+    assert_eq!(green, 1);
+    // One undo restores the single-line edit; another restores the original black outline.
+    run(&mut s, "edit.undo", json!({}));
+    assert!(shapes_on_layer(&s).iter().filter(|(_, f, _)| f.is_none()).all(|(_, _, st)| st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0x123456) && st.width == 4.0)));
+    run(&mut s, "edit.undo", json!({}));
+    let restored = shapes_on_layer(&s);
+    assert_eq!(restored.len(), 5);
+    assert!(restored.iter().filter(|(_, f, _)| f.is_some()).all(|(_, _, st)| st.is_none()));
+    assert!(restored.iter().filter(|(_, f, _)| f.is_none()).all(|(_, _, st)| st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0x000000) && st.width == 2.0)));
+}
+
+#[test]
+fn ink_bottle_on_raw_fill_without_lines_adds_an_outline() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 100, "h": 80, "fill": "#ff0000", "stroke": null, "object": false}));
+    assert_eq!(shapes_on_layer(&s).len(), 1);
+    run(&mut s, "paint.ink", json!({"x": 50, "y": 40, "color": "#123456", "width": 4}));
+    let all = shapes_on_layer(&s);
+    let fills: Vec<_> = all.iter().filter(|(_, f, _)| f.is_some()).collect();
+    let lines: Vec<_> = all.iter().filter(|(_, f, _)| f.is_none()).collect();
+    assert_eq!((fills.len(), lines.len()), (1, 4), "raw outline added on top of bare fill");
+    assert!(fills[0].2.is_none(), "fill stays bare");
+    assert!(lines.iter().all(|(_, _, st)| st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0x123456) && st.width == 4.0)));
+    // Inking again restyles those lines without adding more.
+    run(&mut s, "paint.ink", json!({"x": 50, "y": 40, "color": "#00aa00", "width": 2}));
+    assert_eq!(shapes_on_layer(&s).len(), 5);
+    assert!(shapes_on_layer(&s).iter().filter(|(_, f, _)| f.is_none()).all(|(_, _, st)| st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0x00aa00) && st.width == 2.0)));
+    // Undo takes each step back cleanly.
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(shapes_on_layer(&s).len(), 1);
+    assert!(shapes_on_layer(&s)[0].2.is_none());
+    // Partial outline: delete one side of a stroked raw rect, then ink inside the fill.
+    run(&mut s, "draw.rect", json!({"x": 200, "y": 0, "w": 100, "h": 80, "fill": "#0000ff", "stroke": "#000000", "stroke_width": 2, "object": false}));
+    run(&mut s, "edit.deselect", json!({}));
+    run(&mut s, "element.pick", json!({"x": 250, "y": 0}));
+    run(&mut s, "edit.delete", json!({}));
+    let before = shapes_on_layer(&s).len();
+    assert_eq!(before, 5, "first bare fill + second bare fill + 3 remaining sides");
+    run(&mut s, "paint.ink", json!({"x": 250, "y": 40, "color": "#ff00ff", "width": 5}));
+    let after = shapes_on_layer(&s);
+    assert_eq!(after.len(), 6, "the missing side was added as raw line work");
+    assert!(after.iter().filter(|(_, f, _)| f.is_some()).all(|(_, _, st)| st.is_none()), "no fill carries a hidden outline");
+    let magenta = after.iter().filter(|(_, f, st)| f.is_none() && st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0xff00ff) && st.width == 5.0)).count();
+    assert_eq!(magenta, 4, "all four sides carry the new stroke");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(shapes_on_layer(&s).len(), before);
+}
+
+#[test]
+fn ink_bottle_on_adjacent_raw_shapes_changes_only_the_clicked_outline() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 100, "h": 100, "fill": "#ff0000", "stroke": "#000000", "stroke_width": 2, "object": false}));
+    run(&mut s, "draw.rect", json!({"x": 100, "y": 0, "w": 100, "h": 100, "fill": "#0000ff", "stroke": "#000000", "stroke_width": 2, "object": false}));
+    // A whisker touching the left fill only at one point.
+    run(&mut s, "draw.line", json!({"x0": -40, "y0": 50, "x1": 0, "y1": 50, "stroke": "#000000", "stroke_width": 2, "object": false}));
+    let before = shapes_on_layer(&s).len();
+    run(&mut s, "paint.ink", json!({"x": 50, "y": 50, "color": "#00aa00", "width": 5}));
+    let all = shapes_on_layer(&s);
+    assert_eq!(all.len(), before, "no element added");
+    assert!(all.iter().filter(|(_, f, _)| f.is_some()).all(|(_, _, st)| st.is_none()), "neither fill carries a stroke");
+    let stroke_at = |s: &Session, x: f32, y: f32| {
+        let (_, id) = s.hit_test(anicraft_geom::Vec2::new(x, y), 2.0).unwrap_or_else(|| panic!("nothing at ({x}, {y})"));
+        let el = s.visible_elements().into_iter().find(|e| e.id == id).unwrap();
+        let ElementKind::Shape(sh) = &el.kind else { panic!() };
+        sh.stroke.clone().unwrap()
+    };
+    let green = (anicraft_doc::Rgba::hex(0x00aa00), 5.0);
+    let black = (anicraft_doc::Rgba::hex(0x000000), 2.0);
+    // Left fill's outline (including the shared edge at x = 100) changed.
+    for (x, y) in [(50.0, 0.0), (50.0, 100.0), (0.0, 25.0), (0.0, 75.0), (100.0, 50.0)] {
+        let st = stroke_at(&s, x, y);
+        assert_eq!((st.color, st.width), green, "expected green at ({x}, {y})");
+    }
+    // Right fill's other three sides and the whisker stayed black.
+    for (x, y) in [(150.0, 0.0), (200.0, 50.0), (150.0, 100.0), (-20.0, 50.0)] {
+        let st = stroke_at(&s, x, y);
+        assert_eq!((st.color, st.width), black, "expected black at ({x}, {y})");
+    }
+}
+
+#[test]
+fn ink_bottle_on_raw_fill_with_hole_restyles_the_hole_lines() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 200, "h": 200, "fill": "#ff0000", "stroke": "#000000", "stroke_width": 2, "object": false}));
+    run(&mut s, "draw.rect", json!({"x": 50, "y": 50, "w": 100, "h": 100, "fill": "#0000ff", "stroke": "#000000", "stroke_width": 2, "object": false}));
+    // Delete the inner blue fill, leaving a hole with its four black lines.
+    run(&mut s, "edit.deselect", json!({}));
+    run(&mut s, "element.pick", json!({"x": 100, "y": 100}));
+    run(&mut s, "edit.delete", json!({}));
+    assert_eq!(shapes_on_layer(&s).len(), 9, "one fill with a hole + 4 outer + 4 inner lines");
+    run(&mut s, "paint.ink", json!({"x": 25, "y": 25, "color": "#6600cc", "width": 6}));
+    let all = shapes_on_layer(&s);
+    assert_eq!(all.len(), 9, "no element added");
+    assert!(all.iter().filter(|(_, f, _)| f.is_some()).all(|(_, _, st)| st.is_none()), "fill stays bare");
+    let lines: Vec<_> = all.iter().filter(|(_, f, _)| f.is_none()).collect();
+    assert_eq!(lines.len(), 8);
+    assert!(lines.iter().all(|(_, _, st)| st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0x6600cc) && st.width == 6.0)), "outer and hole lines all changed");
+}
+
+#[test]
+fn ink_bottle_restyles_a_line_past_the_outline_as_a_whole() {
+    // A raw line along the top side that runs 40 units past the top-left corner: its tail lies
+    // outside the contour. The line is one element, so the Ink Bottle restyles all of it (#1042).
+    let mut s = Session::new(anicraft_doc::Document::default());
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 100, "h": 80, "fill": "#ff0000", "stroke": null, "object": false}));
+    let fill = s.visible_elements().iter().find(|e| matches!(&e.kind, ElementKind::Shape(sh) if sh.fill.is_some())).map(|e| e.id).expect("a fill");
+    push_shape(&mut s, line_path((-40.0, 0.0), (100.0, 0.0)), None, black(2.0), anicraft_geom::Affine::IDENTITY, true);
+    let before = ink_state(&s);
+    let stroke = anicraft_doc::Stroke::new(anicraft_doc::Rgba::hex(0x123456), 4.0);
+    // The tail line is tested against the fill's four sides, so a budget of three refuses, changing nothing.
+    assert!(crate::cmds_paint::ink_raw_fill_within(&mut s, fill, stroke, 3, usize::MAX, usize::MAX).is_err());
+    assert_eq!(ink_state(&s), before, "refused before any change, tail included");
+    run(&mut s, "paint.ink", json!({"x": 50, "y": 40, "color": "#123456", "width": 4}));
+    let stroke_at = |s: &Session, x: f32, y: f32| {
+        let (_, id) = s.hit_test(anicraft_geom::Vec2::new(x, y), 2.0).unwrap_or_else(|| panic!("nothing at ({x}, {y})"));
+        let el = s.visible_elements().into_iter().find(|e| e.id == id).unwrap();
+        let ElementKind::Shape(sh) = &el.kind else { panic!() };
+        sh.stroke.clone().unwrap()
+    };
+    // The tail outside the contour takes the new stroke, as the part on the outline does.
+    for (x, y) in [(-38.0, 0.0), (-20.0, 0.0), (50.0, 0.0)] {
+        let st = stroke_at(&s, x, y);
+        assert_eq!((st.color, st.width), (anicraft_doc::Rgba::hex(0x123456), 4.0), "expected the new stroke at ({x}, {y})");
+    }
+    // The fill stays bare.
+    assert!(shapes_on_layer(&s).iter().filter(|(_, f, _)| f.is_some()).all(|(_, _, st)| st.is_none()));
+}
+
+/// A closed raw outline (or fill) of the rectangle `x0..x1` by `y0..y1`, in its own space.
+fn rect_path(x0: f32, y0: f32, x1: f32, y1: f32) -> anicraft_geom::Path {
+    let mut p = anicraft_geom::Path::new();
+    p.move_to(anicraft_geom::Vec2::new(x0, y0)).line_to(anicraft_geom::Vec2::new(x1, y0)).line_to(anicraft_geom::Vec2::new(x1, y1)).line_to(anicraft_geom::Vec2::new(x0, y1)).close();
+    p
+}
+
+/// A straight raw line from `a` to `b`.
+fn line_path(a: (f32, f32), b: (f32, f32)) -> anicraft_geom::Path {
+    let mut p = anicraft_geom::Path::new();
+    p.move_to(anicraft_geom::Vec2::new(a.0, a.1)).line_to(anicraft_geom::Vec2::new(b.0, b.1));
+    p
+}
+
+/// Puts a shape on the active keyframe as it is, without merging it with anything.
+fn push_shape(s: &mut Session, path: anicraft_geom::Path, fill: Option<anicraft_doc::Paint>, stroke: Option<anicraft_doc::Stroke>, transform: anicraft_geom::Affine, merge: bool) -> anicraft_doc::ElementId {
+    let id = anicraft_doc::ElementId(s.doc.alloc_id());
+    let shape = anicraft_doc::Shape { path: std::sync::Arc::new(path), fill, stroke, fill_rule: Default::default(), merge, warp: None, primitive: None };
+    let el = anicraft_doc::Element { id, name: String::new(), transform, color: anicraft_doc::ColorEffect::default(), kind: ElementKind::Shape(shape) };
+    s.editable_keyframe().unwrap().elements.push(std::sync::Arc::new(el));
+    id
+}
+
+fn red() -> Option<anicraft_doc::Paint> {
+    Some(anicraft_doc::Paint::Solid(anicraft_doc::Rgba::hex(0xff0000)))
+}
+
+fn black(width: f32) -> Option<anicraft_doc::Stroke> {
+    Some(anicraft_doc::Stroke::new(anicraft_doc::Rgba::hex(0), width))
+}
+
+fn order(s: &Session) -> Vec<u64> {
+    s.visible_elements().iter().map(|e| e.id.0).collect()
+}
+
+#[test]
+fn ink_bottle_refuses_an_outline_it_cannot_finish_before_changing_anything() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 100, "h": 80, "fill": "#ff0000", "stroke": "#000000", "stroke_width": 2, "object": false}));
+    let fill = s.visible_elements().iter().find(|e| matches!(&e.kind, ElementKind::Shape(sh) if sh.fill.is_some())).map(|e| e.id).expect("a fill");
+    let before = shapes_on_layer(&s);
+    let stroke = anicraft_doc::Stroke::new(anicraft_doc::Rgba::hex(0x123456), 4.0);
+    // Four sides make sixteen segment pairs; a budget of three cannot finish, so nothing moves.
+    assert!(crate::cmds_paint::ink_raw_fill_within(&mut s, fill, stroke.clone(), 3, usize::MAX, usize::MAX).is_err());
+    assert_eq!(shapes_on_layer(&s), before, "refused before any change");
+    // The same outline with room to finish is restyled.
+    assert!(crate::cmds_paint::ink_raw_fill_within(&mut s, fill, stroke, 16, usize::MAX, usize::MAX).is_ok());
+    assert!(shapes_on_layer(&s).iter().filter(|(_, f, _)| f.is_none()).all(|(_, _, st)| st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0x123456))));
+}
+
+/// What an Ink Bottle refusal must leave as it was: the stacking, the strokes, the selection and
+/// the undo history.
+type ShapeRow = (u64, Option<anicraft_doc::Paint>, Option<anicraft_doc::Stroke>);
+type InkState = (Vec<u64>, Vec<ShapeRow>, crate::selection::Selection, usize);
+
+fn ink_state(s: &Session) -> InkState {
+    (order(s), shapes_on_layer(s), s.selection.clone(), s.history_len())
+}
+
+/// Inks `fill` with the preflight limited to `preflight` (discovery isn't limited), expecting a
+/// refusal that leaves everything as it was.
+fn assert_preflight_refuses(s: &mut Session, fill: anicraft_doc::ElementId, preflight: usize) {
+    let before = ink_state(s);
+    let stroke = anicraft_doc::Stroke::new(anicraft_doc::Rgba::hex(0x123456), 4.0);
+    let err = crate::cmds_paint::ink_raw_fill_within(s, fill, stroke, usize::MAX, preflight, usize::MAX).expect_err("the preflight refuses");
+    assert!(err.to_string().contains("too busy"), "refused by the preflight: {err}");
+    assert_eq!(ink_state(s), before, "order, strokes, selection and history unchanged");
+}
+
+/// Whether the same ink goes through with the preflight limited to `preflight`.
+fn preflight_passes(s: &mut Session, fill: anicraft_doc::ElementId, preflight: usize) -> bool {
+    let stroke = anicraft_doc::Stroke::new(anicraft_doc::Rgba::hex(0x123456), 4.0);
+    crate::cmds_paint::ink_raw_fill_within(s, fill, stroke, usize::MAX, preflight, usize::MAX).is_ok()
+}
+
+#[test]
+fn ink_bottle_refuses_a_costly_selection_scan_before_changing_anything() {
+    // A fill with half its top side drawn, and a line of 1000 commands far away from it.
+    let drawing = |selected: bool| {
+        let mut s = Session::new(anicraft_doc::Document::default());
+        let fill = push_shape(&mut s, rect_path(0.0, 0.0, 100.0, 80.0), red(), None, anicraft_geom::Affine::IDENTITY, true);
+        push_shape(&mut s, line_path((0.0, 0.0), (50.0, 0.0)), None, black(2.0), anicraft_geom::Affine::IDENTITY, true);
+        let mut long = anicraft_geom::Path::new();
+        long.move_to(anicraft_geom::Vec2::new(500.0, 500.0));
+        for i in 1..1000 {
+            long.line_to(anicraft_geom::Vec2::new(500.0 + i as f32, 500.0 + (i % 2) as f32));
+        }
+        let long = push_shape(&mut s, long, None, black(2.0), anicraft_geom::Affine::IDENTITY, true);
+        if selected {
+            let layer = s.layer;
+            s.selection.extend_on(layer, [long]);
+        }
+        (s, fill)
+    };
+    // Finding every shape's reach scans the long line once; looking for a selected line at the
+    // two ends of the missing outline scans it twice more. 1500 covers the first alone.
+    let (mut s, fill) = drawing(false);
+    assert!(preflight_passes(&mut s, fill, 1500), "nothing selected: only the reach scan is charged");
+    let (mut s, fill) = drawing(true);
+    assert_preflight_refuses(&mut s, fill, 1500);
+    assert!(preflight_passes(&mut s, fill, 3500), "the same ink goes through with room");
+    // The reach scan is charged by the commands it reads.
+    let (mut s, fill) = drawing(false);
+    assert_preflight_refuses(&mut s, fill, 500);
+}
+
+#[test]
+fn ink_bottle_refuses_a_costly_reach_closure_before_changing_anything() {
+    // A fill, a line over its top side that runs on to the right, and twelve links leading away
+    // from that line's end, each reaching only the one before it. Nothing is selected.
+    let drawing = |between: bool| {
+        let mut s = Session::new(anicraft_doc::Document::default());
+        let id = anicraft_geom::Affine::IDENTITY;
+        let fill = push_shape(&mut s, rect_path(0.0, 0.0, 100.0, 80.0), red(), None, id, true);
+        let top = line_path((0.0, 0.0), (300.0, 0.0));
+        if !between {
+            push_shape(&mut s, top.clone(), None, black(2.0), id, true);
+        }
+        for i in 0..12 {
+            let x = 290.0 + 100.0 * i as f32;
+            push_shape(&mut s, line_path((x, -5.0), (x + 110.0, 5.0)), None, black(2.0), id, true);
+        }
+        if between {
+            push_shape(&mut s, top, None, black(2.0), id, true);
+        }
+        (s, fill)
+    };
+    // With the links above both, none lies between the merged shapes and there is no closure.
+    let (mut s, fill) = drawing(false);
+    assert!(preflight_passes(&mut s, fill, 100), "the scans alone fit in 100");
+    // Between them, each pass takes in one more link: about 1400 for the passes and 440 for the
+    // reaches compared. The scans and the stacking check come to about 230, so 1750 is refused
+    // only while the passes and the comparisons are both charged.
+    let (mut s, fill) = drawing(true);
+    assert_preflight_refuses(&mut s, fill, 1750);
+    assert!(preflight_passes(&mut s, fill, 2500), "the same ink goes through with room");
+}
+
+#[test]
+fn ink_bottle_checks_a_dash_only_on_what_it_strokes() {
+    let dash = json!({"color": "#123456", "width": 4, "dash": [9000, 9000]});
+    let at = |x: f32, y: f32| {
+        let mut p = dash.clone();
+        p["x"] = json!(x);
+        p["y"] = json!(y);
+        p
+    };
+    let half = anicraft_geom::Affine::scale(0.5, 0.5);
+    // A half-scale raw fill can't store that dash, but its outline is new line work that can.
+    let mut s = Session::new(anicraft_doc::Document::default());
+    push_shape(&mut s, rect_path(0.0, 0.0, 200.0, 160.0), red(), None, half, true);
+    s.execute("paint.ink", &at(50.0, 40.0)).expect("the new outline stores the dash");
+    let lines: Vec<_> = shapes_on_layer(&s).into_iter().filter(|(_, f, _)| f.is_none()).collect();
+    assert!(!lines.is_empty() && lines.iter().all(|(_, _, st)| st.as_ref().is_some_and(|st| st.style.dash == anicraft_doc::Dash::dashed(9000.0, 9000.0))));
+    // A half-scale drawing object is stroked itself: refused rather than shortened.
+    let mut s = Session::new(anicraft_doc::Document::default());
+    push_shape(&mut s, rect_path(0.0, 0.0, 200.0, 160.0), red(), None, half, false);
+    let before = ink_state(&s);
+    let err = s.execute("paint.ink", &at(50.0, 40.0)).expect_err("the dash would be shortened");
+    assert!(err.to_string().contains("too long"), "{err}");
+    assert_eq!(ink_state(&s), before);
+}
+
+#[test]
+fn ink_bottle_refuses_a_dash_the_scaled_line_would_clamp_before_changing_anything() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    let fill = push_shape(&mut s, rect_path(0.0, 0.0, 100.0, 80.0), red(), None, anicraft_geom::Affine::IDENTITY, true);
+    // The top side at half scale: a dash of 9000 stage units is stored as 18000 there, past the
+    // longest stored dash, so the line would draw shorter dashes than asked.
+    push_shape(&mut s, line_path((0.0, 0.0), (100.0, 0.0)), None, black(2.0), anicraft_geom::Affine::scale(0.5, 0.5), true);
+    let before = ink_state(&s);
+    let dashed = |on: f32| {
+        let mut st = anicraft_doc::Stroke::new(anicraft_doc::Rgba::hex(0x123456), 4.0);
+        st.style.dash = anicraft_doc::Dash::dashed(on, on);
+        st
+    };
+    let err =
+        crate::cmds_paint::ink_raw_fill_within(&mut s, fill, dashed(9000.0), usize::MAX, usize::MAX, usize::MAX).expect_err("the dash would clamp");
+    assert!(err.to_string().contains("too long"), "{err}");
+    assert_eq!(ink_state(&s), before, "refused before any change");
+    // A dash that fits the stored range at that scale is restyled.
+    assert!(crate::cmds_paint::ink_raw_fill_within(&mut s, fill, dashed(4000.0), usize::MAX, usize::MAX, usize::MAX).is_ok());
+}
+
+/// A red raw fill of a 100 by 80 rectangle with its four sides drawn as lines (a complete
+/// outline), and `far` more lines a long way off that the outline has to be looked for past.
+fn walled_fill(far: usize) -> (Session, anicraft_doc::ElementId) {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    let id = anicraft_geom::Affine::IDENTITY;
+    let fill = push_shape(&mut s, rect_path(0.0, 0.0, 100.0, 80.0), red(), None, id, true);
+    for (a, b) in [((0.0, 0.0), (100.0, 0.0)), ((100.0, 0.0), (100.0, 80.0)), ((100.0, 80.0), (0.0, 80.0)), ((0.0, 80.0), (0.0, 0.0))] {
+        push_shape(&mut s, line_path(a, b), None, black(2.0), id, true);
+    }
+    for i in 0..far {
+        let x = 1000.0 + 10.0 * i as f32;
+        push_shape(&mut s, line_path((x, 1000.0), (x + 5.0, 1000.0)), None, black(2.0), id, true);
+    }
+    (s, fill)
+}
+
+/// Inks the fill of [`walled_fill`] with the lookup budget `scan` (pairs and merge unlimited).
+fn ink_with_scan(s: &mut Session, fill: anicraft_doc::ElementId, scan: usize) -> crate::Result<serde_json::Value> {
+    let stroke = anicraft_doc::Stroke::new(anicraft_doc::Rgba::hex(0x123456), 4.0);
+    crate::cmds_paint::ink_raw_fill_within(s, fill, stroke, usize::MAX, usize::MAX, scan)
+}
+
+/// The least lookup budget that lets [`walled_fill`]`(far)` through, found by bisection so the
+/// test follows the meter rather than a figure chosen in advance.
+fn least_scan(far: usize) -> usize {
+    let (mut lo, mut hi) = (0usize, 1usize << 20);
+    let (mut s, fill) = walled_fill(far);
+    assert!(ink_with_scan(&mut s, fill, hi).is_ok());
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        let (mut s, fill) = walled_fill(far);
+        if ink_with_scan(&mut s, fill, mid).is_ok() { hi = mid } else { lo = mid }
+    }
+    hi
+}
+
+#[test]
+fn ink_bottle_refuses_a_lookup_past_its_bound_before_changing_anything() {
+    let least = least_scan(40);
+    // Just short of the bound: refused, and the artwork, selection and history are as they were.
+    let (mut s, fill) = walled_fill(40);
+    let before = ink_state(&s);
+    let err = ink_with_scan(&mut s, fill, least - 1).expect_err("the lookups refuse");
+    assert!(err.to_string().contains("too busy"), "refused by the lookups: {err}");
+    assert_eq!(ink_state(&s), before, "refused before any change");
+    // At the bound it goes through.
+    let (mut s, fill) = walled_fill(40);
+    assert!(ink_with_scan(&mut s, fill, least).is_ok(), "the bound is enough");
+    // The lookups over the drawing are charged: more lines to read need a bigger budget.
+    assert!(least > least_scan(0), "the far lines are read, so they cost budget");
+}
+
+#[test]
+fn ink_bottle_authors_a_complete_outline_the_same_way_each_time() {
+    let run = || {
+        let (mut s, fill) = walled_fill(40);
+        let out = ink_with_scan(&mut s, fill, usize::MAX).expect("the complete outline is within the bound");
+        (out, ink_state(&s))
+    };
+    let first = run();
+    let outline = first.0["elements"].as_array().map_or(0, |a| a.len());
+    assert!(outline > 1, "the four sides are named: {}", first.0);
+    assert_eq!(run(), first, "the same output and the same drawing on every run");
+}
+
+#[test]
+fn ink_bottle_will_not_lift_an_outline_over_a_drawing_object() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    // Bottom to top: the fill, a drawing object far off, then a line touching the fill's top side.
+    let fill = push_shape(&mut s, rect_path(0.0, 0.0, 100.0, 80.0), red(), None, anicraft_geom::Affine::IDENTITY, true);
+    push_shape(&mut s, rect_path(300.0, 0.0, 340.0, 40.0), red(), None, anicraft_geom::Affine::IDENTITY, false);
+    push_shape(&mut s, line_path((0.0, 0.0), (50.0, 0.0)), None, black(2.0), anicraft_geom::Affine::IDENTITY, true);
+    let (order_before, shapes_before) = (order(&s), shapes_on_layer(&s));
+    assert_eq!(order_before[0], fill.0);
+    // Merging would drop the line below the object; the Ink Bottle refuses and changes nothing.
+    assert!(s.execute("paint.ink", &json!({"x": 50, "y": 40, "color": "#123456", "width": 4})).is_err());
+    assert_eq!(order(&s), order_before, "stacking kept");
+    assert_eq!(shapes_on_layer(&s), shapes_before, "no stroke changed");
+}
+
+#[test]
+fn ink_bottle_on_an_outline_below_an_object_keeps_the_object_on_top_and_undoes_in_one_step() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    push_shape(&mut s, rect_path(0.0, 0.0, 100.0, 80.0), red(), None, anicraft_geom::Affine::IDENTITY, true);
+    push_shape(&mut s, line_path((0.0, 0.0), (50.0, 0.0)), None, black(2.0), anicraft_geom::Affine::IDENTITY, true);
+    let object = push_shape(&mut s, rect_path(300.0, 0.0, 340.0, 40.0), red(), None, anicraft_geom::Affine::IDENTITY, false);
+    let (order_before, shapes_before) = (order(&s), shapes_on_layer(&s));
+    run(&mut s, "paint.ink", json!({"x": 50, "y": 40, "color": "#123456", "width": 4}));
+    assert_eq!(order(&s).last(), Some(&object.0), "the object stays on top");
+    assert!(shapes_on_layer(&s).iter().filter(|(_, f, _)| f.is_none()).all(|(_, _, st)| st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0x123456))));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(order(&s), order_before, "one undo step restores the stacking");
+    assert_eq!(shapes_on_layer(&s), shapes_before);
+}
+
+#[test]
+fn ink_bottle_keeps_the_selection_of_a_line_it_joins() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    push_shape(&mut s, rect_path(0.0, 0.0, 100.0, 80.0), red(), None, anicraft_geom::Affine::IDENTITY, true);
+    let line = push_shape(&mut s, line_path((0.0, 0.0), (50.0, 0.0)), None, black(2.0), anicraft_geom::Affine::IDENTITY, true);
+    let layer = s.layer;
+    s.selection.extend_on(layer, [line]);
+    run(&mut s, "paint.ink", json!({"x": 50, "y": 40, "color": "#123456", "width": 4}));
+    // The new stretch joins the selected top side into one run, which stays selected.
+    let (hit_layer, hit) = s.hit_test(anicraft_geom::Vec2::new(25.0, 0.0), 2.0).expect("the top side");
+    assert!(s.selection.contains(hit_layer, hit), "the joined run stays selected");
+}
+
+#[test]
+fn ink_bottle_gives_scaled_lines_and_objects_their_local_width() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    // A raw rectangle drawn at half size and scaled twofold: its fill and four sides.
+    let scale = anicraft_geom::Affine::scale(2.0, 2.0);
+    push_shape(&mut s, rect_path(0.0, 0.0, 50.0, 40.0), red(), None, scale, true);
+    for (a, b) in [((0.0, 0.0), (50.0, 0.0)), ((50.0, 0.0), (50.0, 40.0)), ((50.0, 40.0), (0.0, 40.0)), ((0.0, 40.0), (0.0, 0.0))] {
+        push_shape(&mut s, line_path(a, b), None, black(2.0), scale, true);
+    }
+    run(&mut s, "paint.ink", json!({"x": 50, "y": 40, "color": "#123456", "width": 4}));
+    // Local width times the scale is what draws: the requested 4 on every side.
+    let lines: Vec<_> = s.visible_elements().iter().filter_map(|e| match &e.kind {
+        ElementKind::Shape(sh) if sh.fill.is_none() => sh.stroke.clone(),
+        _ => None,
+    }).collect();
+    assert_eq!(lines.len(), 4);
+    assert!(lines.iter().all(|st| st.width * 2.0 == 4.0), "drawn widths: {:?}", lines.iter().map(|st| st.width * 2.0).collect::<Vec<_>>());
+    // A drawing object at the same scale gets its local width too.
+    let obj = push_shape(&mut s, rect_path(150.0, 0.0, 190.0, 40.0), red(), None, scale, false);
+    run(&mut s, "paint.ink", json!({"x": 340.0, "y": 40.0, "color": "#654321", "width": 4}));
+    let st = s.visible_elements().iter().find(|e| e.id == obj).and_then(|e| match &e.kind {
+        ElementKind::Shape(sh) => sh.stroke.clone(),
+        _ => None,
+    });
+    assert!(st.is_some_and(|st| st.width * 2.0 == 4.0));
+}
+
+#[test]
+fn ink_bottle_on_drawing_object_restyles_it_in_place() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    let created = run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 60, "h": 60, "fill": "#ff0000", "stroke": "#000000", "stroke_width": 2, "object": true}));
+    let id = created["element"].as_u64().unwrap();
+    let r = run(&mut s, "paint.ink", json!({"x": 30, "y": 30, "color": "#123456", "width": 4}));
+    assert_eq!(r["element"].as_u64(), Some(id));
+    assert!(r["elements"].is_null());
+    let all = shapes_on_layer(&s);
+    assert_eq!(all.len(), 1);
+    let st = all[0].2.clone().expect("stroked");
+    assert_eq!((st.color, st.width), (anicraft_doc::Rgba::hex(0x123456), 4.0));
+}
+
+#[test]
+fn ink_bottle_on_curved_raw_fill_restyles_and_outlines_smooth_loops() {
+    let mut s = Session::new(anicraft_doc::Document::default());
+    // Stroked raw ellipse: 1 fill + 1 closed curved stroke loop.
+    run(&mut s, "draw.ellipse", json!({"x": 0, "y": 0, "w": 80, "h": 60, "fill": "#ff0000", "stroke": "#000000", "stroke_width": 2, "object": false}));
+    assert_eq!(shapes_on_layer(&s).len(), 2);
+    let r = run(&mut s, "paint.ink", json!({"x": 40, "y": 30, "color": "#123456", "width": 5}));
+    assert!(r["element"].is_u64() && r["elements"].is_null(), "one stroke element changed: {r}");
+    let all = shapes_on_layer(&s);
+    assert_eq!(all.len(), 2, "no element added");
+    assert!(all.iter().filter(|(_, f, _)| f.is_some()).all(|(_, _, st)| st.is_none()), "fill stays bare");
+    assert!(all.iter().filter(|(_, f, _)| f.is_none()).all(|(_, _, st)| st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0x123456) && st.width == 5.0)));
+    // Bare raw ellipse: gets a single raw curved stroke loop on top.
+    run(&mut s, "draw.ellipse", json!({"x": 120, "y": 0, "w": 80, "h": 60, "fill": "#0000ff", "stroke": null, "object": false}));
+    run(&mut s, "paint.ink", json!({"x": 160, "y": 30, "color": "#00aa00", "width": 3}));
+    let all = shapes_on_layer(&s);
+    assert_eq!(all.len(), 4, "two bare fills + two curved stroke loops");
+    assert!(all.iter().filter(|(_, f, _)| f.is_some()).all(|(_, _, st)| st.is_none()));
+    assert!(all.iter().any(|(_, f, st)| f.is_none() && st.as_ref().is_some_and(|st| st.color == anicraft_doc::Rgba::hex(0x00aa00) && st.width == 3.0)));
+}
+
+#[test]
 fn dragging_keyframes_onto_another_layer() {
     let mut s = Session::default();
     let a = s.layer;

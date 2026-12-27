@@ -464,7 +464,8 @@ options: Don't close gaps, Close small gaps, Close medium gaps or Close large ga
 area is open, the status bar says so instead of flooding the stage.
 
 The **Ink Bottle** (**S**) gives the shape you click the current stroke: its colour, width,
-width profile and line style.
+width profile and line style. On a merge-drawing fill it restyles the lines running along the
+outline, and a line that continues past the outline is restyled as a whole, tail included.
 
 The **Eyedropper** (**I**) picks up a style. Click a **fill** to pick its colour, gradient or
 bitmap; the tool then becomes the Paint Bucket, ready to pour it. Click a **line** to pick its

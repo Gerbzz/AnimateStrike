@@ -588,8 +588,7 @@ impl Path {
                     if cur.points.is_empty() {
                         push_finite(&mut cur.points, last);
                     }
-                    let dd = (last - c1 * 2.0 + p).length();
-                    let n = if chord(&[last, c1, p]) { 1 } else { segments(0.25 * dd, tol) };
+                    let n = if chord(&[last, c1, p]) { 1 } else { quad_segments(last, c1, p, tol) };
                     for i in 1..=n {
                         let t = i as f32 / n as f32;
                         let mt = 1.0 - t;
@@ -603,8 +602,7 @@ impl Path {
                     if cur.points.is_empty() {
                         push_finite(&mut cur.points, last);
                     }
-                    let dd = (last - c1 * 2.0 + c2).length().max((c1 - c2 * 2.0 + p).length());
-                    let n = if chord(&[last, c1, c2, p]) { 1 } else { segments(0.75 * dd, tol) };
+                    let n = if chord(&[last, c1, c2, p]) { 1 } else { cubic_segments(last, c1, c2, p, tol) };
                     for i in 1..=n {
                         let t = i as f32 / n as f32;
                         let mt = 1.0 - t;
@@ -648,10 +646,38 @@ impl Path {
         }
     }
 
+    /// The work [`Path::distance_to_edge`] takes under `m`, found without flattening: one for
+    /// each move, line and close, and for a curve the number of lines it flattens to.
+    pub fn edge_cost(&self, m: &Affine) -> usize {
+        let (mut start, mut last) = (Vec2::ZERO, Vec2::ZERO);
+        let mut cost = 0usize;
+        for c in &self.cmds {
+            let (n, to) = match *c {
+                PathCmd::MoveTo(p) => {
+                    start = m.apply(p);
+                    (1, start)
+                }
+                PathCmd::LineTo(p) => (1, m.apply(p)),
+                PathCmd::QuadTo(c1, p) => {
+                    let p = m.apply(p);
+                    (quad_segments(last, m.apply(c1), p, EDGE_TOLERANCE), p)
+                }
+                PathCmd::CubicTo(c1, c2, p) => {
+                    let p = m.apply(p);
+                    (cubic_segments(last, m.apply(c1), m.apply(c2), p, EDGE_TOLERANCE), p)
+                }
+                PathCmd::Close => (1, start),
+            };
+            cost = cost.saturating_add(n);
+            last = to;
+        }
+        cost
+    }
+
     /// Distance from `p` to the nearest flattened edge (for stroke hit testing).
     pub fn distance_to_edge(&self, p: Vec2, m: &Affine) -> f32 {
         let mut best = f32::INFINITY;
-        for pl in self.flatten(m, 0.25) {
+        for pl in self.flatten(m, EDGE_TOLERANCE) {
             let n = pl.points.len();
             let segs = if pl.closed { n } else { n.saturating_sub(1) };
             for i in 0..segs {
@@ -670,6 +696,19 @@ fn push_finite(v: &mut Vec<Vec2>, p: Vec2) {
     }
 }
 
+/// How closely [`Path::distance_to_edge`] flattens.
+const EDGE_TOLERANCE: f32 = 0.25;
+
+/// How many lines a quadratic flattens to at `tol`.
+fn quad_segments(a: Vec2, c1: Vec2, b: Vec2, tol: f32) -> usize {
+    segments(0.25 * (a - c1 * 2.0 + b).length(), tol)
+}
+
+/// How many lines a cubic flattens to at `tol`.
+fn cubic_segments(a: Vec2, c1: Vec2, c2: Vec2, b: Vec2, tol: f32) -> usize {
+    segments(0.75 * (a - c1 * 2.0 + c2).length().max((c1 - c2 * 2.0 + b).length()), tol)
+}
+
 fn segments(scaled_dd: f32, tol: f32) -> usize {
     let n = (scaled_dd / tol).sqrt().ceil();
     if n.is_finite() && n >= 1.0 { (n as usize).min(MAX_SEGMENTS_PER_CURVE) } else { 1 }
@@ -686,6 +725,22 @@ pub fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The cost of a hit test follows what the path flattens to under the transform, not its
+    /// command count.
+    #[test]
+    fn edge_cost_counts_flattened_curves() {
+        let mut p = Path::new();
+        p.move_to(Vec2::new(0.0, 0.0)).line_to(Vec2::new(10.0, 0.0));
+        p.cubic_to(Vec2::new(10.0, 40.0), Vec2::new(60.0, 40.0), Vec2::new(60.0, 0.0));
+        p.quad_to(Vec2::new(90.0, 50.0), Vec2::new(120.0, 0.0));
+        for m in [Affine::IDENTITY, Affine::scale(50.0, 50.0)] {
+            let points: usize = p.flatten(&m, EDGE_TOLERANCE).iter().map(|pl| pl.points.len()).sum();
+            assert_eq!(p.edge_cost(&m), points);
+        }
+        assert!(p.edge_cost(&Affine::scale(50.0, 50.0)) > 4 * p.edge_cost(&Affine::IDENTITY));
+        assert_eq!(Path::rect(0.0, 0.0, 10.0, 5.0).edge_cost(&Affine::IDENTITY), Path::rect(0.0, 0.0, 10.0, 5.0).cmds.len());
+    }
 
     /// Shoelace area of a polygon.
     fn poly_area(pts: &[Vec2]) -> f64 {

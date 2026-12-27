@@ -18,7 +18,12 @@ const MAX_CMDS: usize = 100_000;
 /// `None` for anything that is not a segment.
 pub fn segment_cubic(path: &Path, cmd: usize) -> Option<Cubic> {
     let s = path.segment_start(cmd)?;
-    Some(match *path.cmds.get(cmd)? {
+    cubic_from(s, path.cmds.get(cmd)?)
+}
+
+/// The cubic of segment command `cmd` that starts at `s` (`None` for a move or a close).
+fn cubic_from(s: Vec2, cmd: &PathCmd) -> Option<Cubic> {
+    Some(match *cmd {
         PathCmd::LineTo(p) => [s, s.lerp(p, 1.0 / 3.0), s.lerp(p, 2.0 / 3.0), p],
         PathCmd::QuadTo(c, p) => [s, s.lerp(c, 2.0 / 3.0), p.lerp(c, 2.0 / 3.0), p],
         PathCmd::CubicTo(a, b, p) => [s, a, b, p],
@@ -220,20 +225,26 @@ pub fn subpaths(path: &Path) -> Vec<Sub> {
     p.close_explicitly();
     let mut out: Vec<Sub> = Vec::new();
     let mut cur: Option<Sub> = None;
+    // Where the pen is and where the current subpath began, carried along the commands so each
+    // segment's start is known without rescanning the path (a rescan per segment is quadratic, #1042).
+    let (mut pen, mut start) = (Vec2::ZERO, Vec2::ZERO);
     for k in 0..p.cmds.len().min(MAX_CMDS) {
         match p.cmds.get(k) {
-            Some(PathCmd::MoveTo(_)) => {
+            Some(&PathCmd::MoveTo(q)) => {
+                (pen, start) = (q, q);
                 out.extend(cur.take().filter(|s| !s.segs.is_empty()));
                 cur = Some(Sub { segs: Vec::new(), closed: false });
             }
             Some(PathCmd::Close) => {
+                pen = start;
                 if let Some(mut s) = cur.take().filter(|s| !s.segs.is_empty()) {
                     s.closed = true;
                     out.push(s);
                 }
             }
             Some(cmd) => {
-                if let Some(c) = segment_cubic(&p, k) {
+                if let Some(c) = cubic_from(pen, cmd) {
+                    pen = c[3];
                     let seg = Seg { c, line: matches!(cmd, PathCmd::LineTo(_)) };
                     cur.get_or_insert_with(|| Sub { segs: Vec::new(), closed: false }).segs.push(seg);
                 }
@@ -557,6 +568,22 @@ mod tests {
         assert!(!subs[1].closed && !subs[1].segs[0].line);
         let back = subpaths(&from_subpaths(&subs));
         assert_eq!(back, subs);
+    }
+
+    #[test]
+    fn subpaths_start_each_segment_where_the_path_has_it() {
+        // A line before any move, a close followed by more segments, and a second subpath: the
+        // start of each segment must be where the path itself puts it.
+        let mut p = Path::new();
+        p.line_to(v(5.0, 5.0));
+        p.move_to(v(1.0, 1.0)).quad_to(v(4.0, 0.0), v(6.0, 2.0)).line_to(v(0.0, 9.0)).close();
+        p.line_to(v(3.0, 3.0)).cubic_to(v(3.0, 4.0), v(5.0, 6.0), v(7.0, 7.0));
+        p.move_to(v(20.0, 20.0)).line_to(v(30.0, 20.0));
+        let mut explicit = p.clone();
+        explicit.close_explicitly();
+        let expected: Vec<Cubic> = (0..explicit.cmds.len()).filter_map(|k| segment_cubic(&explicit, k)).collect();
+        let got: Vec<Cubic> = subpaths(&p).into_iter().flat_map(|s| s.segs).map(|g| g.c).collect();
+        assert_eq!(got, expected);
     }
 
     /// A raw rectangle as merge drawing stores it: the fill and four sides, each its own path.
