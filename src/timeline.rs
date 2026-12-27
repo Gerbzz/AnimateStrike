@@ -514,8 +514,9 @@ fn volume(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// The header's volume slider, in points: short, as the header is full.
-const VOLUME_W: f32 = 56.0;
+/// The header's volume slider, in points: short, as the header is full (with the interface
+/// fonts of a release build, 56 left it 6 pt too wide at the default window size).
+const VOLUME_W: f32 = 44.0;
 
 /// The timeline header's tools, beside the dock's tabs (ADR 0075): transport, readouts, frame
 /// and tween buttons, `width` wide at most. What doesn't fit scrolls sideways (Shift+wheel) in
