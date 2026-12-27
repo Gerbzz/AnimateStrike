@@ -541,6 +541,10 @@ fn item(app: &mut App, ui: &mut egui::Ui, spec: &CommandSpec) {
         "edit.undo" => app.s.undo_label().map_or_else(|| crate::i18n::t_cmd(spec.id, spec.label).to_string(), |l| tr!("Undo {action}", action = crate::i18n::t_dyn(l))),
         _ => crate::i18n::t_cmd(spec.id, spec.label).to_string(),
     };
+    labeled_item(app, ui, spec, label);
+}
+
+fn labeled_item(app: &mut App, ui: &mut egui::Ui, spec: &CommandSpec, label: String) {
     // Settings show whether they are on, as check items do.
     let on = checked(app, spec.id);
     let name = label.clone();
@@ -586,11 +590,16 @@ fn pressed(ui: &egui::Ui) {
     });
 }
 
-/// A registry command as a menu item (label and shortcut from the registry); used by context
-/// menus so every surface shows the same names and keys.
+/// Context menus need the verb that the Insert menu supplies in its title.
 pub fn cmd_item(app: &mut App, ui: &mut egui::Ui, id: &str) {
     if let Some(spec) = anicraft_engine::find_command(id) {
-        item(app, ui, &spec);
+        let label = match id {
+            "timeline.insert_frame" => tr!("Insert Frame"),
+            "timeline.insert_keyframe" => tr!("Insert Keyframe"),
+            "timeline.insert_blank_keyframe" => tr!("Insert Blank Keyframe"),
+            _ => return item(app, ui, &spec),
+        };
+        labeled_item(app, ui, &spec, label.to_string());
     }
 }
 

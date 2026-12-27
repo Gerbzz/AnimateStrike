@@ -872,6 +872,36 @@ fn tool_status_lines_are_translated() {
 }
 
 #[test]
+fn frame_menu_names_include_the_translated_verb_only_in_context_menus() {
+    let (mut app, ctx) = pseudo_app(|_, _| {});
+    let commands = anicraft_engine::commands();
+    let cases = [
+        ("timeline.insert_frame", "Frame", "Insert Frame"),
+        ("timeline.insert_keyframe", "Keyframe", "Insert Keyframe"),
+        ("timeline.insert_blank_keyframe", "Blank Keyframe", "Insert Blank Keyframe"),
+    ];
+    for context in [false, true] {
+        let mut out = ctx.run_ui(screen(), |ui| {
+            if context {
+                for (id, _, _) in cases {
+                    crate::menus::cmd_item(&mut app, ui, id);
+                }
+            } else {
+                crate::menus::menu_contents(&mut app, ui, "Insert/Timeline", &commands);
+            }
+        });
+        out.textures_delta.clear();
+        let nodes = out.platform_output.accesskit_update.unwrap().nodes;
+        for (id, noun, phrase) in cases {
+            let label = if context { t(phrase) } else { t_cmd(id, noun) };
+            let shortcut = crate::platform::shortcut_label(app.keymap.primary(id).unwrap());
+            let expected = format!("{label} {shortcut}");
+            assert!(nodes.iter().any(|(_, node)| node.label() == Some(expected.as_str())), "missing {expected}");
+        }
+    }
+}
+
+#[test]
 fn every_menu_item_is_translated() {
     // The menus are built from the command registry when they open; each is drawn here as it
     // opens, in the pseudo-locale, and every item it shows must have been translated.
