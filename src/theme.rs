@@ -788,7 +788,14 @@ fn restyle(ctx: &egui::Context, t: Tokens) {
     v.faint_bg_color = t.panel_alt;
     v.override_text_color = Some(t.text);
     v.selection.bg_fill = t.accent_dim;
-    v.selection.stroke = Stroke::new(2.0, t.accent);
+    // Selected text (and, on Windows, IME preedit composition text) is drawn in
+    // `selection.stroke.color` over `selection.bg_fill`, and a focused `TextEdit` uses the same
+    // stroke for its outline (#765): `t.text` meets >= 4.5:1 on both `t.accent_dim` and `t.field`
+    // in every built-in and user palette.
+    v.selection.stroke = Stroke::new(2.0, t.text);
+    v.text_cursor.stroke = Stroke::new(2.0, t.text);
+    v.ime_composition.active_underline_stroke = Stroke::new(2.0, t.text);
+    v.ime_composition.inactive_underline_stroke = Stroke::new(1.0, t.text_dim);
     v.hyperlink_color = t.accent_text;
     v.window_stroke = Stroke::new(1.0, t.border);
     v.window_shadow = depth(10, 28, t.window_shadow);
@@ -905,6 +912,12 @@ pub fn stage_text_run_font(size: f32) -> egui::FontId {
 pub fn stage_text_colour(c: anicraft_engine::doc::Rgba) -> Color32 {
     let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     Color32::from_rgba_unmultiplied(b(c.r), b(c.g), b(c.b), b(c.a.max(0.25)))
+}
+
+/// Black or white, whichever reads better on `paper`: the caret and IME underline of text typed
+/// on the stage, which sit on the stage's colour rather than the theme's field (#765).
+pub fn stage_ink(paper: Color32) -> Color32 {
+    if contrast(Color32::BLACK, paper) >= contrast(Color32::WHITE, paper) { Color32::BLACK } else { Color32::WHITE }
 }
 
 /// The typefaces embedded at build time (Inter, JetBrains Mono), for text on the stage.

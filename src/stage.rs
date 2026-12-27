@@ -5293,6 +5293,10 @@ fn text_editor(app: &mut App, ui: &mut egui::Ui, stage_origin: Pos2, zoom: f32) 
     let (runs, last) = (te.runs.clone(), te.last.clone());
     egui::Area::new(egui::Id::unique("stage_text_edit")).fixed_pos(at).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
         egui::Frame::new().fill(paper).stroke(Stroke::new(1.0, T.selection)).inner_margin(4.0).show(ui, |ui| {
+            // The caret and IME underline sit on the stage's colour here, not the theme's field (#765).
+            let ink = crate::theme::stage_ink(paper);
+            let v = ui.visuals_mut();
+            (v.text_cursor.stroke.color, v.ime_composition.active_underline_stroke.color, v.ime_composition.inactive_underline_stroke.color) = (ink, ink, ink);
             let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
                 let job = crate::rich_edit::layout_job(&runs, &last, buf.as_str(), zoom, wrap);
                 ui.fonts_mut(|f| f.layout_job(job))

@@ -1041,7 +1041,8 @@ mod tests {
         choose(&mut app, &ctx, "plum");
         assert!(crate::theme::user_theme_active());
         assert_eq!((T.accent, T.accent_end, T.panel), (role_colour(0x9a, 0x3c, 0xe0, 255), role_colour(0x9a, 0x3c, 0xe0, 255), GRAPHITE.panel));
-        assert_eq!(ctx.global_style().visuals.selection.stroke.color, T.accent);
+        assert_eq!(ctx.global_style().visuals.widgets.active.bg_stroke.color, T.accent);
+        assert_eq!(ctx.global_style().visuals.selection.stroke.color, T.text);
         // The file changes; Reload shows it at once.
         std::fs::write(dir.join("plum.json"), plum("#a13fe0")).expect("written");
         app.reload_themes(&ctx);
