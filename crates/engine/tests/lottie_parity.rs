@@ -181,6 +181,88 @@ fn every_tween_and_ease_plays_as_evaluated_with_few_keys() {
     assert!(eased * 2 < frames, "eased {eased} vs frame by frame {frames}");
 }
 
+#[test]
+fn motion_tween_quad_and_back_eases_stay_bezier_keys() {
+    use anicraft_engine::Session;
+    use serde_json::json;
+
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    let pos_key_count = |p: &Value| -> usize {
+        if p["s"] == true {
+            let axis = |a: &Value| if a["a"] == 1 { a["k"].as_array().unwrap().len() } else { 1 };
+            axis(&p["x"]).max(axis(&p["y"]))
+        } else if p["a"] == 1 {
+            p["k"].as_array().unwrap().len()
+        } else {
+            1
+        }
+    };
+
+    for easing in ["QuadOut", "QuadIn", "BackOut"] {
+        // Exact command sequence from issue #757: 512x512 @ 60 fps, shape converted to symbol,
+        // motion tween with y keyed at frames 0 and 30 and eased in between.
+        let mut s = Session::default();
+        run(&mut s, "file.new", json!({"width": 512, "height": 512, "fps": 60}));
+        run(&mut s, "draw.rect", json!({"x": 100, "y": 100, "w": 80, "h": 80, "fill": "#ff5500"}));
+        run(&mut s, "modify.convert_to_symbol", json!({"name": "Box"}));
+        run(&mut s, "timeline.create_motion_tween", json!({}));
+        run(&mut s, "motion.set_key", json!({"property": "y", "frame": 0, "value": 140}));
+        run(&mut s, "motion.set_key", json!({"property": "y", "frame": 30, "value": 340}));
+        run(&mut s, "motion.set_ease", json!({"frame": 10, "property": "y", "easing": easing}));
+
+        let last = s.doc.frame_count().saturating_sub(1);
+        let e = anicraft_engine::render::lottie::to_lottie(&s.doc, "m", 0, last, false);
+        let v: Value = serde_json::from_str(&e.json).unwrap();
+        let tr = v["layers"][0]["shapes"][0]["it"].as_array().unwrap().last().unwrap();
+        let keys = pos_key_count(&tr["p"]);
+        assert!(keys <= 4, "{easing} motion tween: expected <= 4 position keys, got {keys}; p = {}; report = {:?}", tr["p"], e.report);
+        assert!(!e.report.contains_key(STEPPED), "{easing} motion tween should not report stepped: {:?}", e.report);
+        check(&format!("motion_{easing}"), &s.doc, 0.5);
+    }
+
+    // Classic tween with the same eases.
+    for (name, ease) in [("QuadOut", Easing::QuadOut), ("QuadIn", Easing::QuadIn), ("BackOut", Easing::BackOut)] {
+        let mut doc = Document::default();
+        doc.stage.width = 512;
+        doc.stage.height = 512;
+        doc.stage.fps = 60.0;
+        let shape = Shape::filled(Path::rect(-40.0, -40.0, 80.0, 80.0), Paint::Solid(Rgba::hex(0xff5500)));
+        let mut k0 = Keyframe::new(0, 30);
+        k0.elements = vec![shape_el(10, Affine::translate(140.0, 140.0), shape.clone())];
+        k0.tween = Some(Tween::new(ease, TweenKind::Classic));
+        let mut k1 = Keyframe::new(30, 30);
+        k1.elements = vec![shape_el(10, Affine::translate(140.0, 340.0), shape)];
+        Arc::make_mut(&mut doc.timeline_mut(0).layers[0]).keyframes = vec![Arc::new(k0), Arc::new(k1)];
+        let e = anicraft_engine::render::lottie::to_lottie(&doc, "c", 0, 59, false);
+        let v: Value = serde_json::from_str(&e.json).unwrap();
+        let tr = v["layers"][0]["shapes"][0]["it"].as_array().unwrap().last().unwrap();
+        let keys = pos_key_count(&tr["p"]);
+        assert!(keys <= 4, "{name} classic tween: expected <= 4 position keys, got {keys}; p = {}; report = {:?}", tr["p"], e.report);
+        assert!(!e.report.contains_key(STEPPED), "{name} classic tween should not report stepped: {:?}", e.report);
+    }
+
+    // A hold followed by a slow-starting QuadIn / CubicIn ease must not swallow the ease's first
+    // frame into the hold and bake the rest of the segment.
+    {
+        let mut s = Session::default();
+        run(&mut s, "file.new", json!({"width": 512, "height": 512, "fps": 60}));
+        run(&mut s, "draw.rect", json!({"x": 100, "y": 100, "w": 80, "h": 80, "fill": "#ff5500"}));
+        run(&mut s, "modify.convert_to_symbol", json!({"name": "Slow"}));
+        run(&mut s, "timeline.create_motion_tween", json!({}));
+        run(&mut s, "motion.set_key", json!({"property": "y", "frame": 0, "value": 140}));
+        run(&mut s, "motion.set_key", json!({"property": "y", "frame": 10, "value": 140}));
+        run(&mut s, "motion.set_key", json!({"property": "y", "frame": 59, "value": 144}));
+        run(&mut s, "motion.set_ease", json!({"frame": 20, "property": "y", "easing": "QuadIn"}));
+        let e = anicraft_engine::render::lottie::to_lottie(&s.doc, "slow", 0, 59, false);
+        let v: Value = serde_json::from_str(&e.json).unwrap();
+        let tr = v["layers"][0]["shapes"][0]["it"].as_array().unwrap().last().unwrap();
+        let p_keys = pos_key_count(&tr["p"]);
+        assert!(p_keys <= 4, "hold + slow QuadIn: expected <= 4 position keys, got {p_keys}; p = {}; report = {:?}", tr["p"], e.report);
+        assert!(!e.report.contains_key(STEPPED), "hold + slow QuadIn should not report stepped: {:?}", e.report);
+        check("hold_slow_quadin", &s.doc, 0.5);
+    }
+}
+
 fn corpus_doc(case: &str) -> Document {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../xfl/tests/corpus").join(case);
     let read = |p: &str| -> Result<Option<Vec<u8>>, anicraft_xfl::XflError> {

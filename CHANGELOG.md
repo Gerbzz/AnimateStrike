@@ -162,6 +162,10 @@
   live artwork until you let go. The Selection tool also hides the selection box and raw
   selection stipple while the button is held (symbol instances and groups show a small unfilled
   circle at their transformation point instead); Free Transform keeps its box and handles.
+* **Lottie export keeps slow-starting eases after a hold as Bézier keys** (#757, reported by
+  henok-ts): when a held property starts moving gently with a slow-starting ease (such as Quad In,
+  Cubic In or Back In), Lottie export no longer swallows the ease's first frame into the hold and
+  breaks the motion into extra keys.
 * **Guide layers inside a symbol stay inside the symbol** (#761, reported by T3rragon): plain
   and motion-guide layers on a symbol's timeline no longer show or answer clicks on a parent
   timeline's stage; they appear only while editing that symbol (including edit-in-place, on the
