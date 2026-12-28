@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* **Saving through a symbolic link keeps the link.** Saving a document whose file is a symbolic
+  link now writes the file the link points at, instead of replacing the link with a regular file
+  and leaving its target unchanged. A save that fails partway also removes its temporary file
+  instead of leaving it beside the document.
 * **Help and guide corrections.** `anicraft-cli run --help` now says that a bare script array is
   not rolled back when a step fails (earlier exports stay), while a saved command leaves the
   document unchanged; the guide names Slovak and Brazilian Portuguese as the interface languages

@@ -246,10 +246,25 @@ pub fn write_new(path: &Path, data: impl AsRef<[u8]>) -> io::Result<()> {
     check(path, Access::Write)?;
     match mem(|m| m.write(path, data.as_ref().to_vec())) {
         Some(r) => r,
-        None => std::fs::OpenOptions::new().write(true).create_new(true).open(path).and_then(|mut f| {
-            io::Write::write_all(&mut f, data.as_ref())?;
+        None => write_new_disk(path, |f| {
+            io::Write::write_all(f, data.as_ref())?;
             f.sync_all()
         }),
+    }
+}
+
+/// Creates `path` exclusively and fills it with `write`; a failure partway removes the partial
+/// file, so a failed save leaves no temporary file behind. A file that was already there is
+/// left alone: the exclusive create fails before anything is written or removed.
+fn write_new_disk(path: &Path, write: impl FnOnce(&mut std::fs::File) -> io::Result<()>) -> io::Result<()> {
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    match write(&mut file) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            Err(e)
+        }
     }
 }
 
@@ -398,6 +413,24 @@ mod tests {
         assert_eq!(Writer::create_new(&f).err().map(|e| e.kind()), Some(io::ErrorKind::AlreadyExists));
         assert_eq!(std::fs::read(&f).unwrap(), b"a");
         assert_ne!(random_suffix(), random_suffix());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_write_that_fails_partway_leaves_no_temporary_file() {
+        let dir = std::env::temp_dir().join(format!("anicraft-vfs-{}-{}", std::process::id(), random_suffix()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("t.tmp");
+        let failed = write_new_disk(&f, |file| {
+            io::Write::write_all(file, b"half")?;
+            Err(io::Error::other("the disk filled up"))
+        });
+        assert!(failed.is_err());
+        assert!(!f.exists(), "the partial temporary file was left behind");
+        // A file that was already there is not the failed write's to remove.
+        std::fs::write(&f, b"kept").unwrap();
+        assert_eq!(write_new_disk(&f, |_| Ok(())).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&f).unwrap(), b"kept");
         std::fs::remove_dir_all(&dir).ok();
     }
 
