@@ -767,6 +767,7 @@ impl Session {
         let rev = self.revision;
         let budget = self.history.budget_bytes;
         let clipboard = std::mem::take(&mut self.clipboard);
+        let frame_clipboard = std::mem::take(&mut self.frame_clipboard);
         let plugins = std::mem::take(&mut self.plugins);
         let recent = std::mem::take(&mut self.recent);
         let brushes = std::mem::take(&mut self.brushes);
@@ -780,6 +781,7 @@ impl Session {
         self.filter_clipboard = filter_clipboard;
         // The clipboard survives New/Open, so artwork can move between documents.
         self.clipboard = clipboard;
+        self.frame_clipboard = frame_clipboard;
         self.plugins = plugins;
         self.style = style;
         self.revision = rev + 1;

@@ -164,6 +164,10 @@ fn copied_frames_bring_their_symbols() {
     assert_eq!(b.doc.library.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Box", "Box 2"]);
     let uses = b.doc.library_uses();
     assert!(b.doc.library.iter().all(|s| uses.get(&anicraft_doc::LibraryItem::Symbol(s.id)) == Some(&1)), "{uses:?}");
+    // After New in the same session, the copied frames still paste.
+    run(&mut b, "file.new", json!({"confirm": true}));
+    run(&mut b, "timeline.paste_frames", json!({"frame": 0}));
+    assert_eq!(b.doc.library.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Box"]);
 }
 
 #[test]
