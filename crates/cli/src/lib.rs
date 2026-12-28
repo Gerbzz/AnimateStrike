@@ -13,6 +13,7 @@ mod bench_stroke;
 pub mod control;
 mod error;
 pub mod mcp;
+pub mod signals;
 
 use std::ffi::OsString;
 use std::io::{BufRead, Write};

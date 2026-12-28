@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* **Ctrl-C during a CLI video export no longer leaves a hidden temporary file** (#1097).
+  Interrupting `anicraft-cli` while it exports video (or ending it with a termination
+  signal) removes the `.anicraft-video-…` file beside the output, and the process still
+  exits as interrupted.
 * **A damaged agent settings file says why agents can't connect.** When `agents.json` in the
   settings folder can't be read as the agent settings, agents stay out and the status bar now
   shows "AI agents can't connect" with the reason on hover, instead of showing nothing.

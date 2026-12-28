@@ -78,6 +78,7 @@ mod merge;
 pub mod multi;
 pub mod onion;
 pub mod recovery;
+pub mod temp_files;
 pub mod render_service;
 pub mod selection;
 pub mod snap;

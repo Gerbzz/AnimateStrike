@@ -919,6 +919,13 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
     let tmp_name = format!(".anicraft-video-{}-{}.{ext}", std::process::id(), crate::vfs::random_suffix());
     let tmp = path.parent().map_or_else(|| PathBuf::from(&tmp_name), |d| d.join(&tmp_name));
     let tmp = crate::access::for_program(&tmp, crate::access::Access::Write)?;
+    // Registered while it may exist, so an interrupted CLI removes it instead of leaving
+    // the hidden file beside the output (#1097).
+    let _tmp_registered = crate::temp_files::register(&tmp);
+    // Held from here until the encoder is registered, so the interruption sweep
+    // cannot finish during the soundtrack write or the spawn and leave an encoder
+    // it never knew about to create the hidden file (#1097).
+    let starting = crate::temp_files::starting();
     let size = format!("{w}x{h}");
     let rate = format!("{fps}");
     // The soundtrack (when the movie has sounds) goes to ffmpeg as a WAV beside the frames.
@@ -929,7 +936,7 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
     }
     match &track {
         Some(t) => {
-            args.extend(["-i".as_ref(), t.0.as_os_str()]);
+            args.extend(["-i".as_ref(), t.path.as_os_str()]);
             args.extend(["-map", "0:v", "-map", "1:a"].map(std::ffi::OsStr::new));
         }
         None => args.push("-an".as_ref()),
@@ -948,11 +955,18 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped());
+    if crate::temp_files::interrupted() {
+        return Err(EngineError::Cancelled);
+    }
     let mut child = crate::video::spawn(&mut command).map_err(|e| {
         EngineError::State(format!(
             "AniCraft makes video with ffmpeg, which could not be started ({e}). Install it from ffmpeg.org, or point ANICRAFT_FFMPEG at it. See the guide: Exporting and Publish › Video › Setting up ffmpeg."
         ))
     })?;
+    // The encoder stops with us if the process is interrupted, so it cannot recreate
+    // the temporary file after the sweep removes it (#1097).
+    let encoder_registered = crate::temp_files::register_child(child.id());
+    drop(starting);
     // Read ffmpeg's messages as they come, so a full pipe never stalls it.
     let mut err_pipe = child.stderr.take();
     let messages = std::thread::spawn(move || {
@@ -993,12 +1007,20 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
         // Cancelled while publishing: ffmpeg stops, and its unfinished temp file goes.
         let _ = child.kill();
     }
-    let status = match child.wait() {
-        Ok(st) => st,
+    // Through the guard, so the interruption sweep can never signal this encoder's
+    // process number after it has been reaped (#1097).
+    let waited = match encoder_registered.wait(&mut child) {
+        Ok(st) => Ok(st),
         Err(e) => {
             if child.kill().is_ok() {
-                let _ = child.wait();
+                let _ = encoder_registered.wait(&mut child);
             }
+            Err(e)
+        }
+    };
+    let status = match waited {
+        Ok(st) => st,
+        Err(e) => {
             let _ = crate::vfs::remove_file(&tmp);
             return Err(e.into());
         }
@@ -1017,9 +1039,18 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
         let tail: Vec<&str> = log.lines().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
         return Err(EngineError::Format(format!("ffmpeg could not make the video ({status}): {}", if tail.is_empty() { "no message".to_string() } else { tail.join(" | ") })));
     }
-    if let Err(e) = crate::vfs::rename(&tmp, &path) {
-        let _ = crate::vfs::remove_file(&tmp);
-        return Err(e.into());
+    // Serialised with recording the interruption: whichever wins decides whether
+    // the existing output is replaced (#1097).
+    match crate::temp_files::commit_rename(&tmp, &path) {
+        Ok(true) => {}
+        Ok(false) => {
+            let _ = crate::vfs::remove_file(&tmp);
+            return Err(EngineError::Cancelled);
+        }
+        Err(e) => {
+            let _ = crate::vfs::remove_file(&tmp);
+            return Err(e.into());
+        }
     }
     let bytes = crate::vfs::len(&path).unwrap_or(0);
     // What the encoder was told; null: its own choice.
