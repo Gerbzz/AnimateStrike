@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* **Find Next from the Find field, panels reopening where they were, and the zoom field
+  selecting its number** (#1094). **F3** and **Shift+F3** now step through the results while
+  the cursor is in the Find field, instead of doing nothing there. A panel that was alone in
+  its dock group reopens in a group of its own where it was, instead of as a tab of the next
+  group. Clicking the zoom field selects the number already there, so typing replaces it.
+
 ## 0.4.0 (2026-12-28)
 
 * **Selecting a frame selects its artwork for Edit Multiple Frames** (#1025, #1077). Clicking a

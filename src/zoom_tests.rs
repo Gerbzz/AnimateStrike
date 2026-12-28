@@ -206,3 +206,23 @@ fn view_centre_inverts_the_actual_zoom_below_a_thousandth() {
     let offset_points = (stage_center - app.view_center_stage()) * app.view.zoom;
     assert!((offset_points - app.view.pan).length() < 0.01, "expected pan {:?}, got {offset_points:?}", app.view.pan);
 }
+
+#[test]
+fn clicking_the_zoom_field_selects_the_old_number() {
+    let ctx = egui::Context::default();
+    let session = anicraft_engine::Session::new(anicraft_engine::doc::sample::demo());
+    let mut app = App::with_context(&ctx, session, Some(std::path::PathBuf::from("unused.png")));
+    app.view.fit = false;
+    app.view.zoom = 1.0;
+    settle(&ctx, &mut app);
+    app.view.fit = false;
+    app.view.zoom = 1.0;
+    settle(&ctx, &mut app);
+    // Click the field and type without clearing it first: the old number is selected
+    // (#1094), so the typed value replaces it instead of adding to it.
+    let (field, _) = zoom_rects(&ctx);
+    click(&ctx, &mut app, field.center(), Modifiers::NONE);
+    type_text(&ctx, &mut app, "150");
+    key(&ctx, &mut app, egui::Key::Enter, Modifiers::NONE);
+    assert!((app.view.zoom - 1.5).abs() < 0.01, "typed 150% over the selected 100% zooms to 1.5, got {}", app.view.zoom);
+}

@@ -4871,9 +4871,43 @@ impl App {
         // Who has the keyboard (ADR 0022): nothing focused, or the stage or timeline, gets every
         // shortcut. A focused control (button, checkbox, menu) keeps Enter, Space and the arrows
         // for itself (press, move to the next control) but the other shortcuts still work. A
-        // text field keeps every key.
+        // text field keeps every key, except Find Next and Find Previous from the Find and
+        // Replace fields themselves: stepping through the results from there is the point of
+        // those keys (#1094), and they type nothing into the field. From any other field they
+        // stay blocked, so stepping never navigates away from an uncommitted edit (a stage
+        // text draft, say) and leaves it to commit against the new selection. (Not while the
+        // palette, an Array preview or the Test Movie window has the keyboard either: those
+        // keep their keys as below.)
         let keys = crate::a11y::keyboard(ctx);
         if keys == crate::a11y::Keyboard::Text || self.palette.is_some() {
+            if keys == crate::a11y::Keyboard::Text
+                && self.find.open
+                && self.find.in_field
+                && self.palette.is_none()
+                && !self.s.array_preview_active()
+                && !(self.test_movie.is_some() && crate::test_movie::has_keys(ctx))
+            {
+                let reserved = self.tool_flyout.reserved_shortcuts(ctx);
+                let find_step = ctx.input_mut(|i| {
+                    self.shortcuts
+                        .iter()
+                        // A binding that types (a plain letter, say) stays the field's.
+                        .filter(|(m, k, id)| {
+                            matches!(*id, "view.find_next" | "view.find_prev")
+                                && (m.ctrl
+                                    || m.command
+                                    || m.alt
+                                    || matches!(
+                                        k,
+                                        Key::F1 | Key::F2 | Key::F3 | Key::F4 | Key::F5 | Key::F6 | Key::F7 | Key::F8 | Key::F9 | Key::F10 | Key::F11 | Key::F12
+                                    ))
+                        })
+                        .find_map(|(m, k, id)| crate::tool_flyouts::consume_shortcut(i, *m, *k, &reserved).then_some(*id == "view.find_next"))
+                });
+                if let Some(forward) = find_step {
+                    crate::find_panel::step(self, forward);
+                }
+            }
             return;
         }
         // Array's controls keep the arrows and Delete. Only its local history can run here.
