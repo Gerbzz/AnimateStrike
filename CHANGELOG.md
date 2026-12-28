@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-28)
+
 * **Selecting a frame selects its artwork for Edit Multiple Frames** (#1025, #1077). Clicking a
   frame cell with **Edit Multiple Frames** on now takes its artwork as the multi-frame selection,
   including a shape tween's outline that only its end keyframe holds: **Delete** removes it from
@@ -48,8 +50,12 @@
   refused before ffmpeg starts. A document that sets any of them is saved as format version 7,
   so an older build refuses to open it instead of dropping the settings; with none set it is
   written as before.
+* **Raw artwork keeps its place in the stacking order** (#961). Local brush edits and
+  partial merges no longer hide or erase distant strokes, and moving raw artwork keeps it
+  beneath Drawing Objects, groups and symbol instances instead of bringing it in front of them.
 
-## 0.4.0 (2026-12-19)
+**Known issue:** importing a legacy .fla file drops Classic tween easing, so eased tweens
+become linear (#1053).
 
 * Brush strokes respond to shared tablet pressure on Windows, macOS, X11, Xwayland,
   and native Wayland. On native Wayland, once a pen is first used over the editor, floating panels
