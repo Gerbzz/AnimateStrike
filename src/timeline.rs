@@ -845,11 +845,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let ruler_resp = ui.interact(ruler, ui.scope_id().with("ruler"), a11y::pointer_only());
     let playhead = f64::from(app.s.frame + 1);
     ruler_resp.widget_info(|| egui::WidgetInfo::slider(true, playhead, tr!("Playhead (frame ruler)")));
-    if (ruler_resp.clicked() || ruler_resp.dragged())
+    let ruler_pressed = ruler_resp.is_pointer_button_down_on() && ui.input(|inp| inp.pointer.primary_pressed());
+    if (ruler_pressed || ruler_resp.clicked() || ruler_resp.dragged())
         && app.onion_ui.drag.is_none()
         && let Some(p) = ruler_resp.interact_pointer_pos() {
             app.playing = false;
-            app.run("timeline.goto", json!({"frame": playhead_target(frame_at(p.x), app.s.frame_count())}));
+            let target = playhead_target(frame_at(p.x), app.s.frame_count());
+            if app.s.frame != target {
+                app.run("timeline.goto", json!({"frame": target}));
+            }
             // The ruler is no layer's frame: a click or drag on it leaves no frames selected,
             // also when the playhead stays inside the selection (#195, after outside PR #222).
             // The frame keys then act as they do with no selection, as in Animate: F5, Shift+F5
@@ -3380,6 +3384,25 @@ mod tests {
             }
             assert!(!parent.intersects(eye), "Parenting view ({parent:?}) intersects Hide/Show all layers ({eye:?}) at width {width}");
         }
+    }
+
+    #[test]
+    fn a_ruler_press_moves_the_playhead_before_release() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+        app.show_panel(crate::dock::Panel::Timeline);
+        let layer = app.s.layer;
+        app.run("timeline.insert_frame", json!({"layer": layer.0, "frame": 0, "count": 7}));
+        app.s.set_frame(0);
+        settle(&ctx, &mut app);
+        let Some((cells, x0, cell_w, scroll)) = ctx.data(|d| d.get_temp::<(Rect, f32, f32, f32)>(egui::Id::unique("tl_geometry"))) else { panic!("the timeline drew") };
+        let target = 3;
+        let at = pos2(x0 + (target as f32 - scroll + 0.5) * cell_w, cells.top() - RULER_H / 2.0);
+        frame(&ctx, &mut app, vec![Event::PointerMoved(at)], Modifiers::NONE);
+        assert_eq!(app.s.frame, 0, "hovering leaves the playhead in place");
+
+        frame(&ctx, &mut app, vec![button(at, true, Modifiers::NONE)], Modifiers::NONE);
+        assert_eq!(app.s.frame, target, "pressing the ruler moves the playhead before release");
     }
 
     #[test]
