@@ -101,9 +101,14 @@ built without sound playback; use a release build.
 
 ## Video export doesn't work
 
-**File › Export › Export Video…** hands the frames to ffmpeg, which you install yourself (AniCraft
-doesn't bundle a video encoder). Install ffmpeg so it is on your `PATH`, or set the environment
-variable `ANICRAFT_FFMPEG` to the full path of the `ffmpeg` program. The steps for each system are in
+**File › Export › Export Video…** makes MP4 itself. It uses ffmpeg, which you install yourself,
+for WebM, for some encoder settings, and for an MP4 larger or faster than its own encoder takes
+(such as 4K at 240 frames a second at the automatic quality). A frame of more than 16,777,216
+pixels (8K, for one) can't be exported at all, with or without ffmpeg. If it asks you to lower
+the scale, turn on **Video** in Publish Settings, set a smaller **Scale** there and choose
+**Publish**: Export Video always uses 100 %.
+For a message about ffmpeg, install it so it is on your `PATH`, or set the environment variable
+`ANICRAFT_FFMPEG` to the full path of the `ffmpeg` program. The steps for each system are in
 [Setting up ffmpeg](exporting-and-publish.md#setting-up-ffmpeg). Find the cause that matches your
 message:
 
@@ -111,22 +116,22 @@ message:
   see it. A terminal opened before you installed it keeps the old path, so open a new one. On
   macOS, an app opened from the Dock or Finder often can't see Homebrew's ffmpeg: set
   `ANICRAFT_FFMPEG` to its full path, as the tutorial shows.
-* **An unknown encoder, such as `Unknown encoder 'libx264'`**: this ffmpeg lacks an encoder the
-  chosen format needs. WebM needs `libvpx-vp9`, plus `libopus` if your animation has sound; MP4
-  needs `libx264`, plus `aac` if your animation has sound. Check with `ffmpeg -encoders` (or the
-  configured executable's full path, followed by `-encoders`), use the other format if its
-  encoders are present, or install a build that includes the missing one.
+* **An unknown encoder, such as `Unknown encoder 'libvpx-vp9'`**: this ffmpeg lacks an encoder
+  the video needs. WebM needs `libvpx-vp9`, plus `libopus` if your animation has sound; an
+  MP4 made with ffmpeg needs `libx264`, plus `aac` if your animation has sound. Check with
+  `ffmpeg -encoders` (or the configured executable's full path, followed by `-encoders`), export
+  an MP4 at a size and with settings AniCraft can make itself, or install a build that includes the missing one.
 * **macOS says the downloaded ffmpeg can't be opened**: it was blocked by Gatekeeper because it
   came from the internet. Only allow it if you downloaded that exact build from a source you
   trust: verify where it came from first, then allow it in **System Settings › Privacy &
   Security** (**Open Anyway**). If you are not sure of its source, don't approve it — install
   ffmpeg with Homebrew instead, as the tutorial shows.
-* **The Flatpak says ffmpeg isn't found** even though it is installed: video export from the
+* **The Flatpak says ffmpeg isn't found** even though it is installed: using ffmpeg from the
   Flatpak build is still being verified. Its sandbox may prevent it from running an ffmpeg
   installed on your computer, and no ffmpeg binary is included inside the Flatpak itself, so do
-  not rely on MP4 or WebM export from it yet. Use the `.deb`, `.rpm`, AppImage or `.tar.gz` build
-  for video.
-* **The web version** can't run ffmpeg at all. Export an animated GIF, animated PNG or WebP, a PNG
+  not rely on WebM export from it yet: export MP4 to Documents, Pictures
+  or Videos, at a size and with settings that need no ffmpeg, or use the `.deb`, `.rpm`, AppImage or `.tar.gz` build.
+* **The web version** can't export video yet. Export an animated GIF, animated PNG or WebP, a PNG
   sequence or an HTML page instead.
 
 ## Importing a video doesn't work
@@ -270,7 +275,7 @@ original.
 ### Can it export SWF?
 
 No. AniCraft doesn't export SWF, and browsers no longer play it anyway. For the web, use **File › Export › Export HTML Canvas…**, which plays your movie, buttons and
-scripts in any browser. AniCraft also exports video (with ffmpeg), animated GIF, animated PNG and
+scripts in any browser. AniCraft also exports video (MP4, or WebM with ffmpeg), animated GIF, animated PNG and
 WebP, Lottie, sprite sheets, SVG and PNG frames and sequences, and audio as WAV.
 
 ### Does ActionScript work?

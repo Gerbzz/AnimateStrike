@@ -51,7 +51,7 @@ pub const BUILT_IN: &[(&str, &str, &str, &[&str], &str)] = &[
     ("gif", "file.export_gif", "Animated GIF", &["gif"], "path"),
     ("apng", "file.export_apng", "Animated PNG", &["png", "apng"], "path"),
     ("webp", "file.export_webp", "Animated WebP", &["webp"], "path"),
-    ("video", "file.export_video", "Video", &["webm", "mp4"], "path"),
+    ("video", "file.export_video", "Video", &["mp4", "webm"], "path"),
     ("lottie", "file.export_lottie", "Lottie animation", &["json"], "path"),
     ("html", "file.export_html", "HTML canvas", &["html"], "path"),
 ];

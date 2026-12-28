@@ -15,7 +15,7 @@
 use crate::a11y::Named;
 use crate::app::App;
 use crate::theme::{FORM_LABEL_DIALOG, T, TARGET, Type, form_note, form_row, text};
-use anicraft_engine::doc::publish::{FrameRange, MAX_KEYFRAME_INTERVAL, MAX_VIDEO_KBITS, MIN_VIDEO_KBITS, PixelFormat, PublishFormat, PublishProfile, VideoContainer, VideoProblem, VideoProfile, VideoSettings};
+use anicraft_engine::doc::publish::{FrameRange, MAX_KEYFRAME_INTERVAL, MAX_VIDEO_KBITS, MIN_VIDEO_KBITS, NeedsFfmpeg, PixelFormat, PublishFormat, PublishProfile, VideoContainer, VideoProblem, VideoProfile, VideoSettings};
 use anicraft_engine::publish::{self, Control, Outcome, Publisher, Report, Status};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -100,7 +100,7 @@ fn about(f: PublishFormat) -> &'static str {
         PublishFormat::Gif => tr_noop!("An animated GIF, with exact frame timing."),
         PublishFormat::Apng => tr_noop!("An animated PNG: full colour and real transparency, for the web and chat apps."),
         PublishFormat::Webp => tr_noop!("An animated WebP, lossless: full colour and real transparency, smaller than PNG."),
-        PublishFormat::Video => tr_noop!("WebM or MP4 video, made with your ffmpeg (ffmpeg.org)."),
+        PublishFormat::Video => tr_noop!("MP4 video, or WebM made with your ffmpeg (ffmpeg.org)."),
         PublishFormat::Lottie => tr_noop!("A Lottie animation (JSON) for web and apps."),
         PublishFormat::SpriteSheet => tr_noop!("Frames in a grid on one PNG, with a JSON frame map beside it."),
         PublishFormat::PngSequence => tr_noop!("One PNG per frame, in a folder."),
@@ -455,7 +455,7 @@ fn encoding_rows(app: &mut App, ui: &mut egui::Ui, f: PublishFormat, v: &VideoSe
     let e = v.encoding;
     let name = anicraft_engine::publish::base(app.s.path.as_deref()).ok().map(|(_, n)| n);
     let container = VideoContainer::of_output(&v.output, name.as_deref());
-    let kind = container.unwrap_or(VideoContainer::WebM);
+    let kind = container.unwrap_or(VideoContainer::Mp4);
     let fps = app.s.doc.stage.fps;
     optional_number(app, ui, f, OptionalNumber { key: "crf", label: tr!("Quality"), unset: tr!("Automatic"), tip: tr!("Lower is better quality and a bigger file"), value: e.crf, start: kind.default_crf(), range: 0..=kind.max_crf(), suffix: String::new() });
     optional_number(app, ui, f, OptionalNumber { key: "max_bitrate", label: tr!("Bitrate limit"), unset: tr!("None"), tip: tr!("About the most the video may take each second, sound not counted: an MP4 can go above it for a moment, a WebM aims to stay under it, and hard content can go above it"), value: e.max_bitrate, start: 8_000, range: MIN_VIDEO_KBITS..=MAX_VIDEO_KBITS, suffix: format!(" {}", tr!("kbit/s")) });
@@ -503,8 +503,15 @@ fn encoding_rows(app: &mut App, ui: &mut egui::Ui, f: PublishFormat, v: &VideoSe
             .on_hover_text(tr!("More colour detail makes a bigger file that fewer players read"))
             .set_name(tr!("Colour detail"));
     });
+    if container == Some(VideoContainer::Mp4) && e.needs_ffmpeg().is_none() {
+        form_note(ui, FORM_LABEL_DIALOG, text(Type::Caption, tr!("Automatic with AniCraft's own MP4 encoder: quality 14, High profile and a keyframe at least every 2 seconds. ffmpeg has its own.")));
+    }
     if let Some(why) = e.problem(container) {
         form_note(ui, FORM_LABEL_DIALOG, text(Type::Caption, tr!("Publish can't make this video yet: {why}", why = problem_text(why))).color(T.error));
+    } else if container == Some(VideoContainer::Mp4)
+        && let Some(why) = e.needs_ffmpeg()
+    {
+        form_note(ui, FORM_LABEL_DIALOG, text(Type::Caption, tr!("This MP4 needs ffmpeg on this computer, for {setting}.", setting = needs_ffmpeg_text(why))));
     }
 }
 
@@ -523,6 +530,16 @@ fn colour_name(pf: PixelFormat) -> String {
         PixelFormat::Yuv420p => tr!("4:2:0 (every player)").to_string(),
         PixelFormat::Yuv422p => tr!("4:2:2").to_string(),
         PixelFormat::Yuv444p => tr!("4:4:4 (all colour detail)").to_string(),
+    }
+}
+
+/// The setting that sends an MP4 to ffmpeg, in the rows' own words.
+fn needs_ffmpeg_text(n: NeedsFfmpeg) -> String {
+    match n {
+        NeedsFfmpeg::Lossless => tr!("lossless video (quality 0)").to_string(),
+        NeedsFfmpeg::QualityAndLimit => tr!("a quality together with a bitrate limit").to_string(),
+        NeedsFfmpeg::Profile(p) => tr!("the {profile} profile", profile = profile_name(p)),
+        NeedsFfmpeg::Colour(pf) => tr!("{colour} colour detail", colour = colour_name(pf)),
     }
 }
 
@@ -614,9 +631,9 @@ fn options(app: &mut App, ui: &mut egui::Ui, f: PublishFormat) {
         PublishFormat::Video => {
             range_row(app, ui, f, p.video.range);
             scale_row(app, ui, f, p.video.scale);
-            check(app, ui, f, "audio", p.video.audio, tr!("Include sound"), tr!("The movie's sounds: Opus in WebM, AAC in MP4"));
+            check(app, ui, f, "audio", p.video.audio, tr!("Include sound"), tr!("The movie's sounds: AAC in MP4, Opus in WebM"));
             encoding_rows(app, ui, f, &p.video);
-            form_note(ui, FORM_LABEL_DIALOG, text(Type::Caption, tr!("End the name in .webm (VP9) or .mp4 (H.264). AniCraft uses the ffmpeg on this computer.")));
+            form_note(ui, FORM_LABEL_DIALOG, text(Type::Caption, tr!("End the name in .mp4 (H.264) or .webm (VP9). MP4 needs nothing else, unless its size, frame rate or a setting needs ffmpeg; WebM uses the ffmpeg on this computer.")));
         }
         PublishFormat::Lottie => {
             range_row(app, ui, f, p.lottie.range);

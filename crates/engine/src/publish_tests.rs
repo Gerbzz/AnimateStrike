@@ -105,9 +105,9 @@ fn settings_refuse_what_publish_couldnt_use() {
         json!({"format": "video", "keyframe_interval": 0}),
         json!({"format": "video", "h264_profile": "ultra"}),
         json!({"format": "video", "pixel_format": "rgb24"}),
-        json!({"format": "video", "h264_profile": "high"}),
+        json!({"format": "video", "output": "{name}.webm", "h264_profile": "high"}),
         json!({"format": "video", "output": "{name}.mp4", "crf": 52}),
-        json!({"format": "video", "output": "movie", "h264_profile": "high"}),
+        json!({"format": "video", "output": "movie", "crf": 52}),
     ] {
         assert!(s.execute("publish.settings_set", &bad).is_err(), "{bad}");
     }
@@ -352,7 +352,7 @@ fn video_encoder_settings_are_kept_reset_and_reach_the_export() {
 #[test]
 fn a_video_setting_asked_for_is_checked_even_beside_an_older_problem() {
     let mut s = Session::new(sample::demo());
-    run(&mut s, "publish.settings_set", json!({"format": "video", "enabled": true, "crf": 60}));
+    run(&mut s, "publish.settings_set", json!({"format": "video", "enabled": true, "output": "{name}.webm", "crf": 60}));
     // Renamed to MP4, crf 60 no longer fits; the rename itself is kept.
     run(&mut s, "publish.settings_set", json!({"format": "video", "output": "{name}.mp4"}));
     // A setting the problem isn't about can still change; one it is about, or a new bad one, can't.
@@ -373,8 +373,8 @@ fn the_kind_of_video_is_the_one_publish_names_from_the_document() {
     run(&mut s, "publish.settings_set", json!({"format": "video", "output": "{name}", "h264_profile": "high"}));
     let steps = plan(&s.doc, s.path.as_deref(), Some(&[PublishFormat::Video])).unwrap();
     assert!(steps[0].params["path"].as_str().unwrap().ends_with("walk.mp4"));
-    // Saved as walk.anicraft, the same output is a WebM, which has no profile.
-    s.path = Some(dir.join("walk.anicraft"));
+    // Saved as walk.webm.anicraft, the same output is a WebM, which has no profile.
+    s.path = Some(dir.join("walk.webm.anicraft"));
     assert!(s.execute("publish.settings_set", &json!({"format": "video", "h264_profile": "main"})).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }

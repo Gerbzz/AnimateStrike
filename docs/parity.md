@@ -382,9 +382,9 @@ The **Headless** column at the end of each table says whether `anicraft-cli` and
 | Video with an alpha channel | **missing** | P-045. |
 | A playback component that loads video while the movie plays | **won't do** | It belongs to a retired runtime. The HTML export could carry a `<video>` element: P-045. |
 | FLV and F4V encoding and cue points | **won't do** | Retired formats. |
-| Export video (MP4, WebM, MOV) | **done** | Through the user's ffmpeg; the reference app sends this to a separate encoder app. |
+| Export video (MP4, WebM, MOV) | **done** | MP4 and MOV with our own encoders ([ADR 0149](adr/0149-mp4-video-is-made-by-our-own-encoder.md)), WebM through the user's ffmpeg; the reference app sends this to a separate encoder app. |
 | Video from Animate files | **partial** | Screen Video opens as a still; other codecs are named in the report. |
-| Video in the web build | **missing** | No ffmpeg in a browser (P-045). |
+| Video in the web build | **missing** | No ffmpeg in a browser; the built-in MP4 encoder is not enabled there (P-045). |
 
 ## Interactivity and scripting
 
@@ -416,7 +416,7 @@ The **Headless** column at the end of each table says whether `anicraft-cli` and
 | Publish Settings, profiles, Publish | **done** | [ADR 0060](adr/0060-publish-settings-and-publish.md); [exporting](guide/exporting-and-publish.md). |
 | HTML canvas page | **done** | [ADR 0028](adr/0028-html-canvas-export.md): one self-contained page. Gaps: 9-slice, bent bitmaps, stream sounds after a go-to (P-035). |
 | HTML page options: responsive scaling, centre, loop, preloader, hosted libraries, separate assets | **partial** | One inline page. Missing: responsive scaling choices, a preloader, assets as separate files, a template (P-035). |
-| Video | **done** | MP4, WebM and others through ffmpeg. |
+| Video | **done** | MP4, M4V and MOV built in; WebM through ffmpeg. |
 | Animated GIF | **done** | |
 | PNG sequence; a single PNG | **done** | |
 | JPEG image and sequence | **missing** | P-036. |

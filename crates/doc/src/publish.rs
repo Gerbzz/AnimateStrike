@@ -87,7 +87,7 @@ impl PublishFormat {
             // Not {name}.png: the PNG image has that.
             PublishFormat::Apng => "{name}_animated.png",
             PublishFormat::Webp => "{name}.webp",
-            PublishFormat::Video => "{name}.webm",
+            PublishFormat::Video => "{name}.mp4",
             PublishFormat::Lottie => "{name}.json",
             PublishFormat::SpriteSheet => "{name}_sheet.png",
             PublishFormat::PngSequence => "{name}_frames",
@@ -104,7 +104,7 @@ impl PublishFormat {
             PublishFormat::Gif => &["gif"],
             PublishFormat::Apng => &["png", "apng"],
             PublishFormat::Webp => &["webp"],
-            PublishFormat::Video => &["webm", "mp4"],
+            PublishFormat::Video => &["mp4", "webm"],
             PublishFormat::Lottie => &["json"],
             PublishFormat::SpriteSheet | PublishFormat::Png => &["png"],
             PublishFormat::PngSequence => &[],
@@ -196,7 +196,7 @@ format_settings!(
     }
 );
 format_settings!(
-    /// WebM or MP4 through the user's ffmpeg (`file.export_video`).
+    /// MP4 (our own encoder, ADR 0149) or WebM through the user's ffmpeg (`file.export_video`).
     VideoSettings, PublishFormat::Video, false, {
         range: FrameRange = FrameRange::default(),
         scale: f32 = 1.0,
@@ -273,7 +273,7 @@ impl VideoContainer {
     /// The kind of file Publish writes for the Video output template `output` in a document
     /// named `name` (unknown while it is unsaved): by the extension of the name Publish makes,
     /// `{name}` filled in (a document `walk.mp4.anicraft` makes `walk.mp4` of `{name}`), and
-    /// WebM when that has none, as Publish names it (`.webm` first). `None` for an extension
+    /// MP4 when that has none, as Publish names it (`.mp4` first). `None` for an extension
     /// Publish refuses.
     pub fn of_output(output: &str, name: Option<&str>) -> Option<Self> {
         let filled = output.trim().replace("{name}", name.unwrap_or("untitled"));
@@ -300,10 +300,19 @@ impl VideoContainer {
         }
     }
 
-    /// The `crf` used when none is set.
+    /// The `crf` used when none is set: VP9's for WebM, the built-in H.264 encoder's for MP4
+    /// (ADR 0149).
     pub fn default_crf(self) -> u32 {
         match self {
             VideoContainer::WebM => 30,
+            VideoContainer::Mp4 => 14,
+        }
+    }
+
+    /// The `crf` ffmpeg is given when none is set. Its MP4 (x264) scale is not ours.
+    pub fn ffmpeg_crf(self) -> u32 {
+        match self {
+            VideoContainer::WebM => self.default_crf(),
             VideoContainer::Mp4 => 18,
         }
     }
@@ -385,9 +394,10 @@ pub const MAX_VIDEO_KBITS: u32 = 200_000;
 /// Longest keyframe interval, in frames.
 pub const MAX_KEYFRAME_INTERVAL: u32 = 3_600;
 
-/// How a video is encoded (#752). Each setting is optional; left out, the export uses what it
-/// used before these settings (crf 18 for H.264 and 30 for VP9, 4:2:0, and the encoder's own
-/// keyframes, rate and profile), so a file or script from before exports as it did.
+/// How a video is encoded (#752). Each setting is optional; left out, the export uses the
+/// encoder's defaults: for MP4 the built-in encoder's (crf 14, High, 4:2:0, a keyframe at least
+/// every 2 seconds; ADR 0149), for WebM and ffmpeg's MP4 the ones used before these settings
+/// (crf 30 or 18, 4:2:0, and ffmpeg's own keyframes, rate and profile).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VideoEncoding {
@@ -437,6 +447,32 @@ fn known_or_none<'de, D: serde::Deserializer<'de>, T: Keyed>(d: D) -> Result<Opt
 fn whole_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
     let whole = |n: &f64| n.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(n);
     Ok(Option::<f64>::deserialize(d)?.filter(whole).map(|n| n as u32))
+}
+
+/// An MP4 setting the built-in encoder doesn't have, so ffmpeg has to make the video
+/// ([`VideoEncoding::needs_ffmpeg`], ADR 0149).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NeedsFfmpeg {
+    /// `crf` 0.
+    Lossless,
+    /// `crf` and `max_bitrate` together.
+    QualityAndLimit,
+    /// The 4:2:2 or 4:4:4 profile.
+    Profile(VideoProfile),
+    /// 4:2:2 or 4:4:4 colour.
+    Colour(PixelFormat),
+}
+
+impl NeedsFfmpeg {
+    /// The setting and what to change, for a command's error.
+    pub fn message(self) -> String {
+        match self {
+            NeedsFfmpeg::Lossless => "the built-in encoder has no lossless video ('crf' 0): use a 'crf' from 1 to 51".to_string(),
+            NeedsFfmpeg::QualityAndLimit => "the built-in encoder takes 'crf' or 'max_bitrate', not both: leave one out".to_string(),
+            NeedsFfmpeg::Profile(p) => format!("the built-in encoder has no h264_profile '{}': choose baseline, main or high, or leave it out", p.key()),
+            NeedsFfmpeg::Colour(pf) => format!("the built-in encoder has no {} colour: use pixel_format yuv420p, or leave it out", pf.key()),
+        }
+    }
 }
 
 /// Why encoder settings can't make a video ([`VideoEncoding::problem`]). The shell words each
@@ -490,6 +526,19 @@ impl VideoProblem {
 }
 
 impl VideoEncoding {
+    /// The first of these settings the built-in MP4 encoder can't follow, or `None`.
+    pub fn needs_ffmpeg(&self) -> Option<NeedsFfmpeg> {
+        if self.crf == Some(0) {
+            Some(NeedsFfmpeg::Lossless)
+        } else if self.crf.is_some() && self.max_bitrate.is_some() {
+            Some(NeedsFfmpeg::QualityAndLimit)
+        } else if let Some(p @ (VideoProfile::High422 | VideoProfile::High444)) = self.h264_profile {
+            Some(NeedsFfmpeg::Profile(p))
+        } else {
+            self.pixel_format.filter(|pf| *pf != PixelFormat::Yuv420p).map(NeedsFfmpeg::Colour)
+        }
+    }
+
     /// Why these settings can't make a video: the first reason, or `None`. `container` is the
     /// kind of file when it is known; the checks that depend on it wait until then.
     pub fn problem(&self, container: Option<VideoContainer>) -> Option<VideoProblem> {
@@ -693,6 +742,13 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_webm_output_is_kept() {
+        let mut p: PublishProfile = serde_json::from_str(r#"{"video": {"output": "{name}.webm"}}"#).unwrap();
+        p.sanitize();
+        assert_eq!(p.video.output, "{name}.webm");
+    }
+
+    #[test]
     fn sanitize_brings_everything_into_range() {
         let mut p = PublishProfile::default();
         p.gif.scale = f32::NAN;
@@ -706,7 +762,7 @@ mod tests {
         p.lottie.range = FrameRange { from: Some(9), to: Some(2) };
         p.sanitize();
         assert_eq!((p.gif.scale, p.png.scale, p.audio.rate, p.audio.bits, p.sprite_sheet.padding), (1.0, MAX_PUBLISH_SCALE, 8_000, 16, 256));
-        assert_eq!(p.video.output, "{name}.webm");
+        assert_eq!(p.video.output, "{name}.mp4");
         assert_eq!(p.webp.plays, MAX_PLAYS);
         assert_eq!(p.html.title.chars().count(), MAX_TITLE_CHARS);
         assert_eq!(p.lottie.range, FrameRange { from: Some(2), to: Some(9) });
@@ -732,11 +788,11 @@ mod tests {
         // VP9 has no H.264 profile.
         assert!(e(None, None, None, Some(VideoProfile::Main), None).problem(webm).is_some());
         assert!(VideoEncoding::default().problem(mp4).is_none() && VideoEncoding::default().problem(webm).is_none());
-        // The kind of file is the one Publish writes: no extension is a WebM, as Publish names it.
+        // The kind of file is the one Publish writes: no extension is an MP4, as Publish names it.
         let kinds = ["{name}.MP4", "out/clip.webm", "{name}", "my.folder/movie", "clip.avi"].map(|o| VideoContainer::of_output(o, Some("walk")));
-        assert_eq!(kinds, [mp4, webm, webm, webm, None]);
-        // `{name}` is filled in first: a document named walk.mp4 publishes `{name}` as an MP4.
-        assert_eq!((VideoContainer::of_output("{name}", Some("walk.mp4")), VideoContainer::of_output("{name}.mp4", None)), (mp4, mp4));
+        assert_eq!(kinds, [mp4, webm, mp4, mp4, None]);
+        // `{name}` is filled in first: a document named walk.webm publishes `{name}` as a WebM.
+        assert_eq!((VideoContainer::of_output("{name}", Some("walk.webm")), VideoContainer::of_output("{name}.mp4", None)), (webm, mp4));
         // Every reason is listed, each with the settings it is about.
         let both = e(Some(0), Some(800), None, Some(VideoProfile::High), None).problems(mp4);
         assert_eq!(both, [VideoProblem::LosslessProfile, VideoProblem::LosslessLimit]);

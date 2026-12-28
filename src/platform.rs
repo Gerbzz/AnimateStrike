@@ -695,14 +695,14 @@ pub fn save_thumbnail(key: &str, png: &[u8]) -> Result<(), String> {
     }
 }
 
-/// Why this build can't run `cmd`, if it can't: a web page can't start ffmpeg or keep files in
-/// a folder of the computer (ADR 0036). The desktop app runs everything.
+/// Why this build can't run `cmd`, if it can't: a web page can't export video (ADR 0149), start
+/// ffmpeg or keep files in a folder of the computer (ADR 0036). The desktop app runs everything.
 pub fn unavailable(cmd: &str) -> Option<&'static str> {
     if !WEB {
         return None;
     }
     match cmd {
-        "file.export_video" => Some(tr_noop!("Video export runs ffmpeg, which a web browser can't start: use the desktop app, or export an animated GIF or a PNG sequence")),
+        "file.export_video" => Some(tr_noop!("Video export isn't available in a web browser yet: use the desktop app, or export an animated GIF or a PNG sequence")),
         "file.import_video" | "file.video_info" | "layer.set_video" => Some(tr_noop!("Importing video runs ffmpeg, which a web browser can't start: use the desktop app, or import the frames as PNG images")),
         "plugin.install" | "plugin.remove" | "plugin.reload" => Some(tr_noop!("Plug-ins are installed into a folder on your computer: use the desktop app")),
         "desktop.integrate" | "desktop.remove" | "desktop.status" => Some(tr_noop!("The applications menu belongs to an AppImage on Linux: use the desktop app")),
@@ -1142,7 +1142,7 @@ pub fn filters(cmd: &str) -> (&'static str, &'static [&'static str]) {
         "file.import_to_library" => (tr_noop!("Sound, image or drawing"), &["wav", "wave", "ogg", "oga", "mp3", "png", "jpg", "jpeg", "bmp", "webp", "gif", "svg"]),
         "file.export_audio" => (tr_noop!("WAV sound"), &["wav"]),
         "file.export_sprite_sheet" => (tr_noop!("PNG sprite sheet"), &["png"]),
-        "file.export_video" => (tr_noop!("Video (WebM or MP4)"), &["webm", "mp4"]),
+        "file.export_video" => (tr_noop!("Video (MP4 or WebM)"), &["mp4", "webm"]),
         // Whatever the ffmpeg on this computer reads (ADR 0116); these are the common ones.
         "file.import_video" | "layer.set_video" => (tr_noop!("Video"), &["mp4", "mov", "m4v", "webm", "mkv", "avi", "mpg", "mpeg", "wmv", "flv", "ogv", "gif"]),
         // Opening also imports .fla archives, .xfl packages and Lottie animations.

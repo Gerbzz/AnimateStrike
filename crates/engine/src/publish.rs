@@ -59,6 +59,8 @@ pub struct Control {
     cancel: AtomicBool,
     done: AtomicU64,
     total: AtomicU64,
+    #[cfg(test)]
+    cancel_at: AtomicU64,
 }
 
 impl Control {
@@ -78,10 +80,24 @@ impl Control {
     }
 }
 
+#[cfg(test)]
+impl Control {
+    /// Presses Cancel once an export has made `frames` frames: a cancel that arrives partway.
+    pub(crate) fn cancel_at(&self, frames: u64) {
+        self.cancel_at.store(frames, Ordering::Relaxed);
+    }
+}
+
 /// An export made `frames` more frames: counts them, and stops it when Publish was cancelled.
 pub(crate) fn tick(job: Option<&Control>, frames: u64) -> Result<()> {
     let Some(j) = job else { return Ok(()) };
     j.done.fetch_add(frames, Ordering::Relaxed);
+    #[cfg(test)]
+    if let at @ 1.. = j.cancel_at.load(Ordering::Relaxed)
+        && j.done.load(Ordering::Relaxed) >= at
+    {
+        j.cancel();
+    }
     if j.cancelled() { Err(EngineError::Cancelled) } else { Ok(()) }
 }
 
@@ -226,7 +242,7 @@ pub fn plan(doc: &Document, path: Option<&Path>, only: Option<&[PublishFormat]>)
                     p.extend(enc);
                 }
                 if crate::vfs::in_memory() {
-                    skip = Some("video is made with ffmpeg, which a web browser can't run".to_string());
+                    skip = Some("video export isn't available in a web browser yet".to_string());
                 }
                 ("file.export_video", n, vec![out])
             }

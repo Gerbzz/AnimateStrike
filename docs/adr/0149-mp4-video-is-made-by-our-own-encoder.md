@@ -33,7 +33,7 @@ until that merges, every video export still starts ffmpeg.
 3. **ffmpeg stays as a fallback for these files**, with x264 at CRF 18 as before, in three
    cases: the caller names a program with the `ffmpeg` parameter, the video is larger or faster
    than our encoder takes at its quality (it must fit H.264 level 6.2 with a cautious guess of
-   the bitrate: 4K fits up to at least 120 frames a second), or a setting asks for what our encoder doesn't have (4:2:2 or
+   the bitrate: at CRF 14, 4K fits up to at least 120 frames a second), or a setting asks for what our encoder doesn't have (4:2:2 or
    4:4:4 colour, their profiles, lossless, or a quality and a bitrate limit together). In the
    last two cases, without an ffmpeg, the export is refused before rendering and says what to
    change. No setting is ignored silently. `ANICRAFT_FFMPEG` alone doesn't choose the

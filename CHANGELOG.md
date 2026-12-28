@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+* **MP4 video without ffmpeg** (#1073, ADR 0149). **Export Video**, Publish, the command line and
+  assistants make MP4 (and, by file name, M4V and MOV through Export Video) with AniCraft's own
+  H.264 and AAC encoders, so there is nothing to install. MP4 is now the default for new exports
+  and Publish settings; saved file names don't change, but a saved Publish name with no extension
+  now makes an MP4 instead of a WebM. MP4 colour is now BT.709, limited range, and tagged, so
+  colours can shift slightly from earlier exports. ffmpeg is still used for WebM, for video
+  import, when the `ffmpeg` parameter names one, and for video larger or faster than the built-in
+  encoder takes at its quality (without it, that export is refused before any frame is drawn). The
+  encoder settings (quality, bitrate limit, keyframes, profile) apply to the built-in encoder too;
+  lossless, 4:2:2 and 4:4:4 colour, their profiles, and a quality together with a bitrate limit
+  need ffmpeg. The result's `encoder` says which one ran.
 * **Ctrl-C during a CLI video export no longer leaves a hidden temporary file** (#1097).
   Interrupting `anicraft-cli` while it exports video (or ending it with a termination
   signal) removes the `.anicraft-video-…` file beside the output, and the process still

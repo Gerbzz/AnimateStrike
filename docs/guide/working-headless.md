@@ -139,8 +139,10 @@ anicraft-cli exec shot010.anicraft file.export_html '{"path":"web/shot010.html"}
 anicraft-cli exec shot010.anicraft file.export_video '{"path":"shot010.mp4"}'
 ```
 
-Video export streams frames to your own copy of ffmpeg. AniCraft looks for it in the `ffmpeg`
-param, then the `ANICRAFT_FFMPEG` environment variable, then your `PATH`.
+MP4 (`.mp4`, `.m4v`, `.mov`) is made by AniCraft itself. WebM streams frames to your own copy of
+ffmpeg, which AniCraft looks for in the `ffmpeg` param, then the `ANICRAFT_FFMPEG` environment
+variable, then your `PATH`. Passing `ffmpeg` uses it for MP4 too, as does a video or a
+setting beyond what the built-in encoder takes when an ffmpeg is found. The result's `encoder` is `built-in` or `ffmpeg`.
 
 On Windows PowerShell, quoting JSON on the command line is awkward. Put the steps in a script
 file instead (next section).

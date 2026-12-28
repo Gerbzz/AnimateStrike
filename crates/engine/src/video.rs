@@ -1,7 +1,7 @@
 //! Video through the user's own ffmpeg (ADR 0116).
 //!
-//! AniCraft holds no video codec. Every picture and sound of a video comes out of an ffmpeg the
-//! user installed, run as a separate program with an argument list (never a shell), found as
+//! AniCraft holds no video decoder. Every picture and sound of an imported video comes out of an
+//! ffmpeg the user installed, run as a separate program with an argument list (never a shell), found as
 //! Export Video finds it. ffmpeg writes uncompressed pictures (binary PPM, which says its own
 //! size) to a pipe; this module reads them with every size checked, so a broken or hostile
 //! program on the other end gives an error, never a crash or an unbounded allocation.
@@ -91,7 +91,7 @@ pub(crate) fn encoding_params(p: &serde_json::Value, base: VideoEncoding) -> Res
 /// passed [`VideoEncoding::problem`] for `container`. Every value is a checked number or a
 /// fixed name, never text from the caller (#122).
 pub(crate) fn encoder_args(container: VideoContainer, e: &VideoEncoding) -> Vec<String> {
-    let crf = e.crf.unwrap_or(container.default_crf()).to_string();
+    let crf = e.crf.unwrap_or(container.ffmpeg_crf()).to_string();
     let mut a: Vec<String> = vec!["-pix_fmt".into(), e.pixel_format.unwrap_or_default().key().into()];
     match container {
         VideoContainer::WebM => {
@@ -111,7 +111,9 @@ pub(crate) fn encoder_args(container: VideoContainer, e: &VideoEncoding) -> Vec<
             if let Some(profile) = e.h264_profile {
                 a.extend(["-profile:v".to_string(), profile.key().to_string()]);
             }
-            a.extend(["-movflags", "+faststart"].map(String::from));
+            // BT.709, limited range, tagged (ADR 0149); the filter converts.
+            a.extend(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"].map(String::from));
+            a.extend(["-movflags", "+faststart+write_colr"].map(String::from));
         }
     }
     if let Some(k) = e.keyframe_interval {

@@ -39,7 +39,7 @@ Priority: **P0** = M0–M2 skeleton must have, **P1** = parity core, **P2** = lo
 | Filters / blend | Blend modes, drop shadow, blur, glow, bevel, colour adjust on Movie Clips. | P1 |
 | Scripting | Frame scripts and automation (see open question U2 below). ActionScript compatibility for imported Animate projects: keep scripts, then run the ActionScript 3 timeline subset (ADR 0013). | P2 |
 | Import | SVG, PNG/JPEG sequences, **XFL (uncompressed FLA XML)**, then binary FLA as a stretch goal. | P1 |
-| Export | PNG / PNG sequence, animated GIF, sprite sheet + JSON, SVG (static frame), **Lottie JSON**, HTML canvas, MP4/WebM via a system encoder (ffmpeg pipe), optionally SWF. | P0 (PNG) / P1 |
+| Export | PNG / PNG sequence, animated GIF, sprite sheet + JSON, SVG (static frame), **Lottie JSON**, HTML canvas, MP4 (own H.264 and AAC encoders, ADR 0149), WebM via a system encoder (ffmpeg pipe), optionally SWF. | P0 (PNG) / P1 |
 | History | Unlimited undo/redo, named history entries, history is per document. | P0 |
 | Headless | Every action available from the CLI, a JSON-lines control channel and an MCP server; deterministic renders. | P0 |
 
@@ -72,7 +72,7 @@ Priority: **P0** = M0–M2 skeleton must have, **P1** = parity core, **P2** = lo
 | Parallelism | rayon | Row and tile parallelism in the renderer, batch export. |
 | Errors | thiserror per crate | Typed, propagatable, no panics. |
 | Audio (M5) | cpal for output; own WAV reader, `lewton` (Ogg Vorbis) and `nanomp3` (MP3) for decoding (ADR 0020) | Pure Rust, cross-platform, permissive (symphonia is MPL-2.0, not allowed). |
-| Video export (M4) | ffmpeg as an external process (pipe raw frames) | No codec licensing in the binary. |
+| Video export (M4) | Own H.264 and AAC encoders for MP4 (ADR 0149); ffmpeg as an external process (pipe raw frames) for WebM, and for MP4 the built-in encoder can't make or the caller sends to it | MP4 works on a fresh install; see `legal/compliance.md` §4. |
 | Testing | `cargo test`, golden-image tests, property tests (proptest), adversarial command fuzz, criterion benches | Tests are the gate. |
 | Automation | CLI (`anicraft-cli`), JSON-lines `serve` mode, MCP server (M2) over the same command registry | Headless parity with the UI by construction. |
 
