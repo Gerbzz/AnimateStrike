@@ -162,8 +162,11 @@ A script is a JSON array of steps, each with a `cmd` and optional `params`:
 anicraft-cli run shot010.anicraft title.json --save shot010_titled.anicraft
 ```
 
-Steps run in order. The first one that fails stops the run, and the error names the step. The
-results of all the steps print as a JSON array.
+Steps run in order. The first one that fails stops the run, and the error names the step. A bare
+array like this is not rolled back: earlier steps stay done, including any files they exported,
+though `--save` writes the document only after every step succeeds. (A saved command file is
+different: it runs as one undo step and leaves the document unchanged if a step fails; see
+[Saved commands](saved-commands.md).) The results of all the steps print as a JSON array.
 
 ### A chart from numbers
 
@@ -319,7 +322,7 @@ Most other clients take an entry like this (use the full path to `anicraft-cli`)
 }
 ```
 
-The assistant gets five tools:
+The assistant gets six tools:
 
 | Tool | What it does |
 |---|---|
@@ -328,6 +331,7 @@ The assistant gets five tools:
 | `anicraft_run_script` | Runs several commands in order, stopping at the first error. |
 | `anicraft_document` | Describes the document: stage, scenes, layers, keyframes, library, selection. |
 | `anicraft_render` | Returns a frame as a PNG picture, exactly as exported. |
+| `agent_folders` | Names the folders the assistant's commands may open files from and save to. |
 
 Things to know:
 

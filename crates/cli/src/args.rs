@@ -64,8 +64,11 @@ pub(crate) enum Command {
     Commands,
     /// Run a script on a document: a JSON array of {cmd, params}, or a saved command
     ///
-    /// The steps are one undo step, and nothing changes if one fails. With FILE, the document is
-    /// FILE; with --sample, the first argument is the script.
+    /// Steps run in order and stop at the first failure. A saved command is one undo step and
+    /// leaves the document unchanged if a step fails; a bare array is not rolled back, so earlier
+    /// steps stay done, including any files they exported, though --save writes the document only
+    /// after every step succeeds. With FILE, the document is FILE; with --sample, the first
+    /// argument is the script.
     #[command(after_help = DOCUMENT_NOTE, override_usage = "anicraft-cli run [OPTIONS] <FILE> <SCRIPT>\n       anicraft-cli run [OPTIONS] --sample <SCRIPT>")]
     Run(RunArgs),
     /// Run one command on a document and print its result

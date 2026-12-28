@@ -297,8 +297,8 @@ paste it into another. See [Document tabs](workspace.md#document-tabs).
 
 ### Is the interface available in my language?
 
-Not yet. The interface is ready for translation, but it is in English only today. See
-[Interface languages](preferences-shortcuts-accessibility.md).
+Release builds include Slovak and Brazilian Portuguese alongside English; other languages are
+not included yet. See [Interface languages](preferences-shortcuts-accessibility.md).
 
 ### Can an AI assistant use AniCraft?
 

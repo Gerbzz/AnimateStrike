@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* **Help and guide corrections.** `anicraft-cli run --help` now says that a bare script array is
+  not rolled back when a step fails (earlier exports stay), while a saved command leaves the
+  document unchanged; the guide names Slovak and Brazilian Portuguese as the interface languages
+  release builds include, explains that the window offers 1 to 120 fps while `doc.set_stage`
+  accepts up to 240, and lists all six MCP tools including `agent_folders`. The release and web
+  pages now say that releases carry the web zip and the FreeBSD `.pkg` packages.
 * **Find Next from the Find field, panels reopening where they were, and the zoom field
   selecting its number** (#1094). **F3** and **Shift+F3** now step through the results while
   the cursor is in the Find field, instead of doing nothing there. A panel that was alone in

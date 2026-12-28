@@ -3,9 +3,10 @@
 AniCraft also runs in a web browser: the same program, built for WebAssembly
 (`wasm32-unknown-unknown`), drawing into a page with WebGL2. How it is built, and why, is in
 [ADR 0036](adr/0036-web-build.md), and how it is checked in a real browser in
-[ADR 0137](adr/0137-the-web-editor-is-checked-in-a-real-browser.md). Nothing is hosted yet and the
-releases don't carry it yet (see [Releases](#releases)); you build it and serve it yourself. `packaging/web/package.sh` builds it and zips it as the release
-download `dist/release/anicraft-web-<version>.zip`, the static site to unzip onto a web server.
+[ADR 0137](adr/0137-the-web-editor-is-checked-in-a-real-browser.md). Nothing is hosted yet:
+releases carry it as the `anicraft-web-<version>.zip` download (see [Releases](#releases)), the
+static site to unzip onto a web server, or you can build it and serve it yourself.
+`packaging/web/package.sh` builds it and zips it as `dist/release/anicraft-web-<version>.zip`.
 
 ## Build
 
@@ -95,10 +96,9 @@ autosave) work. On another host, serve over HTTPS for the same reason. Compressi
 ## Releases
 
 `packaging/web/package.sh` makes `dist/release/anicraft-web-<version>.zip`, the static site to
-unzip onto a web server, and the Web CI job runs it on every pull request. Releases will carry
-it once `has-web` is switched on in `.github/workflows/release.yml` (the family release workflow
-then runs that script and attaches the zip); that is a workflow change of its own
-([#316](https://github.com/storytold/anicraft/issues/316)).
+unzip onto a web server, and the Web CI job runs it on every pull request. `has-web` is switched
+on in `.github/workflows/release.yml`, so the family release workflow runs that script and
+attaches `anicraft-web-<version>.zip` to each release.
 
 ## What was verified, and how
 

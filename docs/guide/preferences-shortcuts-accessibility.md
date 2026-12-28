@@ -348,9 +348,10 @@ command line and assistant tools described in [Working headless](working-headles
 behave the same everywhere. Error messages, import reports and the text of confirmations are
 still in English for now.
 
-Today AniCraft's interface is in English only. Translations come from the Craft family's shared
-translation catalogues, which don't have an AniCraft catalogue yet; Preferences says so when your
-build has no other languages. If you would like to translate AniCraft, open an issue on
+Release builds include Slovak (Slovenčina) and Brazilian Portuguese (Português (Brasil))
+alongside English, from the Craft family's shared translation catalogues. A build made without
+those catalogues has English only, and Preferences says so when your build has no other
+languages. If you would like to translate AniCraft into another language, open an issue on
 [GitHub](https://github.com/storytold/AniCraft/issues).
 
 To start in a language for one run, without saving it, use `anicraft --lang <code>` (for example

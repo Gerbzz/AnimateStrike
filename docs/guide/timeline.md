@@ -372,8 +372,10 @@ To see the movie with its buttons and scripts working, use **Control › Test Mo
 ### Frame rate
 
 The header shows the frame rate. To change it, click it there and type a new one, or drag it
-(1 to 120 fps; fractional rates such as 29.97 work too). It is the same value as
-**Properties › Document › Frame rate**, which shows when nothing is selected.
+(1 to 120 fps in the header, in **Properties › Document › Frame rate** and in Document Settings;
+fractional rates such as 29.97 work too). Headless, `doc.set_stage` accepts up to 240 fps, so a
+document made that way can show a rate above 120 here; changing it in the window brings it back
+within 1 to 120. Properties shows the same value when nothing is selected.
 
 ### Zooming the frames
 
