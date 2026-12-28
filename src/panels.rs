@@ -522,7 +522,7 @@ pub fn status_bar(app: &mut App, ui: &mut egui::Ui) {
                     ui.add_space(12.0);
                 }
             }
-            if let Some(a) = crate::autosave::status(app, now) {
+            if let Some(a) = crate::autosave::status(app) {
                 ui.label(small(a)).on_hover_text(tr!("A recovery copy of your unsaved work. If AniCraft closes unexpectedly, the next start offers it back."));
                 ui.add_space(12.0);
             }
