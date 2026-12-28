@@ -1,6 +1,7 @@
 //! Array stage controls and tile coverage for position-only drags.
 
 use crate::app::App;
+use crate::array_panel::CountTarget;
 use crate::theme::{self, T, Type};
 use anicraft_engine::{CLOSED_SWEEP_LIMIT, RadialDistribution, StateId};
 use anicraft_engine::doc::{DisplayList, Element, LayerId};
@@ -430,6 +431,25 @@ impl Overlay {
         ]);
     }
 
+    fn count_target(&self, p: Pos2, geometry: Geometry) -> Option<CountTarget> {
+        let grip = self.hit(p)?;
+        if !matches!(geometry, Geometry::Grid(_)) {
+            return Some(CountTarget::Instances);
+        }
+        if grip != Grip::Bar { return None; }
+        // The projected loop alternates column and row spans, even after
+        // reflection or camera rotation. Overlapping opposite edges agree.
+        let mut axis = None;
+        for (index, edge) in self.guide.windows(2).enumerate() {
+            let &[a, b] = edge else { continue };
+            if a == b || !on_segment(p, a, b) { continue; }
+            let next = index % 2;
+            if axis.is_some_and(|old| old != next) { return None; }
+            axis = Some(next);
+        }
+        axis.map(CountTarget::Grid)
+    }
+
     fn hit(&self, p: Pos2) -> Option<Grip> {
         if self.coincident_ends
             && let Some(start) = self.handles.iter().find(|h| h.grip == Grip::Start)
@@ -461,9 +481,8 @@ impl Overlay {
             };
             (distance <= HANDLE_HIT.max(handle.radius + 4.0)).then_some((score, handle.grip))
         }).min_by(|(a, _), (b, _)| a.total_cmp(b)).map(|(_, grip)| grip).or_else(|| {
-            let on_line = |a: Pos2, b: Pos2| segment_distance(as_vec(p), as_vec(a), as_vec(b)) <= BAR_HIT;
-            let guide = self.guide.windows(2).any(|pair| matches!(pair, [a, b] if on_line(*a, *b)));
-            let drift = self.drift_bar.is_some_and(|[a, b]| a != b && on_line(a, b));
+            let guide = self.guide.windows(2).any(|pair| matches!(pair, [a, b] if on_segment(p, *a, *b)));
+            let drift = self.drift_bar.is_some_and(|[a, b]| a != b && on_segment(p, a, b));
             let interior = self.grid && {
                 let mut sides = self.guide.windows(2).filter_map(|edge| {
                     let &[a, b] = edge else { return None };
@@ -518,6 +537,45 @@ impl Overlay {
     }
 }
 
+fn on_segment(p: Pos2, a: Pos2, b: Pos2) -> bool {
+    segment_distance(as_vec(p), as_vec(a), as_vec(b)) <= BAR_HIT
+}
+
+fn editable(app: &App, ui: &Ui) -> bool {
+    app.array_panel.gizmo_editable() && !app.modal_open() && app.palette.is_none()
+        && !egui::Popup::is_any_open(ui.ctx()) && app.dock_view.drag.is_none()
+}
+
+pub(crate) fn wheel(app: &mut App, ui: &Ui, pointer: Option<Pos2>, project: impl FnOnce(&App) -> Option<Affine>) -> bool {
+    let id = Id::unique(("array_gizmo_wheel", ui.ctx().viewport_id()));
+    if !crate::array_panel::needs_wheel_hit(ui, id) { return false; }
+    // Zoom-modified wheel events are left to the Stage inside `wheel_steps`, which also keeps the
+    // guide's partial motion for them, so they are not decided here.
+    let target = pointer.and_then(|p| {
+        if !editable(app, ui) || app.array_panel.gizmo_drag.is_some() { return None; }
+        let geometry = app.array_panel.gizmo_geometry()?;
+        let projection = project(app)?;
+        projection.inverse()?;
+        Overlay::new(geometry, projection)?.count_target(p, geometry)
+    });
+    let steps = crate::array_panel::wheel_steps(ui, id, target.map(|t| id.with(t)));
+    if let (Some(target), Some(steps)) = (target, steps) {
+        if let Some(count) = app.array_panel.wheel_gizmo(&mut app.s, target, steps) {
+            // The panel's numeric control announces its own changes; with the panel hidden the
+            // status line (a polite live region) says the new count instead.
+            let label = match target {
+                CountTarget::Instances => tr!("Instances"),
+                CountTarget::Grid(1) => tr!("Rows"),
+                CountTarget::Grid(_) => tr!("Columns"),
+            };
+            app.status_ok(tr!("{label}: {count}", label = label, count = count));
+        }
+        ui.ctx().request_repaint();
+        return true;
+    }
+    false
+}
+
 /// Update before the stage submits tiles, so the picture and handles use the same geometry.
 pub(crate) fn input(app: &mut App, ui: &mut Ui, canvas: Rect, to_screen: Option<Affine>) -> Option<Overlay> {
     let (Some(geometry), Some(to_screen)) = (app.array_panel.gizmo_geometry(), to_screen) else {
@@ -525,12 +583,7 @@ pub(crate) fn input(app: &mut App, ui: &mut Ui, canvas: Rect, to_screen: Option<
         return None;
     };
     let mut overlay = Overlay::new(geometry, to_screen)?;
-    if !app.array_panel.gizmo_editable()
-        || app.modal_open()
-        || app.palette.is_some()
-        || egui::Popup::is_any_open(ui.ctx())
-        || app.dock_view.drag.is_some()
-    {
+    if !editable(app, ui) {
         app.array_panel.gizmo_drag = None;
         return Some(overlay);
     }
@@ -599,6 +652,33 @@ mod tests {
             assert_eq!(moved.spacing, spacing);
             assert_eq!(moved.endpoints().extent(), [spacing[0] * 3.0, spacing[1] * 2.0]);
         }
+    }
+
+    #[test]
+    fn grid_wheel_follows_projected_axes_and_rejects_ambiguous_hits() {
+        let mut grid = GridGeometry { start: [0.0; 2], counts: [3, 3], spacing: [-60.0, 40.0], spacing_locked: false };
+        let transform = Affine::rotate(1.25);
+        let hit = |grid, x, y| {
+            let geometry = Geometry::Grid(grid);
+            let p = transform.apply(Vec2::new(x, y));
+            Overlay::new(geometry, transform).unwrap().count_target(pos2(p.x, p.y), geometry)
+        };
+        for y in [0.0, 80.0] {
+            assert_eq!(hit(grid, -60.0, y), Some(CountTarget::Grid(0)));
+            for x in [0.0, -120.0] {
+                assert_eq!(hit(grid, x, y), None);
+            }
+        }
+        for x in [0.0, -120.0] {
+            assert_eq!(hit(grid, x, 40.0), Some(CountTarget::Grid(1)));
+        }
+        assert_eq!(hit(grid, -60.0, 40.0), None);
+        grid.counts = [1, 3];
+        assert_eq!(hit(grid, 0.0, 40.0), Some(CountTarget::Grid(1)));
+        grid.counts = [3, 1];
+        assert_eq!(hit(grid, -60.0, 0.0), Some(CountTarget::Grid(0)));
+        grid.counts = [1, 1];
+        assert_eq!(hit(grid, 0.0, 0.0), None);
     }
 
     #[test]

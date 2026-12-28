@@ -715,6 +715,15 @@ Select one symbol instance on the active layer and open **Window › Array**. Ch
 **Grid**, or **Radial** from **Array type** to see the preview. The instance count includes the original.
 Switch types to compare arrangements while keeping each type's positions and the property stops.
 
+Hover over **Instances**, **Rows**, or **Columns** and turn the mouse wheel up to add
+instances or down to remove them. The preview updates as you scroll. For Linear, Radial,
+and Spiral arrangements, you can also scroll over a visible, editable guide or handle on the Stage.
+
+On a Grid, scroll over the top or bottom edge to change **Columns**, or the left or right
+edge to change **Rows**. Lock the counts to change both together. Scroll inside the Grid
+or at a corner to navigate the Stage as usual. If an edge collapses to a point, use the
+corresponding count in the panel to expand it again.
+
 In a Linear array, drag the **Start** or **End** circle on the stage, or drag the line to move
 both. Drag or type values in the panel to edit the coordinates, direction, length, and X/Y
 spacing. Editing a derived value moves End. Changing the instance count keeps both endpoints

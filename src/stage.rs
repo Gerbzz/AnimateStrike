@@ -439,8 +439,38 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.view.fitted = Some((vec2(canvas.width(), canvas.height()), app.view.zoom));
     }
 
+    // Use the same snapped projection for wheel hits before camera input and
+    // drawing afterwards, including symbol editing and camera preview.
+    let edit_view = app.s.edit_view();
+    let preview = crate::camera_tool::previewing(app);
+    let stage_origin = |app: &App| {
+        let raw = canvas.center() + app.view.pan - size * app.view.zoom * 0.5;
+        pos2((raw.x * ppp).round() / ppp, (raw.y * ppp).round() / ppp)
+    };
+    let edit_space = |st_origin: Pos2, st_zoom: f32| match edit_view {
+        Some(v) => (st_origin + vec2(v.origin.x, v.origin.y) * st_zoom, st_zoom * v.scale),
+        None => (st_origin, st_zoom),
+    };
+    let project_array = |app: &App, origin: Pos2, zoom: f32| {
+        let stage_to_screen = Affine::translate(origin.x, origin.y).mul(&Affine::scale(zoom, zoom));
+        if preview && app.s.editing.is_empty() && app.s.timeline().camera_at(app.s.frame, &app.s.doc.stage).is_some() {
+            app.s.camera_view(app.s.layer).map(|camera| stage_to_screen.mul(&camera))
+        } else {
+            Some(stage_to_screen)
+        }
+    };
+
     // ---- camera input -------------------------------------------------------------------
-    if resp.hovered() || (array_active && resp.contains_pointer()) {
+    let over_stage = resp.hovered() || (array_active && resp.contains_pointer());
+    let count_wheel = array_active && {
+        let tail = crate::array_panel::consume_count_wheel_tail(ui);
+        let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|_| over_stage);
+        crate::array_gizmo::wheel(app, ui, pointer, |app| {
+            let (origin, zoom) = edit_space(stage_origin(app), app.view.zoom);
+            project_array(app, origin, zoom)
+        }) || tail
+    };
+    if over_stage && !count_wheel {
         let (zoom_delta, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta));
         if let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
             if (zoom_delta - 1.0).abs() > 1e-4 {
@@ -480,19 +510,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let st_zoom = app.view.zoom;
     // Snap the stage origin to whole device pixels: tile edges then land exactly on screen
     // pixels, so texture filtering can't show seams between tiles.
-    let raw = canvas.center() + app.view.pan - size * st_zoom * 0.5;
-    let st_origin = pos2((raw.x * ppp).round() / ppp, (raw.y * ppp).round() / ppp);
+    let st_origin = stage_origin(app);
     let st_screen = |p: Vec2| pos2(st_origin.x + p.x * st_zoom, st_origin.y + p.y * st_zoom);
     let stage_rect = Rect::from_min_size(st_origin, size * st_zoom);
     // Rulers, grid and guides are the stage's, in stage pixels (ADR 0076).
     let geo = crate::rulers::Geo { canvas, origin: st_origin, zoom: st_zoom };
     // While a symbol is open (ADR 0045), tools and overlays work in its space, which the stage
     // shows moved and scaled where its instance stands.
-    let edit_view = app.s.edit_view();
-    let (origin, zoom) = match edit_view {
-        Some(v) => (st_origin + vec2(v.origin.x, v.origin.y) * st_zoom, st_zoom * v.scale),
-        None => (st_origin, st_zoom),
-    };
+    let (origin, zoom) = edit_space(st_origin, st_zoom);
     let to_screen = |p: Vec2| pos2(origin.x + p.x * zoom, origin.y + p.y * zoom);
     let to_stage = |p: Pos2| pos2((p.x - origin.x) / zoom, (p.y - origin.y) / zoom);
     let painter = ui.painter_at(canvas);
@@ -500,18 +525,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // Selection tool picks and moves artwork there, the pointer mapped back through the camera
     // and each layer's depth (ADR 0082); the other artwork tools pause (what they'd edit is in
     // stage space, not where it shows).
-    let preview = crate::camera_tool::previewing(app);
     let cam_geo = crate::camera_tool::Geo { origin: st_origin, zoom: st_zoom, stage_rect, preview };
-    let array_projection = if array_active {
-        let stage_to_screen = Affine::translate(origin.x, origin.y).mul(&Affine::scale(zoom, zoom));
-        if preview && app.s.editing.is_empty() && app.s.timeline().camera_at(app.s.frame, &app.s.doc.stage).is_some() {
-            app.s.camera_view(app.s.layer).map(|camera| stage_to_screen.mul(&camera))
-        } else {
-            Some(stage_to_screen)
-        }
-    } else {
-        None
-    };
+    let array_projection = if array_active { project_array(app, origin, zoom) } else { None };
     let before_gizmo = app.s.state;
     let array_gizmo = if array_active { crate::array_gizmo::input(app, ui, canvas, array_projection) } else { None };
     let moved_array = before_gizmo != app.s.state;
