@@ -201,6 +201,10 @@ format_settings!(
         range: FrameRange = FrameRange::default(),
         scale: f32 = 1.0,
         audio: bool = true,
+        /// Quality, bitrate limit, keyframes, profile and colour detail (#752); each left out is
+        /// the encoder's usual choice.
+        #[serde(flatten)]
+        encoding: VideoEncoding = VideoEncoding::default(),
     }
 );
 format_settings!(
@@ -256,6 +260,289 @@ format_settings!(
         bits: u32 = 16,
     }
 );
+
+/// The kind of video a file name asks for: `.webm` is WebM (VP9), `.mp4`, `.m4v` and `.mov`
+/// are H.264.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoContainer {
+    WebM,
+    Mp4,
+}
+
+impl VideoContainer {
+    /// The kind of file Publish writes for the Video output template `output` in a document
+    /// named `name` (unknown while it is unsaved): by the extension of the name Publish makes,
+    /// `{name}` filled in (a document `walk.mp4.anicraft` makes `walk.mp4` of `{name}`), and
+    /// WebM when that has none, as Publish names it (`.webm` first). `None` for an extension
+    /// Publish refuses.
+    pub fn of_output(output: &str, name: Option<&str>) -> Option<Self> {
+        let filled = output.trim().replace("{name}", name.unwrap_or("untitled"));
+        match std::path::Path::new(&filled).extension() {
+            None => Self::from_extension(PublishFormat::Video.extensions().first()?),
+            Some(e) => Self::from_extension(e.to_str()?),
+        }
+    }
+
+    /// From a file extension, without its dot, in any case.
+    pub fn from_extension(ext: &str) -> Option<Self> {
+        match ext.trim().to_ascii_lowercase().as_str() {
+            "webm" => Some(VideoContainer::WebM),
+            "mp4" | "m4v" | "mov" => Some(VideoContainer::Mp4),
+            _ => None,
+        }
+    }
+
+    /// The highest `crf` the encoder takes: 63 for VP9, 51 for H.264.
+    pub fn max_crf(self) -> u32 {
+        match self {
+            VideoContainer::WebM => 63,
+            VideoContainer::Mp4 => 51,
+        }
+    }
+
+    /// The `crf` used when none is set.
+    pub fn default_crf(self) -> u32 {
+        match self {
+            VideoContainer::WebM => 30,
+            VideoContainer::Mp4 => 18,
+        }
+    }
+}
+
+/// An H.264 profile: which players can decode the video. Baseline suits the oldest phones,
+/// High is what most players expect, and the 4:2:2 and 4:4:4 profiles keep more colour for
+/// editing, which fewer players read. WebM has no such choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoProfile {
+    Baseline,
+    Main,
+    High,
+    High422,
+    High444,
+}
+
+impl VideoProfile {
+    pub const ALL: [VideoProfile; 5] = [VideoProfile::Baseline, VideoProfile::Main, VideoProfile::High, VideoProfile::High422, VideoProfile::High444];
+
+    /// The name in commands and files, which is also ffmpeg's.
+    pub fn key(self) -> &'static str {
+        match self {
+            VideoProfile::Baseline => "baseline",
+            VideoProfile::Main => "main",
+            VideoProfile::High => "high",
+            VideoProfile::High422 => "high422",
+            VideoProfile::High444 => "high444",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.key() == k)
+    }
+
+    /// Whether this profile can carry pictures stored as `pf`.
+    pub fn takes(self, pf: PixelFormat) -> bool {
+        match self {
+            VideoProfile::Baseline | VideoProfile::Main | VideoProfile::High => pf == PixelFormat::Yuv420p,
+            VideoProfile::High422 => pf != PixelFormat::Yuv444p,
+            VideoProfile::High444 => true,
+        }
+    }
+}
+
+/// How much colour detail each picture keeps: 4:2:0 halves it across and down (every player
+/// reads it), 4:2:2 halves it across, 4:4:4 keeps all of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PixelFormat {
+    #[default]
+    Yuv420p,
+    Yuv422p,
+    Yuv444p,
+}
+
+impl PixelFormat {
+    pub const ALL: [PixelFormat; 3] = [PixelFormat::Yuv420p, PixelFormat::Yuv422p, PixelFormat::Yuv444p];
+
+    /// The name in commands and files, which is also ffmpeg's.
+    pub fn key(self) -> &'static str {
+        match self {
+            PixelFormat::Yuv420p => "yuv420p",
+            PixelFormat::Yuv422p => "yuv422p",
+            PixelFormat::Yuv444p => "yuv444p",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.key() == k)
+    }
+}
+
+/// Lowest bitrate limit, in kbit/s.
+pub const MIN_VIDEO_KBITS: u32 = 50;
+/// Highest bitrate limit, in kbit/s.
+pub const MAX_VIDEO_KBITS: u32 = 200_000;
+/// Longest keyframe interval, in frames.
+pub const MAX_KEYFRAME_INTERVAL: u32 = 3_600;
+
+/// How a video is encoded (#752). Each setting is optional; left out, the export uses what it
+/// used before these settings (crf 18 for H.264 and 30 for VP9, 4:2:0, and the encoder's own
+/// keyframes, rate and profile), so a file or script from before exports as it did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VideoEncoding {
+    /// Constant quality: lower is better and bigger (0 to 51 for H.264, 0 to 63 for VP9).
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "whole_or_none")]
+    pub crf: Option<u32>,
+    /// The video stream's bitrate limit, in kbit/s (sound comes on top). H.264 keeps to it over
+    /// a two-second buffer, so it can briefly go above; VP9 aims to stay under it, and hard
+    /// content can go above it.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "whole_or_none")]
+    pub max_bitrate: Option<u32>,
+    /// The most frames from one keyframe to the next.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "whole_or_none")]
+    pub keyframe_interval: Option<u32>,
+    /// H.264 only.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "known_or_none")]
+    pub h264_profile: Option<VideoProfile>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "known_or_none")]
+    pub pixel_format: Option<PixelFormat>,
+}
+
+/// A name with a key, read leniently by [`known_or_none`].
+trait Keyed: Sized {
+    fn from_key(k: &str) -> Option<Self>;
+}
+
+impl Keyed for VideoProfile {
+    fn from_key(k: &str) -> Option<Self> {
+        VideoProfile::from_key(k)
+    }
+}
+
+impl Keyed for PixelFormat {
+    fn from_key(k: &str) -> Option<Self> {
+        PixelFormat::from_key(k)
+    }
+}
+
+/// A name this version doesn't know (written by a newer one) reads as no setting, the
+/// encoder's choice, so the document and the presets that hold it still open.
+fn known_or_none<'de, D: serde::Deserializer<'de>, T: Keyed>(d: D) -> Result<Option<T>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.and_then(|k| T::from_key(&k)))
+}
+
+/// A number a setting can't hold (negative, a fraction, or above `u32`) reads as no setting too,
+/// so the file opens; [`VideoEncoding::sanitize`] then leaves out what is over a setting's limits.
+fn whole_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    let whole = |n: &f64| n.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(n);
+    Ok(Option::<f64>::deserialize(d)?.filter(whole).map(|n| n as u32))
+}
+
+/// Why encoder settings can't make a video ([`VideoEncoding::problem`]). The shell words each
+/// for its rows; [`VideoProblem::message`] is the wording for commands, with their keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoProblem {
+    /// `crf` above what the encoder takes; `mp4` when that is H.264's limit.
+    Crf { max: u32, mp4: bool },
+    Bitrate,
+    KeyframeInterval,
+    /// The profile can't hold pictures stored this way.
+    ProfileColour { profile: VideoProfile, pixel_format: PixelFormat },
+    /// An H.264 profile for a WebM.
+    ProfileOnWebm,
+    /// Lossless H.264 (`crf` 0) under a profile other than high444.
+    LosslessProfile,
+    /// Lossless H.264 with a bitrate limit, which the encoder ignores.
+    LosslessLimit,
+}
+
+impl VideoProblem {
+    /// The settings it is about: a request that sets any of them must not leave it.
+    pub fn keys(self) -> &'static [&'static str] {
+        match self {
+            VideoProblem::Crf { .. } => &["crf"],
+            VideoProblem::Bitrate => &["max_bitrate"],
+            VideoProblem::KeyframeInterval => &["keyframe_interval"],
+            VideoProblem::ProfileColour { .. } => &["h264_profile", "pixel_format"],
+            VideoProblem::ProfileOnWebm => &["h264_profile"],
+            VideoProblem::LosslessProfile => &["crf", "h264_profile"],
+            VideoProblem::LosslessLimit => &["crf", "max_bitrate"],
+        }
+    }
+
+    /// In words, for a command's error.
+    pub fn message(self) -> String {
+        match self {
+            VideoProblem::Crf { max, mp4: true } => format!("'crf' must be 0 to {max} for MP4 (H.264)"),
+            VideoProblem::Crf { max, mp4: false } => format!("'crf' must be 0 to {max}"),
+            VideoProblem::Bitrate => format!("'max_bitrate' must be {MIN_VIDEO_KBITS} to {MAX_VIDEO_KBITS} (kbit/s)"),
+            VideoProblem::KeyframeInterval => format!("'keyframe_interval' must be 1 to {MAX_KEYFRAME_INTERVAL} frames"),
+            VideoProblem::ProfileColour { profile, pixel_format } => {
+                let instead = if pixel_format == PixelFormat::Yuv444p { "high444" } else { "high422 or high444" };
+                format!("h264_profile '{}' can't hold {} pictures: choose {instead}, or pixel_format yuv420p", profile.key(), pixel_format.key())
+            }
+            VideoProblem::ProfileOnWebm => "'h264_profile' is for MP4 (H.264); WebM (VP9) chooses its own from the pixel format".to_string(),
+            VideoProblem::LosslessProfile => "'crf' 0 is lossless, which only h264_profile high444 holds".to_string(),
+            VideoProblem::LosslessLimit => "a lossless video ('crf' 0) can't keep to a bitrate limit".to_string(),
+        }
+    }
+}
+
+impl VideoEncoding {
+    /// Why these settings can't make a video: the first reason, or `None`. `container` is the
+    /// kind of file when it is known; the checks that depend on it wait until then.
+    pub fn problem(&self, container: Option<VideoContainer>) -> Option<VideoProblem> {
+        self.problems(container).into_iter().next()
+    }
+
+    /// Every reason these settings can't make a video, in a fixed order.
+    pub fn problems(&self, container: Option<VideoContainer>) -> Vec<VideoProblem> {
+        let mut out = Vec::new();
+        let max_crf = container.map_or(VideoContainer::WebM.max_crf(), VideoContainer::max_crf);
+        if self.crf.is_some_and(|c| c > max_crf) {
+            out.push(VideoProblem::Crf { max: max_crf, mp4: container == Some(VideoContainer::Mp4) });
+        }
+        if self.max_bitrate.is_some_and(|b| !(MIN_VIDEO_KBITS..=MAX_VIDEO_KBITS).contains(&b)) {
+            out.push(VideoProblem::Bitrate);
+        }
+        if self.keyframe_interval.is_some_and(|k| !(1..=MAX_KEYFRAME_INTERVAL).contains(&k)) {
+            out.push(VideoProblem::KeyframeInterval);
+        }
+        let pixel_format = self.pixel_format.unwrap_or_default();
+        if let Some(profile) = self.h264_profile
+            && !profile.takes(pixel_format)
+        {
+            out.push(VideoProblem::ProfileColour { profile, pixel_format });
+        }
+        if container == Some(VideoContainer::WebM) && self.h264_profile.is_some() {
+            out.push(VideoProblem::ProfileOnWebm);
+        }
+        if container == Some(VideoContainer::Mp4) && self.crf == Some(0) {
+            if self.h264_profile.is_some_and(|p| p != VideoProfile::High444) {
+                out.push(VideoProblem::LosslessProfile);
+            }
+            if self.max_bitrate.is_some() {
+                out.push(VideoProblem::LosslessLimit);
+            }
+        }
+        out
+    }
+
+    /// Leaves out what [`Self::problem`] refuses whatever the kind of file, for settings read
+    /// from a file: numbers out of range, then a profile that can't hold the pixel format (a
+    /// name this version doesn't know is already left out as it is read). What depends on the
+    /// kind of file is checked when the video is made, so a document publishes the same before
+    /// and after it is saved and opened again.
+    pub fn sanitize(&mut self) {
+        self.crf = self.crf.filter(|c| *c <= VideoContainer::WebM.max_crf());
+        self.max_bitrate = self.max_bitrate.filter(|b| (MIN_VIDEO_KBITS..=MAX_VIDEO_KBITS).contains(b));
+        self.keyframe_interval = self.keyframe_interval.filter(|k| (1..=MAX_KEYFRAME_INTERVAL).contains(k));
+        if self.problem(None).is_some() {
+            self.h264_profile = None;
+        }
+    }
+}
 
 /// What File › Publish writes: every format with its options (ADR 0060).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -346,6 +633,7 @@ impl PublishProfile {
         self.apng.plays = self.apng.plays.min(MAX_PLAYS);
         self.webp.plays = self.webp.plays.min(MAX_PLAYS);
         self.sprite_sheet.columns = self.sprite_sheet.columns.min(10_000);
+        self.video.encoding.sanitize();
         self.audio.rate = self.audio.rate.clamp(8_000, 192_000);
         if !matches!(self.audio.bits, 16 | 24 | 32) {
             self.audio.bits = 16;
@@ -422,5 +710,67 @@ mod tests {
         assert_eq!(p.webp.plays, MAX_PLAYS);
         assert_eq!(p.html.title.chars().count(), MAX_TITLE_CHARS);
         assert_eq!(p.lottie.range, FrameRange { from: Some(2), to: Some(9) });
+    }
+
+    #[test]
+    fn video_encoding_refuses_what_the_encoder_would_refuse_or_ignore() {
+        let e = |crf, max_bitrate, keyframe_interval, h264_profile, pixel_format| VideoEncoding { crf, max_bitrate, keyframe_interval, h264_profile, pixel_format };
+        let (mp4, webm) = (Some(VideoContainer::Mp4), Some(VideoContainer::WebM));
+        // Whatever the file: ranges, and a profile that can't hold the colour detail.
+        for bad in [e(Some(64), None, None, None, None), e(None, Some(10), None, None, None), e(None, None, Some(0), None, None), e(None, None, Some(MAX_KEYFRAME_INTERVAL + 1), None, None)] {
+            assert!(bad.problem(None).is_some(), "{bad:?}");
+        }
+        for (profile, pf, fits) in [(VideoProfile::High, PixelFormat::Yuv444p, false), (VideoProfile::Baseline, PixelFormat::Yuv422p, false), (VideoProfile::High422, PixelFormat::Yuv444p, false), (VideoProfile::High422, PixelFormat::Yuv422p, true), (VideoProfile::High444, PixelFormat::Yuv444p, true)] {
+            assert_eq!(e(None, None, None, Some(profile), Some(pf)).problem(None).is_none(), fits, "{profile:?} {pf:?}");
+        }
+        // H.264 stops at 51, and lossless takes only high444 and no bitrate limit (ffmpeg refuses
+        // the profile, and ignores the limit without a word).
+        assert!(e(Some(52), None, None, None, None).problem(mp4).is_some() && e(Some(52), None, None, None, None).problem(webm).is_none());
+        assert!(e(Some(0), None, None, Some(VideoProfile::High), None).problem(mp4).is_some());
+        assert!(e(Some(0), Some(800), None, None, None).problem(mp4).is_some());
+        assert!(e(Some(0), None, None, Some(VideoProfile::High444), None).problem(mp4).is_none());
+        // VP9 has no H.264 profile.
+        assert!(e(None, None, None, Some(VideoProfile::Main), None).problem(webm).is_some());
+        assert!(VideoEncoding::default().problem(mp4).is_none() && VideoEncoding::default().problem(webm).is_none());
+        // The kind of file is the one Publish writes: no extension is a WebM, as Publish names it.
+        let kinds = ["{name}.MP4", "out/clip.webm", "{name}", "my.folder/movie", "clip.avi"].map(|o| VideoContainer::of_output(o, Some("walk")));
+        assert_eq!(kinds, [mp4, webm, webm, webm, None]);
+        // `{name}` is filled in first: a document named walk.mp4 publishes `{name}` as an MP4.
+        assert_eq!((VideoContainer::of_output("{name}", Some("walk.mp4")), VideoContainer::of_output("{name}.mp4", None)), (mp4, mp4));
+        // Every reason is listed, each with the settings it is about.
+        let both = e(Some(0), Some(800), None, Some(VideoProfile::High), None).problems(mp4);
+        assert_eq!(both, [VideoProblem::LosslessProfile, VideoProblem::LosslessLimit]);
+        assert!(both.iter().all(|p| p.keys().contains(&"crf")));
+    }
+
+    #[test]
+    fn video_encoding_is_saved_only_when_set_and_bad_values_are_dropped_on_load() {
+        // A document from before these settings, and one without any, save no encoder keys.
+        let old: PublishProfile = serde_json::from_str(r#"{"video": {"enabled": true, "scale": 0.5}}"#).unwrap();
+        assert_eq!(old.video.encoding, VideoEncoding::default());
+        let text = serde_json::to_string(&old).unwrap();
+        assert!(!text.contains("crf") && !text.contains("h264_profile") && !text.contains("pixel_format"), "{text}");
+        let mut p = PublishProfile::default();
+        p.video.encoding = VideoEncoding { crf: Some(23), max_bitrate: Some(4000), keyframe_interval: Some(48), h264_profile: Some(VideoProfile::High), pixel_format: None };
+        let text = serde_json::to_string(&p).unwrap();
+        assert!(text.contains("\"crf\":23") && text.contains("\"h264_profile\":\"high\"") && !text.contains("pixel_format"), "{text}");
+        assert_eq!(serde_json::from_str::<PublishProfile>(&text).unwrap(), p);
+        // A file holding values the encoder can't take opens with them left out, and keeps what
+        // only depends on the output (a profile with a .webm name), for Publish to report.
+        let mut q: PublishProfile = serde_json::from_str(r#"{"video": {"crf": 99, "max_bitrate": 1, "keyframe_interval": 0, "h264_profile": "high", "pixel_format": "yuv444p"}}"#).unwrap();
+        q.sanitize();
+        assert_eq!(q.video.encoding, VideoEncoding { pixel_format: Some(PixelFormat::Yuv444p), ..VideoEncoding::default() });
+        // So does one whose numbers no setting can hold: the other settings are kept.
+        for bad in [r#""crf": -1"#, r#""crf": 21.5"#, r#""max_bitrate": 4294967296"#, r#""keyframe_interval": -30"#, r#""crf": null"#] {
+            let text = format!(r#"{{"video": {{{bad}, "pixel_format": "yuv422p"}}}}"#);
+            let read: PublishProfile = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
+            assert_eq!(read.video.encoding, VideoEncoding { pixel_format: Some(PixelFormat::Yuv422p), ..VideoEncoding::default() }, "{text}");
+        }
+        let mut r: PublishProfile = serde_json::from_str(r#"{"video": {"output": "{name}.webm", "h264_profile": "main"}}"#).unwrap();
+        r.sanitize();
+        assert_eq!(r.video.encoding.h264_profile, Some(VideoProfile::Main));
+        // Names from a newer version read as the encoder's choice; the file still opens.
+        let newer: PublishProfile = serde_json::from_str(r#"{"video": {"crf": 20, "h264_profile": "high10", "pixel_format": "yuv420p10le"}}"#).unwrap();
+        assert_eq!(newer.video.encoding, VideoEncoding { crf: Some(20), ..VideoEncoding::default() });
     }
 }

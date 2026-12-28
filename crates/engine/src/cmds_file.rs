@@ -3,6 +3,7 @@
 use crate::left_out::LeftOut;
 use crate::params::*;
 use crate::{CommandSpec, EngineError, Result, Session, format};
+use anicraft_doc::publish::{VideoContainer, VideoEncoding, VideoProfile};
 use anicraft_doc::{Document, MAX_STAGE_EDGE, Stage, sample};
 use anicraft_render::{View, render};
 use rayon::prelude::*;
@@ -44,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             label: "Export Video…",
             menu: "File/Export",
             shortcut: None,
-            params: "{path (.mp4 or .webm), from?, to? (movie frames), scale?, audio? (default true: the movie's sounds, Opus in WebM, AAC in MP4), ffmpeg? (path; else ANICRAFT_FFMPEG, else ffmpeg on the PATH), confirm?}",
+            params: "{path (.mp4 or .webm), from?, to? (movie frames), scale?, audio? (default true: the movie's sounds, Opus in WebM, AAC in MP4), crf? (quality, lower is better: 0 to 51 for MP4, default 18; 0 to 63 for WebM, default 30), max_bitrate? (kbit/s, 50 to 200000: the video stream's limit, sound not counted; MP4 keeps to it over a 2 s buffer, WebM aims to stay under it and hard content can go above), keyframe_interval? (the most frames between keyframes, 1 to 3600), h264_profile? (MP4 only: baseline | main | high | high422 | high444), pixel_format? (yuv420p (default) | yuv422p | yuv444p), ffmpeg? (path; else ANICRAFT_FFMPEG, else ffmpeg on the PATH), confirm?} → {written, frames, bytes, width, height, fps, audio, encoding (the settings used)}",
             mutates: false,
             run: export_video,
         },
@@ -890,12 +891,18 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // ffmpeg writes the file, not `vfs`: the automation roots are asked here (ADR 0124).
     let path = crate::access::for_program(&path, crate::access::Access::Write)?;
-    let raw_ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    let container = VideoContainer::from_extension(&ext).ok_or_else(|| EngineError::Param("video goes to .mp4 or .webm".into()))?;
+    // The encoder settings are checked before ffmpeg starts, so a refusal leaves no file (#752).
+    let encoding = crate::video::encoding_params(p, VideoEncoding::default())?;
+    if let Some(why) = encoding.problem(Some(container)) {
+        return Err(EngineError::Param(why.message()));
+    }
+    let codec = crate::video::encoder_args(container, &encoding);
     // Sound is encoded by the same ffmpeg: Opus in WebM (royalty-free), AAC in MP4.
-    let (ext, codec, audio_codec): (&str, &[&str], &[&str]) = match raw_ext.as_deref() {
-        Some("webm") => ("webm", &["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30", "-row-mt", "1"], &["-c:a", "libopus", "-b:a", "160k"]),
-        Some(ext @ ("mp4" | "m4v" | "mov")) => (ext, &["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-movflags", "+faststart"], &["-c:a", "aac", "-b:a", "192k"]),
-        _ => return Err(EngineError::Param("video goes to .mp4 or .webm".into())),
+    let audio_codec: &[&str] = match container {
+        VideoContainer::WebM => &["-c:a", "libopus", "-b:a", "160k"],
+        VideoContainer::Mp4 => &["-c:a", "aac", "-b:a", "192k"],
     };
     let last = s.doc.frame_count().saturating_sub(1);
     let from = opt_u32(p, "from")?.unwrap_or(0).min(last);
@@ -927,7 +934,7 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => args.push("-an".as_ref()),
     }
-    for a in ["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p"] {
+    for a in ["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"] {
         args.push(a.as_ref());
     }
     args.extend(codec.iter().map(std::ffi::OsStr::new));
@@ -1015,7 +1022,15 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(e.into());
     }
     let bytes = crate::vfs::len(&path).unwrap_or(0);
-    Ok(cut.noted(json!({"written": path.display().to_string(), "frames": written, "bytes": bytes, "width": w, "height": h, "fps": fps, "audio": track.is_some()})))
+    // What the encoder was told; null: its own choice.
+    let used = json!({
+        "crf": encoding.crf.unwrap_or(container.default_crf()),
+        "max_bitrate": encoding.max_bitrate,
+        "keyframe_interval": encoding.keyframe_interval,
+        "h264_profile": encoding.h264_profile.map(VideoProfile::key),
+        "pixel_format": encoding.pixel_format.unwrap_or_default().key(),
+    });
+    Ok(cut.noted(json!({"written": path.display().to_string(), "frames": written, "bytes": bytes, "width": w, "height": h, "fps": fps, "audio": track.is_some(), "encoding": used})))
 }
 
 fn export_sequence(s: &mut Session, p: &Value) -> Result<Value> {

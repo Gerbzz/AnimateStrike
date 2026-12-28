@@ -16,6 +16,7 @@
 
 use crate::publish::Control;
 use crate::{EngineError, Result};
+use anicraft_doc::publish::{PixelFormat, VideoContainer, VideoEncoding, VideoProfile};
 use anicraft_doc::video::VideoRef;
 use anicraft_doc::{Bitmap, BitmapId, DisplayList, Document, ElementId, LayerId, Paint, Pixels, Sound, SoundId};
 use anicraft_geom::Affine;
@@ -58,6 +59,65 @@ pub fn program(given: Option<&str>) -> OsString {
         return x.into();
     }
     std::env::var_os("ANICRAFT_FFMPEG").filter(|x| !x.is_empty()).unwrap_or_else(|| "ffmpeg".into())
+}
+
+/// The encoder settings in a command's params (#752), over `base`: a key left out keeps
+/// `base`'s value and `null` gives the encoder's own choice back. Ranges and combinations are
+/// checked by [`VideoEncoding::problem`], not here.
+pub(crate) fn encoding_params(p: &serde_json::Value, base: VideoEncoding) -> Result<VideoEncoding> {
+    use crate::params::{opt_str, opt_u32};
+    let mut e = base;
+    for (key, slot) in [("crf", &mut e.crf), ("max_bitrate", &mut e.max_bitrate), ("keyframe_interval", &mut e.keyframe_interval)] {
+        if p.get(key).is_some() {
+            *slot = opt_u32(p, key)?;
+        }
+    }
+    if p.get("h264_profile").is_some() {
+        e.h264_profile = match opt_str(p, "h264_profile")? {
+            None => None,
+            Some(k) => Some(VideoProfile::from_key(k).ok_or_else(|| EngineError::Param(format!("unknown h264_profile '{k}' (baseline, main, high, high422 or high444)")))?),
+        };
+    }
+    if p.get("pixel_format").is_some() {
+        e.pixel_format = match opt_str(p, "pixel_format")? {
+            None => None,
+            Some(k) => Some(PixelFormat::from_key(k).ok_or_else(|| EngineError::Param(format!("unknown pixel_format '{k}' (yuv420p, yuv422p or yuv444p)")))?),
+        };
+    }
+    Ok(e)
+}
+
+/// ffmpeg's arguments for the video stream: pixel format, encoder and its settings. `e` has
+/// passed [`VideoEncoding::problem`] for `container`. Every value is a checked number or a
+/// fixed name, never text from the caller (#122).
+pub(crate) fn encoder_args(container: VideoContainer, e: &VideoEncoding) -> Vec<String> {
+    let crf = e.crf.unwrap_or(container.default_crf()).to_string();
+    let mut a: Vec<String> = vec!["-pix_fmt".into(), e.pixel_format.unwrap_or_default().key().into()];
+    match container {
+        VideoContainer::WebM => {
+            // VP9's constant quality; with a limit, constrained quality: -b:v is the most it aims
+            // for, which hard content can go above (libvpx takes no ceiling from -maxrate here;
+            // measured with ffmpeg 9.1).
+            let limit = e.max_bitrate.map_or_else(|| "0".to_string(), |b| format!("{b}k"));
+            a.extend(["-c:v", "libvpx-vp9", "-b:v", &limit, "-crf", &crf, "-row-mt", "1"].map(String::from));
+        }
+        VideoContainer::Mp4 => {
+            a.extend(["-c:v", "libx264", "-crf", &crf, "-preset", "medium"].map(String::from));
+            if let Some(b) = e.max_bitrate {
+                // Constant quality with a cap (VBV): over any stretch the video takes at most the
+                // limit, plus a two-second buffer's worth, so it can go above it for a moment.
+                a.extend(["-maxrate".to_string(), format!("{b}k"), "-bufsize".to_string(), format!("{}k", u64::from(b) * 2)]);
+            }
+            if let Some(profile) = e.h264_profile {
+                a.extend(["-profile:v".to_string(), profile.key().to_string()]);
+            }
+            a.extend(["-movflags", "+faststart"].map(String::from));
+        }
+    }
+    if let Some(k) = e.keyframe_interval {
+        a.extend(["-g".to_string(), k.to_string()]);
+    }
+    a
 }
 
 /// ffmpeg isn't there (or can't run): what to do about it.

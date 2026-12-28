@@ -1,6 +1,7 @@
 //! The `.anicraft` native format: a versioned JSON envelope around the document.
 
 use crate::EngineError;
+use anicraft_doc::publish::VideoEncoding;
 use anicraft_doc::{Document, path_table};
 use anicraft_geom::Path;
 use craft_anicraft_format::PayloadDecoder;
@@ -9,8 +10,9 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 /// The newest envelope version this build reads (v1 inline paths; v2 shared path table; v3
-/// named scene timelines; v4 mixed armatures; v5 extended motion paths; v6 timing boundaries).
-pub const FORMAT_VERSION: u32 = PATH_TIMING_BOUNDARY_VERSION;
+/// named scene timelines; v4 mixed armatures; v5 extended motion paths; v6 timing boundaries;
+/// v7 video encoding settings).
+pub const FORMAT_VERSION: u32 = VIDEO_ENCODING_VERSION;
 /// The version a document is written as unless it needs a later one: the shared envelope's.
 /// Builds from before ADR 0098 read up to this.
 pub const BASE_VERSION: u32 = craft_anicraft_format::FORMAT_VERSION;
@@ -20,11 +22,20 @@ pub const MIXED_ARMATURES_VERSION: u32 = 4;
 const EXTENDED_MOTION_PATH_VERSION: u32 = 5;
 /// The first version that keeps an extended path's original explicit timing range.
 const PATH_TIMING_BOUNDARY_VERSION: u32 = 6;
+/// The first version that keeps Publish's video encoding settings. An older build would drop
+/// them on load, so a document that sets any of them is refused by it instead.
+pub const VIDEO_ENCODING_VERSION: u32 = 7;
 
 /// The version `doc` is written as: the lowest that can say everything in it, so a document
 /// that uses nothing new still opens in earlier builds, and one that does is refused by them
 /// with a message naming the version instead of opening with parts missing.
 pub fn version_for(doc: &Document) -> u32 {
+    // Checked first: it is the newest version, so it wins over every feature below. A field
+    // set to the encoder's own default still counts, because it is written and an older build
+    // would drop it.
+    if doc.publish.video.encoding != VideoEncoding::default() {
+        return VIDEO_ENCODING_VERSION;
+    }
     let mut version = BASE_VERSION;
     for motion in doc.timelines().flat_map(|tl| &tl.layers).flat_map(|layer| &layer.keyframes).filter_map(|key| key.motion.as_ref()) {
         if motion.has_path_timing_boundary() {
@@ -473,6 +484,33 @@ mod tests {
         let reopened = from_json(&text).unwrap();
         assert_eq!(reopened, session.doc);
         assert_eq!(pose(&reopened), pose(&session.doc));
+    }
+
+    #[test]
+    fn video_encoding_settings_need_version_7_and_a_plain_document_stays_at_base() {
+        use anicraft_doc::publish::{PixelFormat, VideoProfile};
+        let version = |d: &Document| -> u64 { serde_json::from_str::<serde_json::Value>(&to_json(d).unwrap()).unwrap()["version"].as_u64().unwrap() };
+        let plain = sample::demo();
+        assert_eq!(version(&plain), 3, "a plain document is written as before");
+
+        type SetField = fn(&mut VideoEncoding);
+        let fields: [(&str, SetField); 5] = [
+            ("crf", |e| e.crf = Some(18)), // the encoder's default value still counts: it is written
+            ("max_bitrate", |e| e.max_bitrate = Some(4000)),
+            ("keyframe_interval", |e| e.keyframe_interval = Some(60)),
+            ("h264_profile", |e| e.h264_profile = Some(VideoProfile::High)),
+            ("pixel_format", |e| e.pixel_format = Some(PixelFormat::Yuv444p)),
+        ];
+        for (name, set) in fields {
+            let mut doc = sample::demo();
+            set(&mut Arc::make_mut(&mut doc.publish).video.encoding);
+            assert_eq!(version(&doc), 7, "{name} needs version 7");
+            let back = from_json(&to_json(&doc).unwrap()).unwrap();
+            assert_eq!(back, doc, "{name} round-trips");
+            assert_eq!(back.publish.video.encoding, doc.publish.video.encoding, "{name} is kept");
+            Arc::make_mut(&mut doc.publish).video.encoding = VideoEncoding::default();
+            assert_eq!(version(&doc), 3, "{name} cleared: back to the base version");
+        }
     }
 
     #[test]

@@ -12,7 +12,7 @@
 use crate::params::*;
 use crate::{CommandSpec, EngineError, Result, Session};
 use anicraft_doc::Document;
-use anicraft_doc::publish::{FrameRange, MAX_OUTPUT_CHARS, MAX_PUBLISH_SCALE, MAX_TITLE_CHARS, PublishFormat, PublishProfile};
+use anicraft_doc::publish::{FrameRange, MAX_OUTPUT_CHARS, MAX_PUBLISH_SCALE, MAX_TITLE_CHARS, PublishFormat, PublishProfile, VideoContainer};
 use serde_json::{Map, Value, json};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             label: "Publish Settings",
             menu: "",
             shortcut: None,
-            params: "{profile? (a whole profile, as publish.settings_get returns it), format? (html | gif | apng | webp | video | lottie | sprite_sheet | png_sequence | png | svg | audio), enabled?, output? (relative to the document's folder; {name} is the document's name), and that format's options: title, sound, fit (html); from, to, scale, loop (gif); from, to, scale, loop (true, false or how many times it plays; 0: forever), background (apng, webp); from, to, scale, audio (video); from, to, background (lottie); from, to, scale, columns, padding, background (sprite_sheet); from, to, scale, background (png_sequence); frame, scale, background (png); frame (svg); from, to, rate, bits (audio). from/to/frame are movie frames, null for the movie's ends}",
+            params: "{profile? (a whole profile, as publish.settings_get returns it), format? (html | gif | apng | webp | video | lottie | sprite_sheet | png_sequence | png | svg | audio), enabled?, output? (relative to the document's folder; {name} is the document's name), and that format's options: title, sound, fit (html); from, to, scale, loop (gif); from, to, scale, loop (true, false or how many times it plays; 0: forever), background (apng, webp); from, to, scale, audio, and the encoder settings crf, max_bitrate, keyframe_interval, h264_profile, pixel_format (video; null puts an encoder setting back to its default); from, to, background (lottie); from, to, scale, columns, padding, background (sprite_sheet); from, to, scale, background (png_sequence); frame, scale, background (png); frame (svg); from, to, rate, bits (audio). from/to/frame are movie frames, null for the movie's ends}",
             mutates: true,
             run: settings_set,
         },
@@ -221,6 +221,10 @@ pub fn plan(doc: &Document, path: Option<&Path>, only: Option<&[PublishFormat]>)
                 let n = range_params(&mut p, v.range, last);
                 p.insert("scale".into(), json!(v.scale));
                 p.insert("audio".into(), json!(v.audio));
+                // Only the settings that are set: the rest stay the encoder's choice.
+                if let Ok(Value::Object(enc)) = serde_json::to_value(v.encoding) {
+                    p.extend(enc);
+                }
                 if crate::vfs::in_memory() {
                     skip = Some("video is made with ffmpeg, which a web browser can't run".to_string());
                 }
@@ -563,7 +567,7 @@ fn option_keys(f: PublishFormat) -> &'static [&'static str] {
         PublishFormat::Html => &["title", "sound", "fit"],
         PublishFormat::Gif => &["from", "to", "scale", "loop"],
         PublishFormat::Apng | PublishFormat::Webp => &["from", "to", "scale", "loop", "background"],
-        PublishFormat::Video => &["from", "to", "scale", "audio"],
+        PublishFormat::Video => &["from", "to", "scale", "audio", "crf", "max_bitrate", "keyframe_interval", "h264_profile", "pixel_format"],
         PublishFormat::Lottie => &["from", "to", "background"],
         PublishFormat::SpriteSheet => &["from", "to", "scale", "columns", "padding", "background"],
         PublishFormat::PngSequence => &["from", "to", "scale", "background"],
@@ -572,6 +576,9 @@ fn option_keys(f: PublishFormat) -> &'static [&'static str] {
         PublishFormat::Audio => &["from", "to", "rate", "bits"],
     }
 }
+
+/// The video options that are encoder settings (#752).
+const ENCODING_KEYS: [&str; 5] = ["crf", "max_bitrate", "keyframe_interval", "h264_profile", "pixel_format"];
 
 /// A movie-frame param: absent (unchanged), null (the movie's end) or a frame.
 fn opt_end(p: &Value, key: &str) -> Result<Option<Option<u32>>> {
@@ -614,8 +621,9 @@ fn set_bool(v: &mut bool, p: &Value, key: &str) -> Result<()> {
     Ok(())
 }
 
-/// Changes format `f`'s switch, output and options from `p`.
-fn apply(prof: &mut PublishProfile, f: PublishFormat, p: &Value) -> Result<()> {
+/// Changes format `f`'s switch, output and options from `p`, for a document named `name`
+/// (unknown while it is unsaved).
+fn apply(prof: &mut PublishProfile, f: PublishFormat, p: &Value, name: Option<&str>) -> Result<()> {
     if let Some(obj) = p.as_object() {
         let known = option_keys(f);
         if let Some(k) = obj.keys().find(|k| !matches!(k.as_str(), "format" | "enabled" | "output" | "confirm") && !known.contains(&k.as_str())) {
@@ -664,6 +672,16 @@ fn apply(prof: &mut PublishProfile, f: PublishFormat, p: &Value) -> Result<()> {
             set_range(&mut v.range, p)?;
             set_scale(&mut v.scale, p)?;
             set_bool(&mut v.audio, p, "audio")?;
+            // A setting asked for now must fit, alone and with the others, for the kind of file
+            // Publish will write. A problem about settings this request leaves alone (a profile
+            // kept after the output was renamed to WebM) is left for Publish Settings and
+            // Publish to report, and doesn't block other changes.
+            v.encoding = crate::video::encoding_params(p, v.encoding)?;
+            let container = VideoContainer::of_output(&v.output, name);
+            let asked: Vec<&str> = ENCODING_KEYS.iter().copied().filter(|k| p.get(*k).is_some()).collect();
+            if let Some(why) = v.encoding.problems(container).into_iter().find(|why| why.keys().iter().any(|k| asked.contains(k))) {
+                return Err(EngineError::Param(format!("Video: {}", why.message())));
+            }
         }
         PublishFormat::Lottie => {
             set_range(&mut prof.lottie.range, p)?;
@@ -733,7 +751,8 @@ fn settings_set(s: &mut Session, p: &Value) -> Result<Value> {
     match opt_str(p, "format")? {
         Some(k) => {
             let f = PublishFormat::from_key(k).ok_or_else(|| EngineError::Param(format!("unknown format '{k}' (html, gif, apng, webp, video, lottie, sprite_sheet, png_sequence, png, svg or audio)")))?;
-            apply(&mut prof, f, p)?;
+            let name = base(s.path.as_deref()).ok().map(|(_, n)| n);
+            apply(&mut prof, f, p, name.as_deref())?;
         }
         None if p.get("profile").is_none_or(Value::is_null) && p.as_object().is_some_and(|o| o.keys().any(|k| k != "confirm" && k != "profile")) => {
             return Err(EngineError::Param("name the 'format' to change, or pass a whole 'profile'".into()));

@@ -15,7 +15,7 @@
 use crate::a11y::Named;
 use crate::app::App;
 use crate::theme::{FORM_LABEL_DIALOG, T, TARGET, Type, form_note, form_row, text};
-use anicraft_engine::doc::publish::{FrameRange, PublishFormat, PublishProfile};
+use anicraft_engine::doc::publish::{FrameRange, MAX_KEYFRAME_INTERVAL, MAX_VIDEO_KBITS, MIN_VIDEO_KBITS, PixelFormat, PublishFormat, PublishProfile, VideoContainer, VideoProblem, VideoProfile, VideoSettings};
 use anicraft_engine::publish::{self, Control, Outcome, Publisher, Report, Status};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -416,6 +416,129 @@ fn plays_row(app: &mut App, ui: &mut egui::Ui, f: PublishFormat, plays: u32) {
     });
 }
 
+/// A setting that is the encoder's own choice until a number is set.
+struct OptionalNumber<'a> {
+    key: &'a str,
+    label: &'a str,
+    /// The checkbox for "the encoder's choice".
+    unset: &'a str,
+    tip: &'a str,
+    value: Option<u32>,
+    /// The number the field starts at when the checkbox is turned off.
+    start: u32,
+    range: std::ops::RangeInclusive<u32>,
+    suffix: String,
+}
+
+/// A checkbox for the encoder's own choice, and the number beside it once it is off.
+fn optional_number(app: &mut App, ui: &mut egui::Ui, f: PublishFormat, o: OptionalNumber<'_>) {
+    form_row(ui, FORM_LABEL_DIALOG, o.label, |ui| {
+        let mut auto = o.value.is_none();
+        // Named with its row, so the rows' "Automatic" boxes differ for a screen reader.
+        let name = tr!("{choice} ({row})", choice = o.unset, row = o.label);
+        if crate::theme::checkbox(ui, &mut auto, o.unset).named(&name).on_hover_text(o.tip).changed() {
+            set(app, f, o.key, if auto { Value::Null } else { json!(o.start) }, false);
+        }
+        if let Some(mut n) = o.value
+            // A value out of range (crf 60 after renaming a WebM to .mp4) stays as it is, for
+            // the note below to report, instead of being changed without a word.
+            && ui.add(egui::DragValue::new(&mut n).range(o.range).clamp_existing_to_range(false).suffix(o.suffix).speed(0.2)).named(o.label).on_hover_text(o.tip).changed()
+        {
+            set(app, f, o.key, json!(n), true);
+        }
+    });
+}
+
+/// Video encoder settings (#752): quality, a bitrate limit, keyframes, the H.264 profile and
+/// colour detail. Each is the encoder's own choice until set.
+fn encoding_rows(app: &mut App, ui: &mut egui::Ui, f: PublishFormat, v: &VideoSettings) {
+    let e = v.encoding;
+    let name = anicraft_engine::publish::base(app.s.path.as_deref()).ok().map(|(_, n)| n);
+    let container = VideoContainer::of_output(&v.output, name.as_deref());
+    let kind = container.unwrap_or(VideoContainer::WebM);
+    let fps = app.s.doc.stage.fps;
+    optional_number(app, ui, f, OptionalNumber { key: "crf", label: tr!("Quality"), unset: tr!("Automatic"), tip: tr!("Lower is better quality and a bigger file"), value: e.crf, start: kind.default_crf(), range: 0..=kind.max_crf(), suffix: String::new() });
+    optional_number(app, ui, f, OptionalNumber { key: "max_bitrate", label: tr!("Bitrate limit"), unset: tr!("None"), tip: tr!("About the most the video may take each second, sound not counted: an MP4 can go above it for a moment, a WebM aims to stay under it, and hard content can go above it"), value: e.max_bitrate, start: 8_000, range: MIN_VIDEO_KBITS..=MAX_VIDEO_KBITS, suffix: format!(" {}", tr!("kbit/s")) });
+    // Two seconds' worth of frames to start from.
+    let start = ((fps * 2.0).round() as u32).clamp(1, MAX_KEYFRAME_INTERVAL);
+    let tip = tr!("The most frames from one keyframe to the next. Video sites often ask for one every 2 to 5 seconds.");
+    optional_number(app, ui, f, OptionalNumber { key: "keyframe_interval", label: tr!("Keyframe every"), unset: tr!("Automatic"), tip, value: e.keyframe_interval, start, range: 1..=MAX_KEYFRAME_INTERVAL, suffix: format!(" {}", tr!("frames")) });
+    if let Some(k) = e.keyframe_interval
+        && fps > 0.0
+    {
+        form_note(ui, FORM_LABEL_DIALOG, text(Type::Caption, tr!("At least one keyframe every {seconds} s", seconds = format!("{:.2}", k as f32 / fps))));
+    }
+    // MP4 only; shown on a WebM too while one is set, so it can be taken off.
+    if container == Some(VideoContainer::Mp4) || e.h264_profile.is_some() {
+        let name = |p: Option<VideoProfile>| p.map_or_else(|| tr!("Automatic").to_string(), profile_name);
+        form_row(ui, FORM_LABEL_DIALOG, tr!("Profile"), |ui| {
+            egui::ComboBox::from_id_salt("publish_video_profile")
+                .selected_text(name(e.h264_profile))
+                .show_ui(ui, |ui| {
+                    for choice in std::iter::once(None).chain(VideoProfile::ALL.into_iter().map(Some)) {
+                        if ui.selectable_label(e.h264_profile == choice, name(choice)).clicked() {
+                            set(app, f, "h264_profile", choice.map_or(Value::Null, |p| json!(p.key())), false);
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(tr!("Which players can decode an MP4"))
+                .set_name(tr!("Profile"));
+        });
+    }
+    let colour = colour_name;
+    let current = e.pixel_format.unwrap_or_default();
+    form_row(ui, FORM_LABEL_DIALOG, tr!("Colour detail"), |ui| {
+        egui::ComboBox::from_id_salt("publish_video_pixel_format")
+            .selected_text(colour(current))
+            .show_ui(ui, |ui| {
+                for pf in PixelFormat::ALL {
+                    if ui.selectable_label(current == pf, colour(pf)).clicked() {
+                        // The default is kept as no setting, so files stay as they were.
+                        set(app, f, "pixel_format", if pf == PixelFormat::default() { Value::Null } else { json!(pf.key()) }, false);
+                    }
+                }
+            })
+            .response
+            .on_hover_text(tr!("More colour detail makes a bigger file that fewer players read"))
+            .set_name(tr!("Colour detail"));
+    });
+    if let Some(why) = e.problem(container) {
+        form_note(ui, FORM_LABEL_DIALOG, text(Type::Caption, tr!("Publish can't make this video yet: {why}", why = problem_text(why))).color(T.error));
+    }
+}
+
+fn profile_name(p: VideoProfile) -> String {
+    match p {
+        VideoProfile::Baseline => tr!("Baseline (oldest phones)").to_string(),
+        VideoProfile::Main => tr!("Main").to_string(),
+        VideoProfile::High => tr!("High (most players)").to_string(),
+        VideoProfile::High422 => tr!("High 4:2:2").to_string(),
+        VideoProfile::High444 => tr!("High 4:4:4").to_string(),
+    }
+}
+
+fn colour_name(pf: PixelFormat) -> String {
+    match pf {
+        PixelFormat::Yuv420p => tr!("4:2:0 (every player)").to_string(),
+        PixelFormat::Yuv422p => tr!("4:2:2").to_string(),
+        PixelFormat::Yuv444p => tr!("4:4:4 (all colour detail)").to_string(),
+    }
+}
+
+/// Why Publish can't make the video, in the rows' own words.
+fn problem_text(p: VideoProblem) -> String {
+    match p {
+        VideoProblem::Crf { max, .. } => tr!("Quality goes up to {max} for this kind of video", max = max),
+        VideoProblem::Bitrate => tr!("the bitrate limit must be {min} to {max} kbit/s", min = MIN_VIDEO_KBITS, max = MAX_VIDEO_KBITS),
+        VideoProblem::KeyframeInterval => tr!("a keyframe must come every 1 to {max} frames", max = MAX_KEYFRAME_INTERVAL),
+        VideoProblem::ProfileColour { profile, pixel_format } => tr!("the {profile} profile can't hold {colour} colour detail", profile = profile_name(profile), colour = colour_name(pixel_format)),
+        VideoProblem::ProfileOnWebm => tr!("a WebM has no profile: choose Automatic, or end the name in .mp4").to_string(),
+        VideoProblem::LosslessProfile => tr!("Quality 0 is lossless, which only the High 4:4:4 profile holds").to_string(),
+        VideoProblem::LosslessLimit => tr!("Quality 0 is lossless and can't keep to a bitrate limit").to_string(),
+    }
+}
+
 /// Which movie frames: all of them, or from one to another (shown 1-based, as the timeline).
 fn range_row(app: &mut App, ui: &mut egui::Ui, f: PublishFormat, r: FrameRange) {
     let total = app.s.doc.frame_count();
@@ -492,6 +615,7 @@ fn options(app: &mut App, ui: &mut egui::Ui, f: PublishFormat) {
             range_row(app, ui, f, p.video.range);
             scale_row(app, ui, f, p.video.scale);
             check(app, ui, f, "audio", p.video.audio, tr!("Include sound"), tr!("The movie's sounds: Opus in WebM, AAC in MP4"));
+            encoding_rows(app, ui, f, &p.video);
             form_note(ui, FORM_LABEL_DIALOG, text(Type::Caption, tr!("End the name in .webm (VP9) or .mp4 (H.264). AniCraft uses the ffmpeg on this computer.")));
         }
         PublishFormat::Lottie => {

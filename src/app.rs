@@ -1906,6 +1906,16 @@ impl App {
                     crate::publish_panel::publish_now(self);
                 }
             }
+            Some("publishvideo") => {
+                // Publish Settings with the video on as an MP4 and encoder settings set (#752):
+                // quality, a bitrate limit, keyframes and the H.264 profile chosen, colour detail automatic.
+                let dir = std::env::temp_dir().join("anicraft-publish-shot");
+                let _ = std::fs::create_dir_all(&dir);
+                self.s.path = Some(dir.join("walk.anicraft"));
+                self.run("publish.settings_set", json!({"format": "video", "enabled": true, "output": "{name}.mp4", "crf": 21, "max_bitrate": 8000, "keyframe_interval": 48, "h264_profile": "high"}));
+                self.publish.selected = anicraft_engine::doc::publish::PublishFormat::Video;
+                crate::publish_panel::open(self);
+            }
             Some("publishanim") => {
                 // Publish Settings with the animated PNG on (ADR 0063): played three times,
                 // transparent, the WebP on beside it.

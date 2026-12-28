@@ -30,6 +30,13 @@
   whose outline has one gap, such as one that stops short of a corner, now fills its whole area;
   only that gap is bridged, instead of the fill cutting straight across the shape. An outline
   with several gaps still closes each run on its own, so its fill can still cut across the shape.
+* **Encoder settings for video export** (#752, reported by henok-ts): `file.export_video` and
+  Publish Settings › Video set the quality (crf), a bitrate limit for the picture, the most frames
+  between keyframes, the H.264 profile and the colour detail (4:2:0, 4:2:2, 4:4:4). Each is
+  optional, and left out the video is made as before. Settings that can't make a video are
+  refused before ffmpeg starts. A document that sets any of them is saved as format version 7,
+  so an older build refuses to open it instead of dropping the settings; with none set it is
+  written as before.
 
 ## 0.4.0 (2026-12-19)
 
