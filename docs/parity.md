@@ -240,7 +240,7 @@ The **Headless** column at the end of each table says whether `anicraft-cli` and
 | Feature | Status | Notes | Headless |
 |---|---|---|---|
 | Frames, keyframes, blank keyframes: insert, remove, clear | **done** | [timeline](guide/timeline.md). |
-| Frame selection, drag to move, cut, copy and paste frames | **done** | A click on the ruler leaves no frames selected, so F5 acts on every layer ([#195](https://github.com/storytold/anicraft/issues/195), [ADR 0131](adr/0131-layer-selection-the-ruler-and-new-masks.md)). |
+| Frame selection, drag to move, cut, copy and paste frames | **done** | Selecting frames selects their artwork at the playhead on every selected layer ([#1025](https://github.com/storytold/anicraft/issues/1025)). A click on the ruler leaves no frames selected, so F5 acts on every layer ([#195](https://github.com/storytold/anicraft/issues/195), [ADR 0131](adr/0131-layer-selection-the-ruler-and-new-masks.md)). |
 | Span length by dragging | **done** | [ADR 0083](adr/0083-motion-editor-and-timeline-retiming.md). |
 | Convert to Keyframes | **done** | [#272](https://github.com/storytold/anicraft/issues/272). |
 | Reverse Frames | **done** | [ADR 0140](adr/0140-timeline-and-symbol-commands-and-a-sound-s-in-and-out-points.md) ([#527](https://github.com/storytold/anicraft/issues/527)). The frames play backwards, frame for frame: tweens run the other way with their eases played backwards, motion tweens inside their own spans. Unlike the reference app, a long last hold stays at the end when only its first frame is chosen. | yes (`timeline.reverse_frames`) |

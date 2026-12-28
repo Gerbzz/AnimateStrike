@@ -278,9 +278,11 @@ An empty frame shows a hint in **Properties › Frame**: press **F7** to start d
 
 ### Selecting frames
 
-* Click a frame to select it and move the playhead there.
+* Click a frame to select it and move the playhead there. The layer's artwork on that frame is
+  selected on the stage too, ready to move, recolour or delete.
 * **Shift**-click, or drag across frames, to select a range. A selection can span several
-  layers.
+  layers: when you let go, the artwork at the playhead on each of them is selected. Locked and
+  hidden layers, and layers that are empty there, add nothing.
 * Click the frame ruler, or drag the playhead, to deselect the frames, as in Animate: the
   ruler isn't a frame of any one layer. **F5** then adds frames on every layer, until you
   click a frame of one layer again.

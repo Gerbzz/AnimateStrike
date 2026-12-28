@@ -326,6 +326,39 @@ pub fn pick_layers(app: &mut App, params: serde_json::Value) {
     }
 }
 
+/// Selects the artwork at the playhead on the layers of the frame selection, and nothing else
+/// (#1025): once per click or drag, when it ends.
+pub fn select_frame_art(app: &mut App) {
+    let Some(sel) = app.frame_sel else { return };
+    // Points picked with Subselection go too, or Delete would take them and not the artwork.
+    app.points.clear();
+    app.raw_anchors.clear();
+    app.raw_ends.clear();
+    app.motion_anchors.clear();
+    // A bone, width point or pin picked with a tool would take Delete ahead of the artwork.
+    app.width_sel = None;
+    app.warp_pin = None;
+    app.bone_sel = None;
+    let editing = crate::onion::editing(app);
+    // A live marquee cut is healed first: adopting its pieces would otherwise drop them at the next command.
+    if editing {
+        crate::onion::clear_stage_selection(app);
+    }
+    let ids: Vec<u64> = sel.layers(&app.s.timeline().layers).iter().map(|l| l.0).collect();
+    if app.run("edit.select_all", json!({"layers": ids})).is_some() {
+        if editing {
+            // Edit Multiple Frames has a selection of its own.
+            crate::onion::adopt_selection(app);
+        }
+        // Say what the frame selection took, so the status line (and a screen reader) names the
+        // artwork now selected — or that a blank frame left nothing selected. With Edit Multiple
+        // Frames on, its selection counts; when adoption kept the playhead's selection instead
+        // (an armature layer, say), that one does.
+        let n = if editing && !app.onion_ui.sel.is_empty() { app.onion_ui.sel.len() } else { app.s.selection.len() };
+        app.status_ok(if n == 0 { tr!("No artwork selected").to_string() } else { trn!("{n} element selected", "{n} elements selected", n) });
+    }
+}
+
 /// Range params for the frame commands when frames are selected: `{layers, frame, count}`.
 pub fn range_params(app: &App) -> Option<serde_json::Value> {
     let sel = app.frame_sel?;
@@ -1482,6 +1515,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 app.set_frame_selection(Some(FrameSel::cell(layer.id, f)));
                 app.tl_drag = TlDrag::Select;
                 select_here(app, f);
+                // The old artwork is let go at once, the new selected when the drag ends (#1025).
+                app.invoke("edit.deselect");
                 // A drag that starts on a keyframe nobody selected selects frames, as in
                 // Animate. Someone who meant to move the keyframe reads how (#344).
                 if layer.keyframe_starting_at(f).is_some() {
@@ -1579,6 +1614,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
             }
+            if matches!(app.tl_drag, TlDrag::Select | TlDrag::Move { .. }) {
+                // What the drag itself said (the move hint, or what moved) stays: the
+                // selection count joins it instead of replacing it.
+                let said = app.status.as_ref().filter(|s| !s.error).map(|s| s.text.clone());
+                select_frame_art(app);
+                if let (Some(said), Some(status)) = (said, app.status.as_ref()) && status.text != said {
+                    let text = format!("{said} {}", status.text);
+                    app.status_ok(text);
+                }
+            }
             app.tl_drag = TlDrag::None;
         }
         if cr.clicked()
@@ -1593,6 +1638,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 _ => app.frame_sel = Some(whole_motion_span(layer, f).filter(|_| !ctrl).unwrap_or(FrameSel::cell(layer.id, f))),
             }
             select_here(app, f);
+            select_frame_art(app);
         }
         // Right-click: keep a selection under the pointer, else select that frame; then offer
         // the frame actions (which act on the selection).
@@ -1603,6 +1649,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             if !app.frame_sel.is_some_and(|s| s.contains(&layers, i, f)) {
                 app.set_frame_selection(Some(FrameSel::cell(layer.id, f)));
                 select_here(app, f);
+                select_frame_art(app);
             } else {
                 app.playing = false;
             }
@@ -2094,8 +2141,8 @@ pub fn frame_text(layer: &Layer, frame: u32) -> Option<String> {
 }
 
 /// The active layer's spans as a list under its frame grid's node: each says its frames, what
-/// is there and its tween; the one under the playhead is selected; a reader's click moves the
-/// playhead there.
+/// is there and its tween; the one under the playhead is selected; a reader's click acts as
+/// a click on the span's first frame does.
 fn frame_nodes(app: &mut App, ui: &mut egui::Ui, grid: &egui::Response, layer: &Layer, x_of: impl Fn(u32) -> f32, y: f32) {
     use egui::accesskit::{Action, Role};
     let ctx = ui.ctx().clone();
@@ -2146,7 +2193,10 @@ fn frame_nodes(app: &mut App, ui: &mut egui::Ui, grid: &egui::Response, layer: &
     }
     if let Some(f) = goto {
         app.playing = false;
+        app.timeline_focus = true;
+        app.frame_sel = Some(whole_motion_span(layer, f).unwrap_or(FrameSel::cell(layer.id, f)));
         app.run("timeline.goto", json!({"frame": f}));
+        select_frame_art(app);
     }
 }
 
@@ -2996,6 +3046,109 @@ mod tests {
         assert_eq!(app.s.frame, past, "and the playhead is on it");
     }
 
+    /// #1025: letting go of a click or a drag on frames selects their artwork at the playhead:
+    /// the clicked layer's alone, every layer's a drag covers, and never a locked layer's or
+    /// what an empty cell's layer had selected before.
+    #[test]
+    fn selecting_frames_selects_their_artwork_on_the_stage() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+        app.show_panel(crate::dock::Panel::Timeline);
+        // Four layers of ten frames, a square on each, top to bottom; a second key on the top one.
+        let mut ids = Vec::new();
+        for n in 0..4 {
+            if n > 0 {
+                app.run("layer.new", json!({}));
+            }
+            app.run("draw.rect", json!({"x": 60 * n, "y": 0, "w": 40, "h": 40, "object": true}));
+            if n == 0 {
+                // A new layer is as long as the ones there.
+                app.run("timeline.insert_frame", json!({"layer": app.s.layer.0, "frame": 0, "count": 9}));
+            }
+            ids.insert(0, app.s.layer);
+        }
+        let top = ids[0];
+        app.run("timeline.insert_keyframe", json!({"layer": top.0, "frame": 5}));
+        app.run("edit.deselect", json!({}));
+        app.s.set_frame(0);
+        settle(&ctx, &mut app);
+        let Some((cells, x0, cell_w, scroll)) = ctx.data(|d| d.get_temp::<(egui::Rect, f32, f32, f32)>(egui::Id::unique("tl_geometry"))) else { panic!("the timeline drew") };
+        let at = |row: usize, f: u32| pos2(x0 + (f as f32 - scroll) * cell_w + cell_w * 0.5, cells.center().y + row as f32 * cells.height());
+        let steps = app.s.history_len();
+
+        click(&ctx, &mut app, at(1, 3), Modifiers::NONE);
+        assert_eq!((app.s.selected_layers(), app.s.layer, app.s.frame), (vec![ids[1]], ids[1], 3), "the clicked layer's artwork alone");
+        // Shift-click: every layer from there to here.
+        click(&ctx, &mut app, at(3, 4), Modifiers::SHIFT);
+        assert_eq!(app.s.selected_layers(), ids[1..]);
+
+        // A drag: nothing until it ends, then three layers and not the fourth.
+        frame(&ctx, &mut app, vec![Event::PointerMoved(at(0, 2))], Modifiers::NONE);
+        frame(&ctx, &mut app, vec![button(at(0, 2), true, Modifiers::NONE)], Modifiers::NONE);
+        for (row, f) in [(1, 3), (2, 4)] {
+            frame(&ctx, &mut app, vec![Event::PointerMoved(at(row, f))], Modifiers::NONE);
+        }
+        assert!(app.s.selection.is_empty(), "not while it is dragged");
+        frame(&ctx, &mut app, vec![button(at(2, 4), false, Modifiers::NONE)], Modifiers::NONE);
+        settle(&ctx, &mut app);
+        assert_eq!(app.s.selected_layers(), ids[..3]);
+
+        // A locked layer adds nothing; an empty cell leaves nothing selected.
+        app.run("layer.toggle_lock", json!({"layer": ids[1].0, "on": true}));
+        drag(&ctx, &mut app, at(0, 2), at(2, 4), Modifiers::NONE);
+        assert_eq!(app.s.selected_layers(), [ids[0], ids[2]]);
+        click(&ctx, &mut app, at(2, 14), Modifiers::NONE);
+        assert!(app.s.selection.is_empty(), "nothing is on an empty cell");
+        assert_eq!(app.s.history_len(), steps + 1, "the lock is the only undo step");
+
+        // A keyframe dragged away keeps its artwork selected where it lands.
+        click(&ctx, &mut app, at(0, 5), Modifiers::NONE);
+        drag(&ctx, &mut app, at(0, 5), at(0, 7), Modifiers::NONE);
+        assert_eq!((app.s.frame, app.s.selected_layers()), (7, vec![top]));
+        assert_eq!(app.s.timeline().layer(top).and_then(|l| l.keyframe_starting_at(7)), Some(1), "it moved");
+    }
+
+    /// #1025 with Edit Multiple Frames on: its own selection takes the artwork, on the keyframe
+    /// each frame belongs to, so there are never two selections at once.
+    #[test]
+    fn selecting_a_frame_with_edit_multiple_frames_on_makes_one_selection() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+        app.run("draw.rect", json!({"x": 0, "y": 0, "w": 40, "h": 40, "object": true}));
+        app.onion.edit_multiple = true;
+        app.frame_sel = Some(FrameSel::cell(app.s.layer, 0));
+        select_frame_art(&mut app);
+        assert!(app.s.selection.is_empty());
+        assert_eq!(app.onion_ui.sel.iter().map(|i| (i.layer, i.frame)).collect::<Vec<_>>(), [(app.s.layer, 0)]);
+    }
+
+    /// #1025: points picked with Subselection are let go when a frame click selects the artwork, so
+    /// Delete takes the artwork and not only those points. For raw shapes and drawing objects.
+    #[test]
+    fn delete_after_a_frame_click_takes_the_artwork_not_points_picked_before() {
+        for object in [false, true] {
+            let ctx = egui::Context::default();
+            let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+            app.show_panel(crate::dock::Panel::Timeline);
+            app.run("draw.rect", json!({"x": 100, "y": 100, "w": 40, "h": 40, "object": object}));
+            app.run("edit.select_all", json!({}));
+            app.tool = crate::app::Tool::Subselect;
+            settle(&ctx, &mut app);
+            if object {
+                app.points = app.s.selected_elements().iter().map(|(_, e)| (e.id, 0, anicraft_engine::geom::edit::ANCHOR)).collect();
+            } else {
+                app.raw_anchors = vec![anicraft_engine::geom::Vec2::new(100.0, 100.0)];
+            }
+            settle(&ctx, &mut app);
+            assert_eq!(app.points.len() + app.raw_anchors.len(), 1, "a point is picked (object: {object})");
+            let Some((cells, x0, cell_w, scroll)) = ctx.data(|d| d.get_temp::<(egui::Rect, f32, f32, f32)>(egui::Id::unique("tl_geometry"))) else { panic!("the timeline drew") };
+            click(&ctx, &mut app, pos2(x0 + (0.5 - scroll) * cell_w, cells.center().y), Modifiers::NONE);
+            let delete = Event::Key { key: egui::Key::Delete, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+            frame(&ctx, &mut app, vec![delete], Modifiers::NONE);
+            assert!(app.s.elements_on(app.s.layer).is_empty(), "all of the artwork is gone (object: {object})");
+        }
+    }
+
     /// #529: the header's View Only the Active Layer toggle leaves the active layer's row alone
     /// on the timeline; clicked again, every row is back.
     #[test]
@@ -3131,6 +3284,66 @@ mod tests {
         assert_eq!(app.s.timeline().layer(top).and_then(|l| l.parent), Some(folder), "moved child stays inside the folder");
         assert_eq!(app.s.timeline().layer(bottom).and_then(|l| l.parent), Some(folder), "sibling stays inside the folder");
         assert_eq!(shown_ids(&app), vec![top], "after the drag ends, the filter follows the now-active child");
+    }
+
+    /// A bone, width point or pin picked with a tool must not take Delete ahead of the artwork that
+    /// a frame click selects.
+    #[test]
+    fn a_frame_click_clears_the_tool_selections_delete_would_take() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+        let l = app.s.layer;
+        app.run("draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20, "fill": "#000000", "stroke": null, "object": true}));
+        app.bone_sel = Some(anicraft_engine::doc::BoneId(1));
+        app.width_sel = Some((anicraft_engine::doc::ElementId(1), 0));
+        app.warp_pin = Some((anicraft_engine::doc::ElementId(1), anicraft_engine::doc::warp::PinId(0)));
+        app.frame_sel = Some(FrameSel::cell(l, 0));
+        select_frame_art(&mut app);
+        assert!(app.bone_sel.is_none() && app.width_sel.is_none() && app.warp_pin.is_none(), "a tool selection survived the frame click");
+        assert!(!app.s.selection.is_empty(), "the artwork is selected");
+        assert_eq!(app.status.as_ref().map(|s| s.text.as_str()), Some("1 element selected"), "the status line says how much artwork was selected");
+    }
+
+    /// With Edit Multiple Frames on, a frame click takes the artwork as its own selection, and the
+    /// playhead's selection lets go.
+    #[test]
+    fn a_frame_click_with_edit_multiple_frames_takes_the_artwork() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+        let l = app.s.layer;
+        app.run("draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20, "fill": "#000000", "stroke": null, "object": true}));
+        app.onion.edit_multiple = true;
+        app.frame_sel = Some(FrameSel::cell(l, 0));
+        select_frame_art(&mut app);
+        assert_eq!(app.onion_ui.sel.len(), 1, "one item, on its keyframe");
+        assert!(app.s.selection.is_empty(), "the playhead lets go");
+        assert_eq!(app.status.as_ref().map(|s| s.text.as_str()), Some("1 element selected"), "the status line counts the multi-frame selection");
+    }
+
+    /// Selecting frames announces how much artwork they took: several elements count up, and a
+    /// blank frame says nothing is selected — with Edit Multiple Frames on as well as off, where
+    /// the blank frame also lets go of the multi-frame selection from before.
+    #[test]
+    fn selecting_frames_announces_how_much_artwork_was_selected() {
+        for editing in [false, true] {
+            let ctx = egui::Context::default();
+            let mut app = App::with_context(&ctx, anicraft_engine::Session::default(), Some(std::path::PathBuf::from("unused.png")));
+            let l = app.s.layer;
+            app.run("draw.rect", json!({"x": 0, "y": 0, "w": 20, "h": 20, "fill": "#000000", "stroke": null, "object": true}));
+            app.run("draw.rect", json!({"x": 40, "y": 0, "w": 20, "h": 20, "fill": "#000000", "stroke": null, "object": true}));
+            app.run("timeline.insert_frame", json!({"layer": l.0, "frame": 0, "count": 4}));
+            app.onion.edit_multiple = editing;
+            app.frame_sel = Some(FrameSel::cell(l, 0));
+            select_frame_art(&mut app);
+            assert_eq!(app.status.as_ref().map(|s| s.text.as_str()), Some("2 elements selected"), "both rectangles (Edit Multiple Frames: {editing})");
+            // A blank keyframe past the artwork: nothing is selected, and it says so.
+            app.run("timeline.insert_blank_keyframe", json!({"layer": l.0, "frame": 5}));
+            app.s.set_frame(5);
+            app.frame_sel = Some(FrameSel::cell(l, 5));
+            select_frame_art(&mut app);
+            assert!(app.s.selection.is_empty() && app.onion_ui.sel.is_empty(), "nothing stays selected (Edit Multiple Frames: {editing})");
+            assert_eq!(app.status.as_ref().map(|s| s.text.as_str()), Some("No artwork selected"), "a blank frame says so (Edit Multiple Frames: {editing})");
+        }
     }
 
     /// #653: at any reachable layers-column width (down to the narrowest), the View Only the

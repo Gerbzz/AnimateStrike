@@ -110,6 +110,37 @@ fn by_keyframe(items: &[FrameItem]) -> BTreeMap<(LayerId, u32), Vec<ElementId>> 
     out
 }
 
+/// Keeps the items whose keyframe the markers reach, and counts the rest. An end-only outline is
+/// owned by its tween's end keyframe, which can start past the markers while the outline shows
+/// inside them; a change leaves that keyframe alone and says how many items it left, as Paste in
+/// Place does for the keyframes outside the markers.
+fn within_markers<T>(s: &Session, items: Vec<T>, item: impl Fn(&T) -> FrameItem, first: u32, last: u32) -> (Vec<T>, usize) {
+    let tl = s.timeline();
+    let mut kept = Vec::with_capacity(items.len());
+    let mut outside = 0;
+    for it in items {
+        let f = item(&it);
+        let reached = tl
+            .layer(f.layer)
+            .and_then(|l| l.keyframe_starting_at(f.frame).and_then(|i| l.keyframes.get(i)))
+            .is_some_and(|k| k.start <= last && k.end() > first);
+        if reached {
+            kept.push(it);
+        } else {
+            outside += 1;
+        }
+    }
+    (kept, outside)
+}
+
+fn nothing_within(verb: &str, outside: usize) -> EngineError {
+    if outside == 0 {
+        EngineError::State(format!("nothing to {verb} on the frames between the markers"))
+    } else {
+        EngineError::State(format!("nothing to {verb} on the frames between the markers: {outside} item(s) are on keyframes outside them"))
+    }
+}
+
 fn items_json(items: &[FrameItem]) -> Value {
     json!(items.iter().map(FrameItem::to_json).collect::<Vec<_>>())
 }
@@ -226,12 +257,13 @@ fn move_cmd(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(EngineError::Param("the move is too large".into()));
     }
     let merge = merge_param(p)?;
-    let items: Vec<FrameItem> = chosen(s, p, first, last)?.into_iter().map(|(it, _)| it).collect();
+    let (chosen, outside) = within_markers(s, chosen(s, p, first, last)?, |(it, _)| *it, first, last);
+    let items: Vec<FrameItem> = chosen.into_iter().map(|(it, _)| it).collect();
     let keyframes = by_keyframe(&items).len();
     let mv = Affine::translate(d.x, d.y);
     let moved = if d == Vec2::ZERO { 0 } else { apply_each(s, &items.iter().map(|it| (*it, mv)).collect::<Vec<_>>())? };
     let items = if moved > 0 { finish(s, items, merge)? } else { items };
-    Ok(json!({"moved": moved, "keyframes": keyframes, "dx": d.x, "dy": d.y, "items": items_json(&items)}))
+    Ok(json!({"moved": moved, "keyframes": keyframes, "outside": outside, "dx": d.x, "dy": d.y, "items": items_json(&items)}))
 }
 
 /// The transform a `frames.transform` call asks for, given the items' bounds together.
@@ -277,25 +309,26 @@ fn transform_param(p: &Value, bounds: Rect) -> Result<Affine> {
 fn transform_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let (first, last) = range_param(p)?;
     let merge = merge_param(p)?;
-    let chosen = chosen(s, p, first, last)?;
+    let (chosen, outside) = within_markers(s, chosen(s, p, first, last)?, |(it, _)| *it, first, last);
     if chosen.is_empty() {
-        return Err(EngineError::State("nothing to transform on the frames between the markers".into()));
+        return Err(nothing_within("transform", outside));
     }
     let bounds = chosen.iter().fold(Rect::EMPTY, |r, (_, b)| r.union(b));
     let m = transform_param(p, bounds)?;
     let items: Vec<FrameItem> = chosen.into_iter().map(|(it, _)| it).collect();
     let n = apply_each(s, &items.iter().map(|it| (*it, m)).collect::<Vec<_>>())?;
     let items = finish(s, items, merge)?;
-    Ok(json!({"transformed": n, "keyframes": by_keyframe(&items).len(), "matrix": m.m, "items": items_json(&items)}))
+    Ok(json!({"transformed": n, "keyframes": by_keyframe(&items).len(), "outside": outside, "matrix": m.m, "items": items_json(&items)}))
 }
 
 fn align_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let (first, last) = range_param(p)?;
     let edge = str_req(p, "edge")?;
     let merge = merge_param(p)?;
-    let chosen: Vec<(FrameItem, Rect)> = chosen(s, p, first, last)?.into_iter().filter(|(_, b)| !b.is_empty()).collect();
+    let nonempty: Vec<(FrameItem, Rect)> = chosen(s, p, first, last)?.into_iter().filter(|(_, b)| !b.is_empty()).collect();
+    let (chosen, outside) = within_markers(s, nonempty, |(it, _)| *it, first, last);
     if chosen.is_empty() {
-        return Err(EngineError::State("nothing to align on the frames between the markers".into()));
+        return Err(nothing_within("align", outside));
     }
     let to_stage = opt_bool(p, "to_stage")?.unwrap_or(chosen.len() == 1);
     let target = if to_stage { Rect::new(0.0, 0.0, s.doc.stage.width as f32, s.doc.stage.height as f32) } else { chosen.iter().fold(Rect::EMPTY, |r, (_, b)| r.union(b)) };
@@ -321,7 +354,7 @@ fn align_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let moved: Vec<FrameItem> = moves.iter().map(|(it, _)| *it).collect();
     let mut items: Vec<FrameItem> = chosen.iter().map(|(it, _)| *it).filter(|it| !moved.contains(it)).collect();
     items.extend(finish(s, moved, merge)?);
-    Ok(json!({"moved": n, "to_stage": to_stage, "items": items_json(&items)}))
+    Ok(json!({"moved": n, "to_stage": to_stage, "outside": outside, "items": items_json(&items)}))
 }
 
 fn merge_cmd(s: &mut Session, p: &Value) -> Result<Value> {
@@ -329,18 +362,20 @@ fn merge_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     if items_param(p)?.is_none() {
         return Err(EngineError::Param("param 'items' is required (the items a drag moved)".into()));
     }
-    let items: Vec<FrameItem> = chosen(s, p, first, last)?.into_iter().map(|(it, _)| it).collect();
+    let all: Vec<FrameItem> = chosen(s, p, first, last)?.into_iter().map(|(it, _)| it).collect();
+    let (items, outside) = within_markers(s, all, |it| *it, first, last);
     let items = remerge(s, &items)?;
-    Ok(json!({"items": items_json(&items)}))
+    Ok(json!({"outside": outside, "items": items_json(&items)}))
 }
 
 // ----- delete, copy, cut, paste --------------------------------------------------------------
 
 fn delete_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let (first, last) = range_param(p)?;
-    let items: Vec<FrameItem> = chosen(s, p, first, last)?.into_iter().map(|(it, _)| it).collect();
+    let (chosen, outside) = within_markers(s, chosen(s, p, first, last)?, |(it, _)| *it, first, last);
+    let items: Vec<FrameItem> = chosen.into_iter().map(|(it, _)| it).collect();
     if items.is_empty() {
-        return Err(EngineError::State("nothing to delete on the frames between the markers".into()));
+        return Err(nothing_within("delete", outside));
     }
     let groups = by_keyframe(&items);
     let mut deleted = 0usize;
@@ -353,7 +388,7 @@ fn delete_cmd(s: &mut Session, p: &Value) -> Result<Value> {
         deleted += before - kf.elements.len();
     }
     s.selection.clear();
-    Ok(json!({"deleted": deleted, "keyframes": groups.len(), "items": []}))
+    Ok(json!({"deleted": deleted, "keyframes": groups.len(), "outside": outside, "items": []}))
 }
 
 /// The layers' order in `tl`, top first, for sorting.
@@ -363,9 +398,11 @@ fn rank(tl: &Timeline, l: LayerId) -> usize {
 
 fn copy_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let (first, last) = range_param(p)?;
-    let items: Vec<FrameItem> = chosen(s, p, first, last)?.into_iter().map(|(it, _)| it).collect();
+    // The same items as Cut removes, so a cut never reports more than it took.
+    let (chosen, outside) = within_markers(s, chosen(s, p, first, last)?, |(it, _)| *it, first, last);
+    let items: Vec<FrameItem> = chosen.into_iter().map(|(it, _)| it).collect();
     if items.is_empty() {
-        return Err(EngineError::State("nothing to copy on the frames between the markers".into()));
+        return Err(nothing_within("copy", outside));
     }
     let tl = s.timeline();
     let mut groups: Vec<((LayerId, u32), Vec<ElementId>)> = by_keyframe(&items).into_iter().collect();
@@ -385,13 +422,13 @@ fn copy_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let carried = crate::transfer::carry(s, &all, []);
     let (n, keyframes) = (all.len(), layers.len());
     s.clipboard = Clipboard { layers, carried };
-    Ok(json!({"copied": n, "keyframes": keyframes}))
+    Ok(json!({"copied": n, "keyframes": keyframes, "outside": outside}))
 }
 
 fn cut_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let v = copy_cmd(s, p)?;
     delete_cmd(s, p)?;
-    Ok(json!({"cut": v["copied"], "keyframes": v["keyframes"], "items": []}))
+    Ok(json!({"cut": v["copied"], "keyframes": v["keyframes"], "outside": v["outside"], "items": []}))
 }
 
 /// The first frames of `layer`'s keyframes that Edit Multiple Frames shows in `first..=last`

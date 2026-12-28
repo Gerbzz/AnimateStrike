@@ -72,7 +72,7 @@ This page is generated from the command registry, so it always matches the versi
 - **Paste Frames** `timeline.paste_frames` · Edit › Timeline · **Ctrl+Alt+V** (macOS **⌥⌘V**) · changes the document
   Parameters: `{layer?, frame?} (top layer and first frame; default: active layer, playhead)`
 - **Select All** `edit.select_all` · **Ctrl+A** (macOS **⌘A**)
-  Parameters: `{}`
+  Parameters: `{layers?: [ids] (only the artwork on these layers, as selecting their frames on the timeline does; of several, never the camera's or an armature's)} every visible, unlocked layer's artwork at the playhead`
 - **Deselect All** `edit.deselect` · **Ctrl+Shift+A** (macOS **⇧⌘A**)
   Parameters: `{}`
 - **Clear** `edit.delete` · **Delete** (macOS **⌫**) · changes the document
