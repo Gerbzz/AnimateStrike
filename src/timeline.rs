@@ -1656,6 +1656,25 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
         cr.context_menu(|ui| {
             ui.set_min_width(220.0);
+            let here = app.s.active_layer().and_then(|l| l.keyframe_at(app.s.frame));
+            let motion = here.is_some_and(|k| k.motion.is_some());
+            let tween = here.and_then(|k| k.tween.as_ref()).map(|t| t.kind);
+            if motion {
+                menus::cmd_item(app, ui, "timeline.create_tween");
+                menus::cmd_item(app, ui, "timeline.remove_tween");
+            } else if let Some(kind) = tween {
+                menus::cmd_item(app, ui, "timeline.create_motion_tween");
+                menus::cmd_item(app, ui, if kind == TweenKind::Shape { "timeline.create_tween" } else { "timeline.create_shape_tween" });
+                menus::cmd_item(app, ui, "timeline.remove_tween");
+            } else {
+                menus::cmd_item(app, ui, "timeline.create_motion_tween");
+                menus::cmd_item(app, ui, "timeline.create_tween");
+                menus::cmd_item(app, ui, "timeline.create_shape_tween");
+                if app.frame_sel.is_some_and(|s| s.has_tweens(&app.s.timeline().layers)) {
+                    menus::cmd_item(app, ui, "timeline.remove_tween");
+                }
+            }
+            ui.separator();
             for id in ["timeline.insert_frame", "timeline.remove_frame", "timeline.insert_keyframe", "timeline.insert_blank_keyframe", "timeline.clear_keyframe"] {
                 menus::cmd_item(app, ui, id);
             }
@@ -1666,25 +1685,22 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             for id in ["timeline.reverse_frames", "timeline.convert_to_frame_by_frame", crate::stagger_ui::COMMAND] {
                 menus::cmd_item(app, ui, id);
             }
-            ui.separator();
             let here = app.s.active_layer().and_then(|l| l.keyframe_at(app.s.frame));
             // A sound on these frames: cut it at the playhead, or shape it (ADR 0039, 0140).
             if here.is_some_and(|k| k.sound.is_some()) {
+                ui.separator();
                 menus::cmd_item(app, ui, "sound.split");
                 if ui.button(tr!("Edit Envelope…")).clicked() {
                     crate::envelope::open(app);
                     ui.close();
                 }
-                ui.separator();
             }
-            let here = app.s.active_layer().and_then(|l| l.keyframe_at(app.s.frame));
-            if here.is_some_and(|k| k.motion.is_some()) {
+            if motion {
+                ui.separator();
                 if ui.button(tr!("Motion Editor")).clicked() {
                     app.show_panel(crate::dock::Panel::MotionEditor);
                     ui.close();
                 }
-                menus::cmd_item(app, ui, "timeline.create_tween");
-                menus::cmd_item(app, ui, "timeline.remove_tween");
                 ui.separator();
                 let (split, join) = motion_cuts(app);
                 if ui.add_enabled(split, egui::Button::new(tr!("Split Motion"))).clicked() {
@@ -1697,30 +1713,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
                 return;
             }
-            let tween = here.and_then(|k| k.tween.clone());
-            match tween {
-                Some(t) => {
-                    menus::cmd_item(app, ui, "timeline.create_motion_tween");
-                    menus::cmd_item(app, ui, if t.kind == TweenKind::Shape { "timeline.create_tween" } else { "timeline.create_shape_tween" });
-                    menus::cmd_item(app, ui, "timeline.remove_tween");
-                    ui.separator();
-                    // Eases (ADR 0081): the window, and an ease carried from one tween to another.
-                    if ui.button(tr!("Edit Ease…")).clicked() {
-                        crate::ease_editor::open_here(app);
-                        ui.close();
-                    }
-                    menus::cmd_item(app, ui, "ease.copy");
-                    if app.s.ease_clipboard.is_some() {
-                        menus::cmd_item(app, ui, "ease.paste");
-                    }
+            if tween.is_some() {
+                ui.separator();
+                // Eases (ADR 0081): the window, and an ease carried from one tween to another.
+                if ui.button(tr!("Edit Ease…")).clicked() {
+                    crate::ease_editor::open_here(app);
+                    ui.close();
                 }
-                None => {
-                    menus::cmd_item(app, ui, "timeline.create_motion_tween");
-                    menus::cmd_item(app, ui, "timeline.create_tween");
-                    menus::cmd_item(app, ui, "timeline.create_shape_tween");
-                    if app.frame_sel.is_some_and(|s| s.has_tweens(&app.s.timeline().layers)) {
-                        menus::cmd_item(app, ui, "timeline.remove_tween");
-                    }
+                menus::cmd_item(app, ui, "ease.copy");
+                if app.s.ease_clipboard.is_some() {
+                    menus::cmd_item(app, ui, "ease.paste");
                 }
             }
         });
