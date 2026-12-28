@@ -18,6 +18,10 @@
 # CLI Gatekeeper looks the ticket up online the first time a quarantined copy runs. `spctl --assess
 # --type install` does that same online lookup here, which is how this script proves the CLI was
 # notarized.
+#
+# The app in the DMG is always strict-verified (codesign --verify --strict --deep), in the image and as
+# a ditto copy taken out of it, even for ad-hoc builds: extended attributes such as FinderInfo make
+# strict verification fail, and that must not ship.
 set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
@@ -98,6 +102,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Deep, strict signature check of a bundle. On failure print the extended attributes that break it
+# (com.apple.FinderInfo from an image built with makehybrid) for diagnosis.
+strict_verify() {
+  if codesign --verify --strict --deep --verbose=2 "$1"; then
+    return
+  fi
+  echo "error: $(basename "$1") fails strict code signing verification; extended attributes:" >&2
+  xattr -lr "$1" >&2 || true
+  return 1
+}
+
 # ---- CLI zip -----------------------------------------------------------------------------------
 echo "==> $(basename "$CLI_ZIP")"
 ditto -x -k "$CLI_ZIP" "$WORK/cli"
@@ -177,6 +192,12 @@ for app_bundle in "$WORK/dmg"/*.app; do
     echo "error: $(basename "$app_bundle") has no executables in Contents/MacOS" >&2
     exit 1
   fi
+  # Integrity of the app as shipped: in the image, then as a copy taken out of it (what gets installed).
+  strict_verify "$app_bundle" || exit 1
+  mkdir -p "$WORK/installed"
+  installed="$WORK/installed/$(basename "$app_bundle")"
+  ditto "$app_bundle" "$installed"
+  strict_verify "$installed" || exit 1
 done
 if [[ "$app_found" = 0 ]]; then
   echo "error: $(basename "$DMG") has no .app bundle" >&2
@@ -191,9 +212,9 @@ if [[ "$FAILED" != 0 ]]; then
 fi
 
 if [[ "$STRICT" = 1 ]]; then
-  result="signed (Developer ID, hardened runtime), notarized; DMG stapled"
+  result="signed (Developer ID, hardened runtime), notarized; DMG stapled; app in the DMG strict-verified"
 else
-  result="signature intact; Developer ID and notarization not required (no signing secrets)"
+  result="signature intact; app in the DMG strict-verified; Developer ID and notarization not required (no signing secrets)"
 fi
 echo "==> verified: $result"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
