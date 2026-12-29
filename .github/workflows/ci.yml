@@ -32,6 +32,8 @@ jobs:
         libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev
         libgtk-3-dev libasound2-dev mesa-vulkan-drivers ffmpeg
       command: cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings
+      # Block Harden-Runner egress to the shared list (craft-common-actions#611)
+      egress-policy: block
 
   # The licence policy (deny.toml, docs/legal/compliance.md): the shared gate doesn't run
   # cargo-deny, so AniCraft checks its own dependency licences, bans and sources here.

@@ -46,3 +46,5 @@ jobs:
         # The web editor bundle and its release zip (#210): what the release workflow's web job runs.
         packaging/web/package.sh
         ls -l web dist/release
+      # Block Harden-Runner egress to the shared list (craft-common-actions#611)
+      egress-policy: block
