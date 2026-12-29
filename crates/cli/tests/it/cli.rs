@@ -317,3 +317,82 @@ mod desktop {
         assert_eq!(got.status.code(), Some(128 + 15));
     }
 }
+
+/// Ctrl-C during a video export removes the hidden temporary file beside the output and
+/// still exits 130 (#1097). The encoder is a script that makes the temporary file and then
+/// waits, as a long encode would.
+#[cfg(unix)]
+#[test]
+fn ctrl_c_during_a_video_export_removes_the_temporary_file() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::{Command, Stdio};
+
+    let dir = workdir("video-ctrl-c");
+    let ffmpeg = dir.join("fake-ffmpeg");
+    std::fs::write(
+        &ffmpeg,
+        "#!/bin/sh\nfor last; do :; done\necho partial > \"$last\"\necho $$ > \"$ANICRAFT_TEST_MARKER\"\nexec sleep 60\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let marker = dir.join("encoder-started");
+    let out = dir.join("movie.mp4");
+    let params = format!(r#"{{"path":{:?},"ffmpeg":{:?}}}"#, out.display().to_string(), ffmpeg.display().to_string());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_anicraft-cli"))
+        .args(["exec", "--sample", "file.export_video", &params])
+        .env("ANICRAFT_TEST_MARKER", &marker)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    // Wait for the encoder to be running with its temporary file beside the output.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let temp = loop {
+        let found = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(".anicraft-video-")));
+        if marker.exists() && let Some(temp) = found {
+            break temp;
+        }
+        assert!(std::time::Instant::now() < deadline, "the export never reached the encoder");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let encoder_pid = std::fs::read_to_string(&marker).unwrap();
+    let sent = Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap();
+    assert!(sent.success(), "could not interrupt the export");
+    let status = child.wait().unwrap();
+    let _ = Command::new("kill").args(["-KILL", encoder_pid.trim()]).status();
+    assert_eq!(status.code(), Some(130), "Ctrl-C exits as interrupted");
+    assert!(!temp.exists(), "the hidden temporary file stayed: {}", temp.display());
+    assert!(!out.exists(), "an interrupted export made the output file");
+}
+
+/// The built-in MP4 encoder runs in this process: Ctrl-C partway removes its temporary file and
+/// leaves the existing output as it was (#1097, ADR 0149).
+#[cfg(unix)]
+#[test]
+fn ctrl_c_during_a_built_in_mp4_export_removes_the_temporary_file() {
+    use std::process::{Command, Stdio};
+
+    let dir = workdir("mp4-ctrl-c");
+    let out = dir.join("movie.mp4");
+    std::fs::write(&out, "keep me").unwrap();
+    // Large frames, so the export is still running when the signal arrives.
+    let params = format!(r#"{{"path":{:?},"scale":3,"confirm":true}}"#, out.display().to_string());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_anicraft-cli"))
+        .args(["exec", "--sample", "file.export_video", &params])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let hidden = || std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(".anicraft-video-")));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while hidden().is_none() {
+        assert!(child.try_wait().unwrap().is_none(), "the export ended before it could be interrupted");
+        assert!(std::time::Instant::now() < deadline, "the export never made its temporary file");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let sent = Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap();
+    assert!(sent.success(), "could not interrupt the export");
+    assert_eq!(child.wait().unwrap().code(), Some(130), "Ctrl-C exits as interrupted");
+    assert_eq!(hidden(), None, "the hidden temporary file stayed");
+    assert_eq!(std::fs::read(&out).unwrap(), b"keep me", "an interrupted export replaced the output");
+}

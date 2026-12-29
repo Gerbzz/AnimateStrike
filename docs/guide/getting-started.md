@@ -201,12 +201,12 @@ To export an **animated GIF**:
 
 To export a **video**:
 
-1. Install ffmpeg, the free video tool, if you haven't already. AniCraft uses your own copy
-   of ffmpeg and doesn't include a video encoder. If it can't find ffmpeg, it tells you how
-   to get it.
-2. Choose **File › Export › Export Video…**.
-3. Pick a name ending in `.webm` (the default, royalty-free) or `.mp4`. The video includes
-   your movie's sound.
+1. Choose **File › Export › Export Video…**.
+2. Pick a name ending in `.mp4` (the default). The video includes your movie's sound, and
+   there is nothing else to install.
+
+For **WebM** (royalty-free), end the name in `.webm`; that needs
+[ffmpeg](exporting-and-publish.md#setting-up-ffmpeg) on your computer.
 
 For full-colour animation with real transparency, which GIF can't do, use **Export Animated
 PNG…** or **Export Animated WebP…** in the same menu. To set up several formats at once and

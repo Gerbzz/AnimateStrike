@@ -21,7 +21,8 @@
 //! strokes, reflecting gradients, …). The self-authored corpus in `tests/corpus/` covers
 //! every feature listed here, with golden renders (ADR 0035).
 
-use crate::edges::{self, Edge};
+use crate::edges;
+use craft_xfl::edges::Edge;
 use crate::xml::{self, Element as X};
 use craft_xfl::filters::{Filter as NativeFilter, FilterKind as NativeFilterKind, FilterList as NativeFilterList, FilterSide as NativeFilterSide};
 use anicraft_doc::{
@@ -519,10 +520,10 @@ impl<'a> Builder<'a> {
         let edges: Vec<Edge> = schema.edges().map(|edge| {
             let parsed = edge.encoded_segments().map(edges::parse_runs).unwrap_or_default();
             unread = unread.saturating_add(parsed.unread);
-            Edge { fill_left: edge.fill_style0().unwrap_or(0), fill_right: edge.fill_style1().unwrap_or(0), stroke: edge.stroke_style().unwrap_or(0), segs: parsed.segs }
+            Edge { fill_left: edge.fill_style0().unwrap_or(0), fill_right: edge.fill_style1().unwrap_or(0), stroke: edge.stroke_style().unwrap_or(0), segments: parsed.segs }
         }).collect();
         self.report.skip_many("outline parts AniCraft couldn't read (left out)", unread);
-        let drawn = |e: &&Edge| !e.segs.is_empty();
+        let drawn = |e: &&Edge| !e.segments.is_empty();
         // Every index the shape declares counts as defined, usable or not: an edge naming a style
         // whose only definition was unusable is not a style the shape doesn't have.
         let defined_fills: HashSet<u32> = schema.fills().map(|style| style.index().unwrap_or(0)).filter(|i| *i > 0).collect();
@@ -531,12 +532,14 @@ impl<'a> Builder<'a> {
         self.report.skip_many("strokes in a style their shape doesn't have (left out)", stray_strokes.len());
         let stray_fills: BTreeSet<u32> = edges.iter().filter(drawn).flat_map(|e| [e.fill_left, e.fill_right]).filter(|i| *i > 0 && !defined_fills.contains(i)).collect();
         self.report.skip_many("fills in a style their shape doesn't have (left out)", stray_fills.len());
-        let (fill_segs, _) = edges::collect_fill_segs(&edges);
+        // Each style's segments are gathered in one pass over the outline (craft-xfl).
+        let fill_segs = craft_xfl::edges::collect_fill_segments(&edges);
         for (index, p) in fills {
             if index == 0 {
                 continue;
             }
-            let (path, gaps) = edges::region_from_segs(fill_segs.get(&index).map(Vec::as_slice).unwrap_or(&[]));
+            let (loops, gaps) = craft_xfl::edges::fill_region_loops(fill_segs.get(&index).map(Vec::as_slice).unwrap_or(&[]));
+            let path = edges::fill_path(&loops);
             // A fill's outline always closes in Animate's files; one that doesn't here has lost
             // a part. It is closed straight across, which can cover more than the fill did.
             self.report.skip_many("fills with a gap in their outline (closed straight across)", gaps);
@@ -545,12 +548,13 @@ impl<'a> Builder<'a> {
             }
         }
         // Each stroke's edges are grouped in one pass, so no style rescans the whole outline.
-        let stroke_groups = edges::group_strokes(&edges);
+        let stroke_groups = craft_xfl::edges::group_strokes(&edges);
         for (index, s) in strokes {
             if index == 0 {
                 continue;
             }
-            let path = edges::stroke_path_of(stroke_groups.get(&index).into_iter().flatten().copied());
+            let runs = craft_xfl::edges::stroke_runs(stroke_groups.get(&index).into_iter().flatten().copied());
+            let path = edges::stroke_path(&runs);
             if !path.is_empty() {
                 out.push(self.element(ElementKind::Shape(Shape { path: Arc::new(path), fill: None, stroke: Some(s), fill_rule: FillRule::NonZero, merge, warp: None, primitive: None }), m, ColorEffect::default()));
             }

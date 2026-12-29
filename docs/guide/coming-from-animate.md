@@ -201,8 +201,8 @@ ActionScript 1.0 and 2.0, and scripts placed on instances. See [Interactivity](i
   and XFL folders, as new documents named after the file, but can't save back to them. See
   [Opening Animate files](opening-animate-files.md).
 * There is **no SWF** export. For the web, **Export HTML Canvas** writes one page that plays the
-  movie, buttons and scripts in any browser. Video (with your own ffmpeg), GIF, animated PNG and
-  WebP, Lottie, sprite sheets, SVG and PNG are there too, and **File › Publish** writes all the
+  movie, buttons and scripts in any browser. Video (MP4, or WebM with your own ffmpeg), GIF,
+  animated PNG and WebP, Lottie, sprite sheets, SVG and PNG are there too, and **File › Publish** writes all the
   formats you choose at once. See [Exporting and publishing](exporting-and-publish.md).
 * **Test Movie** (**Ctrl+Enter**) opens in its own window with an Output panel; **Esc** closes it.
 

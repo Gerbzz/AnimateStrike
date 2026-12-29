@@ -58,6 +58,11 @@ pub struct Updates {
     restart: Option<self_update::Restart>,
 }
 impl Updates {
+    /// An update is installing: editing pauses until the restart (`show`).
+    pub fn installing(&self) -> bool {
+        self.installing
+    }
+
     /// Read the previous update result when the first desktop frame can show it.
     pub fn startup(&mut self) {
         if crate::brand::disable_updates() {

@@ -234,6 +234,133 @@ fn a_motion_tweens_object_moves_but_does_not_scale_on_several_frames() {
     run(&mut s, "frames.transform", json!({"first": 0, "last": 9, "a": 1, "b": 0, "c": 0, "d": 1, "e": 10, "f": 0}));
 }
 
+/// A shape tween from one stroked outline on frame 0 to two on frame 5. The second one grows in
+/// over the tween, and only the end keyframe (5) holds it. Returns the session, the layer and that
+/// end-only outline's id.
+fn tween_with_end_only_outline() -> (Session, LayerId, ElementId) {
+    let mut s = Session::default();
+    s.style.object_drawing = false;
+    let layer = s.layer;
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 40, "h": 40, "fill": null, "stroke": "#000000"}));
+    run(&mut s, "timeline.goto", json!({"frame": 5}));
+    run(&mut s, "timeline.insert_keyframe", json!({}));
+    let grown = ElementId(run(&mut s, "draw.rect", json!({"x": 100, "y": 0, "w": 40, "h": 40, "fill": null, "stroke": "#ff0000"}))["element"].as_u64().unwrap());
+    run(&mut s, "timeline.goto", json!({"frame": 0}));
+    run(&mut s, "timeline.create_shape_tween", json!({}));
+    run(&mut s, "timeline.goto", json!({"frame": 2}));
+    (s, layer, grown)
+}
+
+/// An outline only the end keyframe of a shape tween holds is owned by that end keyframe, whichever
+/// keyframe the playhead is on: Delete removes it there, and the count it reports is what was removed.
+#[test]
+fn an_end_only_outline_of_a_shape_tween_is_deleted_from_the_end_keyframe() {
+    let (mut s, layer, grown) = tween_with_end_only_outline();
+    let grown_items: Vec<_> = s.multi_frame_items(0, 5).iter().filter(|(it, _)| it.element == grown).map(|(it, _)| *it).collect();
+    assert!(!grown_items.is_empty(), "the end-only outline is shown");
+    assert!(grown_items.iter().all(|it| it.frame == 5), "every item of it is owned by frame 5: {grown_items:?}");
+    let end = |s: &Session| key(s, layer, 5).elements.iter().any(|e| e.id == grown);
+    assert!(end(&s));
+    // Delete the items as the front end returns them: the outline goes from its end keyframe, the
+    // start keyframe's outline stays, and the count is what was removed.
+    let start_outline = key(&s, layer, 0).elements[0].id;
+    let list: Vec<Value> = grown_items.iter().map(|it| json!([it.layer.0, it.frame, it.element.0])).collect();
+    // The same element claimed on frame 0 (where it is not) is not one of the shown items: refused.
+    let mut wrong = list.clone();
+    wrong.push(json!([layer.0, 0, grown.0]));
+    assert!(s.execute("frames.delete", &json!({"first": 0, "last": 5, "items": wrong})).is_err(), "an item on the wrong keyframe is refused");
+    assert!(end(&s), "a refused Delete changes nothing");
+    let v = run(&mut s, "frames.delete", json!({"first": 0, "last": 5, "items": list}));
+    assert_eq!((v["deleted"].as_u64(), v["keyframes"].as_u64(), v["outside"].as_u64()), (Some(grown_items.len() as u64), Some(1), Some(0)));
+    assert!(!end(&s));
+    assert!(key(&s, layer, 0).elements.iter().any(|e| e.id == start_outline));
+}
+
+/// Edit Multiple Frames changes only the keyframes the markers reach. The end-only outline shows
+/// inside markers 0..=3 but belongs to frame 5, so Clear, Move and an explicit Clear of it leave
+/// frame 5 alone and say how many items they left.
+#[test]
+fn a_change_inside_the_markers_leaves_an_end_keyframe_outside_them() {
+    let (mut s, layer, grown) = tween_with_end_only_outline();
+    let shown = s.multi_frame_items(0, 3);
+    let outside: Vec<_> = shown.iter().filter(|(it, _)| it.frame > 3).map(|(it, _)| *it).collect();
+    assert!(outside.iter().any(|it| it.element == grown), "the outline shows inside the markers, owned outside them: {outside:?}");
+    let end = |s: &Session| key(s, layer, 5).elements.iter().any(|e| e.id == grown);
+    let v = run(&mut s, "frames.delete", json!({"first": 0, "last": 3}));
+    assert_eq!((v["deleted"].as_u64(), v["outside"].as_u64()), (Some((shown.len() - outside.len()) as u64), Some(outside.len() as u64)));
+    assert!(end(&s), "frame 5 changed");
+    // Moving the outline on its own is refused the same way: nothing moves, and it is counted.
+    let bounds = |s: &Session| key(s, layer, 5).elements.iter().find(|e| e.id == grown).map(|e| e.bounds(&s.doc));
+    let before = bounds(&s);
+    let it = outside.iter().find(|it| it.element == grown).copied().unwrap();
+    let v = run(&mut s, "frames.edit_multiple", json!({"first": 0, "last": 3, "dx": 7, "dy": 0, "items": [[it.layer.0, it.frame, it.element.0]]}));
+    assert_eq!((v["moved"].as_u64(), v["outside"].as_u64()), (Some(0), Some(1)));
+    assert_eq!(bounds(&s), before, "frame 5 moved");
+    // The same item, explicitly, under Clear: refused, with the reason.
+    let err = s.execute("frames.delete", &json!({"first": 0, "last": 3, "items": [[it.layer.0, it.frame, it.element.0]]})).unwrap_err();
+    assert!(err.to_string().contains("outside them"), "{err}");
+    assert!(end(&s));
+}
+
+/// The end-only outline's owner is the end keyframe of its shape tween, not an earlier keyframe
+/// that holds a copy of it (keyframe copies keep element ids). Frame 0 holds X and Y, keyframes 5
+/// and 10 are copies of it, X is removed from 5, and the tween runs 5 → 10: at frame 7, X is what
+/// keyframe 10 alone holds, so its owner is 10, not 0.
+#[test]
+fn an_end_only_outline_is_owned_by_its_tween_end_not_an_earlier_copy() {
+    let mut s = Session::default();
+    s.style.object_drawing = false;
+    let layer = s.layer;
+    let x = ElementId(run(&mut s, "draw.rect", json!({"x": 0, "y": 0, "w": 40, "h": 40, "fill": null, "stroke": "#000000"}))["element"].as_u64().unwrap());
+    run(&mut s, "draw.rect", json!({"x": 100, "y": 0, "w": 40, "h": 40, "fill": null, "stroke": "#000000"}));
+    for f in [10, 5] {
+        run(&mut s, "timeline.goto", json!({"frame": f}));
+        run(&mut s, "timeline.insert_keyframe", json!({}));
+    }
+    run(&mut s, "timeline.goto", json!({"frame": 5}));
+    run(&mut s, "element.select", json!({"ids": [x.0]}));
+    run(&mut s, "edit.delete", json!({}));
+    run(&mut s, "timeline.goto", json!({"frame": 5}));
+    run(&mut s, "timeline.create_shape_tween", json!({}));
+    let tl = s.timeline();
+    assert!(!key(&s, layer, 5).elements.iter().any(|e| e.id == x), "X is removed from frame 5");
+    assert!(key(&s, layer, 10).elements.iter().any(|e| e.id == x), "frame 10 holds X");
+    assert!(key(&s, layer, 0).elements.iter().any(|e| e.id == x), "frame 0 holds X");
+    assert_eq!(crate::onion::owning_keyframe(tl, layer, 7, x), Some(10), "owned by the end keyframe, not the copy on frame 0");
+}
+
+/// Copy, Transform and Align inside the markers leave the end keyframe past them alone too, and
+/// report how many items they left, as Clear and Move do.
+#[test]
+fn copy_transform_and_align_inside_the_markers_leave_an_end_keyframe_outside_them() {
+    let (mut s, layer, grown) = tween_with_end_only_outline();
+    let outside = s.multi_frame_items(0, 3).iter().filter(|(it, _)| it.frame > 3).count() as u64;
+    assert!(outside > 0, "the end-only outline shows inside the markers, owned outside them");
+    let bounds = |s: &Session| key(s, layer, 5).elements.iter().find(|e| e.id == grown).map(|e| e.bounds(&s.doc));
+    let before = bounds(&s);
+    let v = run(&mut s, "frames.copy", json!({"first": 0, "last": 3}));
+    assert_eq!(v["outside"].as_u64(), Some(outside), "copy");
+    let v = run(&mut s, "frames.transform", json!({"first": 0, "last": 3, "scale_x": 2}));
+    assert_eq!(v["outside"].as_u64(), Some(outside), "transform");
+    assert_eq!(bounds(&s), before, "frame 5 transformed");
+    let v = run(&mut s, "frames.align", json!({"first": 0, "last": 3, "edge": "left"}));
+    assert_eq!(v["outside"].as_u64(), Some(outside), "align");
+    assert_eq!(bounds(&s), before, "frame 5 aligned");
+}
+
+/// Deleting everything shown removes each item from its own keyframe, and counts what was removed:
+/// the tweened start outline (on 0), the end-only outline and the end keyframe's copy of the start
+/// outline (both on 5) — three rectangles, four outline runs each.
+#[test]
+fn deleting_everything_shown_counts_each_keyframe_the_items_belong_to() {
+    let (mut s, layer, grown) = tween_with_end_only_outline();
+    let start_outline = key(&s, layer, 0).elements[0].id;
+    let v = run(&mut s, "frames.delete", json!({"first": 0, "last": 5}));
+    assert_eq!((v["deleted"].as_u64(), v["keyframes"].as_u64()), (Some(12), Some(2)));
+    assert!(key(&s, layer, 0).elements.iter().all(|e| e.id != start_outline));
+    assert!(key(&s, layer, 5).elements.iter().all(|e| e.id != grown));
+}
+
 /// A symbol open in place (ADR 0045) whose own timeline has keyframes on 0 and 4, the playhead on 4.
 fn in_symbol() -> (Session, LayerId, ElementId) {
     let mut s = Session::default();

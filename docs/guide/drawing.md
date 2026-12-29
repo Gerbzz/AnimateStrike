@@ -464,7 +464,8 @@ options: Don't close gaps, Close small gaps, Close medium gaps or Close large ga
 area is open, the status bar says so instead of flooding the stage.
 
 The **Ink Bottle** (**S**) gives the shape you click the current stroke: its colour, width,
-width profile and line style.
+width profile and line style. On a merge-drawing fill it restyles the lines running along the
+outline, and a line that continues past the outline is restyled as a whole, tail included.
 
 The **Eyedropper** (**I**) picks up a style. Click a **fill** to pick its colour, gradient or
 bitmap; the tool then becomes the Paint Bucket, ready to pour it. Click a **line** to pick its
@@ -713,6 +714,15 @@ layers.
 Select one symbol instance on the active layer and open **Window › Array**. Choose **Linear**,
 **Grid**, or **Radial** from **Array type** to see the preview. The instance count includes the original.
 Switch types to compare arrangements while keeping each type's positions and the property stops.
+
+Hover over **Instances**, **Rows**, or **Columns** and turn the mouse wheel up to add
+instances or down to remove them. The preview updates as you scroll. For Linear, Radial,
+and Spiral arrangements, you can also scroll over a visible, editable guide or handle on the Stage.
+
+On a Grid, scroll over the top or bottom edge to change **Columns**, or the left or right
+edge to change **Rows**. Lock the counts to change both together. Scroll inside the Grid
+or at a corner to navigate the Stage as usual. If an edge collapses to a point, use the
+corresponding count in the panel to expand it again.
 
 In a Linear array, drag the **Start** or **End** circle on the stage, or drag the line to move
 both. Drag or type values in the panel to edit the coordinates, direction, length, and X/Y

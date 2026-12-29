@@ -133,7 +133,8 @@ Properties changes with what you're doing, from top to bottom:
   selected, the title says how many ("6 elements on 4 layers"). A row whose value differs
   between them says **mixed**, and changing it sets them all.
 * **Document**, when nothing is selected: the stage size, the frame rate and the stage
-  colour. **Modify › Document Settings** changes them too.
+  colour. **Modify › Document Settings** changes them too, as does right-clicking an empty spot
+  of the stage.
 * **Frame**: the keyframe at the playhead, its label, its tween and its sound.
 
 Changes show on the stage as you drag a value, and each drag is a single undo step.

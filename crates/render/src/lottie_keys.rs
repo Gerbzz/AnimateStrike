@@ -331,13 +331,33 @@ pub(crate) fn fit(s: &Series<'_>, eases: &Eases) -> (Vec<Key>, bool) {
     let mut stepped = false;
     let mut steps_in_row = 0;
     let mut a = 0usize;
-    let rounded = |i: usize| -> Vec<f64> { s.values.get(i).map(|v| v.iter().map(|x| r3(*x)).collect()).unwrap_or_default() };
+    // The last hold scanned: its rounded value and the frame it held to.
+    let mut held: Option<(Vec<f64>, usize)> = None;
     while a + 1 < n {
         let Some(va) = s.values.get(a) else { break };
-        // How long the value stays where it is.
-        let mut hold_end = a;
-        while hold_end + 1 < n && s.values.get(hold_end + 1).is_some_and(|v| s.close(va, v)) {
-            hold_end += 1;
+        let ra: Vec<f64> = va.iter().map(|x| r3(*x)).collect();
+        // How long the rounded held value stays within tolerance of the sampled values. A
+        // restart inside a hold of the same rounded value ends where that hold ended, so a
+        // long, slowly drifting hold is scanned once rather than once per restart.
+        let hold_end = match &held {
+            Some((r, e)) if *r == ra && *e > a => *e,
+            _ => {
+                let mut e = a;
+                while e + 1 < n && s.values.get(e + 1).is_some_and(|v| s.close(&ra, v)) {
+                    e += 1;
+                }
+                e
+            }
+        };
+        held = Some((ra.clone(), hold_end));
+        // Where the value stops matching `va` to full precision: a slow-starting ease
+        // (QuadIn, CubicIn, BackIn) after a hold can still lie within `tol` on its first
+        // frame, so jumping straight to `hold_end` would skip the ease's start frame.
+        let mut exact_hold = a;
+        while exact_hold < hold_end
+            && s.values.get(exact_hold + 1).is_some_and(|v| va.len() == v.len() && va.iter().zip(v).all(|(g, w)| (g - w).abs() <= 1e-9 * (1.0 + w.abs())))
+        {
+            exact_hold += 1;
         }
         let mut best: Option<(usize, Vec<Key>)> = None;
         if !curves.is_empty() {
@@ -361,8 +381,11 @@ pub(crate) fn fit(s: &Series<'_>, eases: &Eases) -> (Vec<Key>, bool) {
                 a = b;
             }
             None => {
-                keys.push(Key { t: f64::from(s.first) + a as f64, s: rounded(a), out: Out::Hold });
-                if hold_end > a {
+                keys.push(Key { t: f64::from(s.first) + a as f64, s: ra, out: Out::Hold });
+                if exact_hold > a && exact_hold < hold_end {
+                    steps_in_row = 0;
+                    a = exact_hold;
+                } else if hold_end > a {
                     steps_in_row = 0;
                     a = hold_end;
                 } else {
@@ -509,6 +532,31 @@ mod tests {
         }).collect();
         let (keys, _) = fit(&Series { first: 0, values: &v, tol: 2e-3 }, &eases(&[e]));
         assert_eq!(keys.len(), 2);
+    }
+
+    #[test]
+    fn hold_before_slow_starting_ease_keeps_bezier_keys() {
+        // Hold 10 frames at 140, then ease slowly with QuadIn / CubicIn so the first moving frame
+        // still lies within `tol` of the held value.
+        for (e, delta, frames) in [(Easing::QuadIn, 4.0, 49), (Easing::CubicIn, 50.0, 30)] {
+            let mut v = vec![vec![140.0]; 10];
+            v.extend(series(&e, 140.0, 140.0 + delta, frames, 0));
+            let (keys, stepped) = fit(&Series { first: 0, values: &v, tol: 2e-3 }, &eases(std::slice::from_ref(&e)));
+            assert!(!stepped, "{e:?}: {keys:?}");
+            assert!(keys.len() <= 4, "{e:?}: expected <= 4 keys, got {}: {keys:?}", keys.len());
+            check(&keys, &v, 2e-3);
+        }
+    }
+
+    #[test]
+    fn hold_validates_rounded_value_within_tolerance() {
+        let v: Vec<Vec<f64>> = [140.00049995, 140.00050005, 139.99823, 139.99823, 139.0].into_iter().map(|x| vec![x]).collect();
+        let s = Series { first: 0, values: &v, tol: 2e-3 };
+        let (keys, _) = fit(&s, &Eases::none());
+        for (f, want) in v.iter().enumerate() {
+            let got = value_at(&keys, f as f64).unwrap();
+            assert!(s.close(&got, want), "frame {f}: {got:?} vs {want:?} with {keys:?}");
+        }
     }
 
     #[test]

@@ -34,9 +34,13 @@ pub struct Agents {
     /// What agent calls may touch now; `None` while the link doesn't run.
     roots: Option<Arc<Roots>>,
     default_folder: Option<PathBuf>,
-    /// Why the settings file couldn't be used (agents stay out then), shown while the switch lets
-    /// them in.
+    /// Why the settings file couldn't be used (agents stay out then), shown in the status bar:
+    /// a damaged file turns the consent off, so gating the reason on agents being allowed would
+    /// hide exactly the case that needs it.
     settings_problem: Option<String>,
+    /// The settings problem last noted on the link, so repairing the file clears that note (and
+    /// only that note) instead of leaving the status bar claiming the file is still damaged.
+    noted_settings_problem: Option<String>,
 }
 
 impl Agents {
@@ -55,6 +59,7 @@ impl Agents {
             roots: None,
             default_folder: craft_control::agents::default_folder(cli_agents::APP_NAME),
             settings_problem: None,
+            noted_settings_problem: None,
         }
     }
 
@@ -121,11 +126,29 @@ impl Agents {
         if let Some(requests) = update.requests {
             self.channel = Some(ControlChannel::new(requests));
         }
+        // A damaged settings file keeps agents out, so `allowed` is false exactly when there is
+        // a problem to report: note it either way, or the status bar shows no reason. Another
+        // problem the link already reports (a token file, the agent folders) stands.
+        match &self.settings_problem {
+            Some(problem) if matches!(self.link.status().problem, None | Some(LinkProblem::NotAllowed)) => {
+                self.link.note(LinkProblem::App(problem.clone()));
+                self.noted_settings_problem = Some(problem.clone());
+            }
+            // The file was repaired (a save that fixed it): clear the note it left, which an
+            // unchanged sync would otherwise keep, without clearing an unrelated problem. The
+            // equality check decides, allowed or not: a repair that leaves the settings as they
+            // were (agents still off in them) changes nothing the link syncs on.
+            None => {
+                if let Some(noted) = self.noted_settings_problem.take()
+                    && self.link.status().problem.as_ref() == Some(&LinkProblem::App(noted))
+                {
+                    self.link.note(LinkProblem::NotAllowed);
+                }
+            }
+            _ => {}
+        }
         if !update.changed {
             return;
-        }
-        if let Some(problem) = self.settings_problem.as_ref().filter(|_| allowed) {
-            self.link.note(LinkProblem::App(problem.clone()));
         }
         if self.link.status().port.is_none() {
             self.roots = None;
@@ -181,5 +204,76 @@ impl Agents {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A damaged `agents.json` keeps agents out and the status bar says why: the reason reaches
+    /// the link status (which the status bar shows, filtering only `NotAllowed`) even though
+    /// agents are not allowed, which is the state a damaged file leaves them in.
+    #[test]
+    fn a_damaged_settings_file_reports_its_reason_while_agents_stay_out() {
+        let dir = std::env::temp_dir().join(format!("anicraft-agents-damaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(cli_agents::SETTINGS_FILE), "{not the settings").unwrap();
+        let saved = cli_agents::read_saved(&dir);
+        assert!(saved.problem.is_some() && !saved.allows(), "a damaged file keeps agents out: {saved:?}");
+        let ctx = egui::Context::default();
+        let mut agents = Agents::new(Some(dir.clone()), AgentSwitch::fixed(false, false), saved.settings);
+        agents.connect_agents = saved.connect_agents;
+        agents.settings_problem = saved.problem;
+        agents.sync(&ctx);
+        agents.sync(&ctx);
+        assert!(agents.status().port.is_none(), "agents connect through a damaged settings file");
+        let problem = agents.status().problem.as_ref().expect("the status bar has no reason to show");
+        assert!(matches!(problem, LinkProblem::App(_)), "the reason is filtered out of the status bar: {problem:?}");
+        assert!(problem.to_string().contains(cli_agents::SETTINGS_FILE), "the reason does not name the file: {problem}");
+
+        // Repairing the file while agents stay off clears the reason: saving the consent off
+        // fixes a `connectAgents` of the wrong kind, and the next sync must not keep claiming
+        // the repaired file is damaged.
+        std::fs::write(dir.join(cli_agents::SETTINGS_FILE), r#"{"connectAgents": "yes"}"#).unwrap();
+        let saved = cli_agents::read_saved(&dir);
+        assert!(saved.problem.is_some() && !saved.allows(), "{saved:?}");
+        let mut agents = Agents::new(Some(dir.clone()), AgentSwitch::fixed(false, false), saved.settings);
+        agents.connect_agents = saved.connect_agents;
+        agents.settings_problem = saved.problem;
+        agents.sync(&ctx);
+        assert!(matches!(agents.status().problem, Some(LinkProblem::App(_))), "{:?}", agents.status().problem);
+        agents.set_connect_agents(false).unwrap();
+        agents.sync(&ctx);
+        agents.sync(&ctx);
+        assert!(agents.status().port.is_none(), "agents connect after the consent was saved off");
+        assert!(
+            matches!(agents.status().problem, None | Some(LinkProblem::NotAllowed)),
+            "the repaired file still reports a problem: {:?}",
+            agents.status().problem
+        );
+
+        // The same repair with the AI-MCP flag and the launcher's switch on, where the repaired
+        // settings equal the damaged file's (agents off in them either way): the link's sync is
+        // unchanged, so only clearing the note keeps the status bar from blaming the file.
+        std::fs::write(dir.join(cli_agents::SETTINGS_FILE), r#"{"connectAgents": "yes", "allowAgentControl": false}"#).unwrap();
+        let saved = cli_agents::read_saved(&dir);
+        assert!(saved.problem.is_some() && !saved.allows(), "{saved:?}");
+        let mut agents = Agents::new(Some(dir.clone()), AgentSwitch::fixed(true, true), saved.settings);
+        agents.connect_agents = saved.connect_agents;
+        agents.settings_problem = saved.problem;
+        agents.sync(&ctx);
+        assert!(matches!(agents.status().problem, Some(LinkProblem::App(_))), "{:?}", agents.status().problem);
+        agents.set_connect_agents(false).unwrap();
+        agents.sync(&ctx);
+        agents.sync(&ctx);
+        assert!(agents.status().port.is_none(), "agents connect while the settings keep them out");
+        assert!(
+            matches!(agents.status().problem, None | Some(LinkProblem::NotAllowed)),
+            "the repaired file still reports a problem: {:?}",
+            agents.status().problem
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

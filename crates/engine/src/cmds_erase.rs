@@ -135,24 +135,24 @@ pub(crate) fn erase_with(s: &mut Session, eraser: &Path, mode: EraseMode, start:
     let selected = s.selection.clone();
     let shape = |i: &usize| el(i).map(|e| Part::Shape(e, selected.contains(here, e.id)));
     let parts: Vec<Part> = targets.iter().filter_map(shape).chain(std::iter::once(Part::Eraser(eraser))).chain(rest_fills.iter().filter_map(shape)).chain(rest_lines.iter().filter_map(shape)).collect();
-    let Some((out, picked)) = merge::remerge(s, &parts) else {
+    let Some(rm) = merge::remerge_for_replace(s, &els, &members, &parts, None, None) else {
         s.doc = before;
         return Err(EngineError::State("there is too much artwork under the eraser to erase at once; erase a smaller area".into()));
     };
     // Erased nothing (the eraser only came near): leave the drawing as it was.
     let was = measure(members.iter().filter_map(el));
-    let now = measure(out.iter().map(|e| e.as_ref()));
+    let now = measure(rm.out.iter().map(|e| e.as_ref()));
     let close = |a: f64, b: f64| (a - b).abs() <= 1e-3 + 1e-7 * a.abs().max(b.abs());
     if close(was.0, now.0) && close(was.1, now.1) {
         s.doc = before;
         return nothing("nothing raw to erase there");
     }
-    let ids: Vec<u64> = out.iter().map(|e| e.id.0).collect();
+    let ids: Vec<u64> = rm.out.iter().map(|e| e.id.0).collect();
     let gone: Vec<ElementId> = members.iter().filter_map(el).map(|e| e.id).collect();
-    merge::replace(s, &members, out, false)?;
+    merge::replace(s, &members, rm.piece_runs, rm.out, None)?;
     // What stays selected: the rest of the selection, and what is left of selected shapes.
     s.selection.retain(|l, id| l != here || !gone.contains(&id));
-    s.selection.extend_on(here, picked);
+    s.selection.extend_on(here, rm.picked);
     Ok(json!({"erased": true, "mode": mode.key(), "elements": ids, "area_erased": (was.0 - now.0).max(0.0), "length_erased": (was.1 - now.1).max(0.0), "kept": {"symbols": kept.0, "objects": kept.1}}))
 }
 

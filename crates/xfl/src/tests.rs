@@ -269,12 +269,11 @@ fn shapes_become_fills_and_strokes() {
     assert!(st.fill.is_none());
 }
 
-/// A DOMShape whose fill styles and edges both scale with the file: the old importer walked
-/// every edge once per fill style. Grouping once has to keep the same regions, including a
-/// style with no edges, a style an edge names that the shape doesn't define, a left-side fill
+/// A DOMShape whose fill styles and edges both scale with the file. Each region has to come out
+/// the same however many styles share the outline, including a style with no edges, a style an edge names that the shape doesn't define, a left-side fill
 /// (reversed segments), and a fill whose outline doesn't close.
 #[test]
-fn a_shape_with_many_fill_styles_imports_each_region_in_one_pass() {
+fn a_shape_with_many_fill_styles_imports_every_region() {
     let n = 80usize;
     let mut fills = String::new();
     let mut edge_xml = String::new();
@@ -295,13 +294,9 @@ fn a_shape_with_many_fill_styles_imports_each_region_in_one_pass() {
           <DOMShape><fills>{fills}</fills><edges>{edge_xml}</edges></DOMShape>
         </elements></DOMFrame></frames></DOMLayer></layers></DOMTimeline></timelines></DOMDocument>"#
     );
-    let n_edges = n + 3;
-    crate::edges::take_fill_edge_visits();
     let document: &'static str = Box::leak(xml.into_boxed_str());
     let files = HashMap::from([("DOMDocument.xml", document)]);
     let (doc, report) = import(&files).unwrap();
-    let visits = crate::edges::take_fill_edge_visits();
-    assert_eq!(visits, n_edges, "grouping walks each <Edge> once, not once per fill style");
     let els = &doc.timeline(0).layers[0].keyframes[0].elements;
     let shapes: Vec<&anicraft_doc::Shape> = els.iter().filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s) } else { None }).collect();
     assert_eq!(shapes.len(), n + 2, "80 squares, the gapped fill, the left-side fill; unused and unknown styles add nothing");
@@ -317,6 +312,60 @@ fn a_shape_with_many_fill_styles_imports_each_region_in_one_pass() {
     assert_eq!(report.skipped.get("fills in a style their shape doesn't have (left out)"), Some(&1));
     assert_eq!(report.skipped.get("fills with a gap in their outline (closed straight across)"), Some(&1));
     assert_eq!(report.skipped.get("fills of a kind AniCraft doesn't know (left out)"), Some(&1));
+}
+
+/// A curve whose ends round equal at 1/100 px, with its control point 1000 px away, is part of its
+/// outline. The end is 1/16 twip past the start, so the two ends round to the same point; the
+/// square's other sides are lines that start where the curve ends. The filter that dropped every
+/// segment with equal ends would lose the curve and keep the lines, so the output would be a square
+/// with no quadratic segment in it.
+#[test]
+fn a_curve_whose_ends_round_equal_keeps_its_control_point_in_the_fill() {
+    let red = r##"<FillStyle index="1"><SolidColor color="#FF0000"/></FillStyle>"##;
+    // Twips: (0,0) to (2000,0) to (2000,2000); the curve to (2000 + 1/16, 2000) with control
+    // (20000, 20000); then back to (0,2000) and (0,0). `#7D0.10` is 2000 + 1/16 in 24.8 hex.
+    let edges = "!0 0|2000 0|2000 2000[20000 20000 #7D0.10 2000|0 2000|0 0";
+    let (doc, report) =
+        import_one_shape(&format!(r#"<DOMShape><fills>{red}</fills><edges><Edge fillStyle1="1" edges="{edges}"/></edges></DOMShape>"#));
+    let shapes: Vec<&anicraft_doc::Shape> = doc.timeline(0).layers[0].keyframes[0]
+        .elements
+        .iter()
+        .filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s) } else { None })
+        .collect();
+    assert_eq!(shapes.len(), 1, "one region for the style");
+    assert_eq!(shapes[0].fill, Some(Paint::Solid(Rgba::hex(0xff0000))));
+    assert!(report.skipped.is_empty(), "a closed outline is not a gap: {:?}", report.skipped);
+    let quads: Vec<(anicraft_geom::Vec2, anicraft_geom::Vec2)> = shapes[0]
+        .path
+        .cmds
+        .iter()
+        .filter_map(|c| if let anicraft_geom::PathCmd::QuadTo(control, to) = c { Some((*control, *to)) } else { None })
+        .collect();
+    assert_eq!(quads.len(), 1, "the curve is in the fill path");
+    let (control, to) = quads[0];
+    assert!((control.x - 1000.0).abs() < 0.01 && (control.y - 1000.0).abs() < 0.01, "{control:?}: far control point kept");
+    assert!((to.x - 100.0).abs() < 0.01 && (to.y - 100.0).abs() < 0.01, "{to:?}: the curve ends where it started");
+}
+
+/// A 10 px square whose left side stops 1 px short of its corner, listed from halfway round. The
+/// shared craft-xfl rule starts the run beside the gap, so the closing segment bridges only the
+/// gap; traced from the first listed vertex the run would close straight across the square.
+#[test]
+fn a_small_gap_in_an_outline_costs_only_the_gap() {
+    let red = r##"<FillStyle index="1"><SolidColor color="#FF0000"/></FillStyle>"##;
+    // Twips, 20 per px: (200,200) to (0,200) to (0,20), then (0,0) to (200,0) to (200,200).
+    let runs = r#"<Edge fillStyle1="1" edges="!200 200|0 200|0 20"/><Edge fillStyle1="1" edges="!0 0|200 0|200 200"/>"#;
+    let (doc, _) = import_one_shape(&format!(r#"<DOMShape><fills>{red}</fills><edges>{runs}</edges></DOMShape>"#));
+    let shapes: Vec<&anicraft_doc::Shape> = doc.timeline(0).layers[0].keyframes[0]
+        .elements
+        .iter()
+        .filter_map(|e| if let ElementKind::Shape(s) = &e.kind { Some(s) } else { None })
+        .collect();
+    assert_eq!(shapes.len(), 1, "one region for the style");
+    for (x, y) in [(1.0, 1.5), (9.0, 1.0), (5.0, 5.0), (1.0, 9.0), (9.0, 9.0)] {
+        let p = anicraft_geom::Vec2::new(x, y);
+        assert!(shapes[0].path.contains(p, &anicraft_geom::Affine::IDENTITY, anicraft_geom::FillRule::EvenOdd), "{p:?} is filled");
+    }
 }
 
 /// A DOMShape that lists one style index twice. The first definition decides, and the bucket

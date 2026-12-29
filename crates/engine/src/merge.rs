@@ -8,6 +8,7 @@ use anicraft_doc::{ColorEffect, Document, Element, ElementId, ElementKind, Paint
 use anicraft_geom::planar::{self, Item, SNAP};
 use anicraft_geom::{Affine, Path, PathCmd, Rect, Vec2};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -122,31 +123,34 @@ pub(crate) fn merge_in_order_with_status(s: &mut Session, new: Vec<Element>, ord
         .map(|(i, _)| i)
         .collect();
     let old: Vec<&Element> = touching.iter().filter_map(|&i| existing.get(i).map(|e| e.as_ref())).collect();
+    let ceiling = raw_top(&existing);
+    let (old, above_objects) = old.split_at(touching.partition_point(|&i| i < ceiling));
     let is_line = |e: &&Element| mergeable(e).is_some_and(|sh| sh.fill.is_none());
     // Bottom to top, the new shapes marked (their pieces are selected).
-    let all: Vec<Part> = match order {
+    let mut all: Vec<Part> = match order {
         Order::Top => old.iter().map(|e| Part::Shape(e, false)).chain(new.iter().map(|e| Part::Shape(e, true))).collect(),
         Order::Behind => new.iter().map(|e| Part::Shape(e, true)).chain(old.iter().map(|e| Part::Shape(e, false))).collect(),
         Order::UnderLines => old.iter().filter(|e| !is_line(e)).map(|e| Part::Shape(e, false)).chain(new.iter().map(|e| Part::Shape(e, true))).chain(old.iter().filter(|e| is_line(e)).map(|e| Part::Shape(e, false))).collect(),
     };
-    let Some((out, picked)) = remerge(s, &all) else {
+    // Legacy raw pieces above the object boundary will remain above incoming
+    // paint at replacement. Give them that same precedence during occlusion.
+    all.extend(above_objects.iter().map(|e| Part::Shape(e, false)));
+    let Some(rm) = remerge_for_replace(s, &existing, &touching, &all, None, Some(order)) else {
         // Too much to merge at once: keep the new shapes whole, as objects.
         kept.extend(new.iter().map(|e| e.id));
-        let objects = new
-            .into_iter()
-            .map(|mut e| {
-                if let ElementKind::Shape(sh) = &mut e.kind {
-                    sh.merge = false;
-                }
-                e
-            })
-            .collect();
-        add_whole(s.editable_keyframe()?, objects, order);
+        let objects = new.into_iter().map(|mut e| {
+            if let ElementKind::Shape(sh) = &mut e.kind {
+                sh.merge = false;
+            }
+            Arc::new(e)
+        });
+        let at = if order == Order::Behind { 0 } else { ceiling };
+        s.editable_keyframe()?.elements.splice(at..at, objects);
         return Ok((kept, false));
     };
-    replace(s, &touching, out, order == Order::Behind)?;
-    let merged = kept.is_empty() && !picked.is_empty();
-    kept.extend(picked);
+    replace(s, &touching, rm.piece_runs, rm.out, Some(order))?;
+    let merged = kept.is_empty() && !rm.picked.is_empty();
+    kept.extend(rm.picked);
     Ok((kept, merged))
 }
 
@@ -162,13 +166,6 @@ pub(crate) enum Part<'a> {
 /// The fill style the eraser paints: regions of it are dropped.
 const ERASED: u32 = u32::MAX;
 
-/// Merges `parts` into raw shapes (one element per fill region and per stroke run, fills first)
-/// and returns them with the ids of the pieces whose topmost source part was marked. `None` when
-/// there is too much to merge at once.
-pub(crate) fn remerge(s: &mut Session, parts: &[Part]) -> Option<(Vec<Arc<Element>>, Vec<ElementId>)> {
-    remerge_with(s, parts, None).map(|r| (r.out, r.picked))
-}
-
 /// What [`remerge_with`] makes.
 pub(crate) struct Remerged {
     pub out: Vec<Arc<Element>>,
@@ -178,18 +175,95 @@ pub(crate) struct Remerged {
     pub inside: Vec<ElementId>,
     /// Each piece and the index in `parts` of its topmost source.
     pub from: Vec<(ElementId, usize)>,
+    /// Destination run per output piece, in output order.
+    pub piece_runs: Vec<usize>,
 }
 
-/// [`remerge`], cutting along `cutter` too when there is one ([`planar::merge_cut`]).
+/// Merges the parts into raw fills followed by stroke runs, optionally cutting along
+/// a marquee or lasso ([`planar::merge_cut`]). A refused merge returns `None`.
 pub(crate) fn remerge_with(s: &mut Session, parts: &[Part], cutter: Option<&Path>) -> Option<Remerged> {
-    remerge_doc(&mut s.doc, parts, cutter)
+    remerge_doc(&mut s.doc, parts, cutter, |_, _| 0)
+}
+
+/// Keep one planar map for cutting and occlusion. Style equality, however, may
+/// only join pieces that will be placed in the same contiguous keyframe run.
+/// Use ids because erasing and painting under lines reorder the input parts.
+pub(crate) fn remerge_for_replace(
+    s: &mut Session,
+    existing: &[Arc<Element>],
+    taken: &[usize],
+    parts: &[Part],
+    cutter: Option<&Path>,
+    order: Option<Order>,
+) -> Option<Remerged> {
+    let ceiling = order.map_or(existing.len(), |_| raw_top(existing));
+    if taken.last().is_none_or(|i| *i < ceiling) && taken.windows(2).all(|w| w[0] + 1 == w[1]) {
+        return remerge_with(s, parts, cutter);
+    }
+    let mut runs = HashMap::new();
+    let mut last = 0;
+    for (run, indices) in taken.chunk_by(|a, b| *a + 1 == *b).enumerate() {
+        last = run;
+        for &i in indices {
+            runs.insert(existing.get(i)?.id, run);
+        }
+    }
+    // New fills go below surviving lines. New strokes go above participating
+    // fills unless painting behind, matching replacement placement.
+    // A destination above the first object belongs only to stationary sources.
+    // Give incoming paint a separate run there, even when its style matches.
+    let ceiling_run = last + 1;
+    let incoming_fill = if taken[0] < ceiling { 0 } else { ceiling_run };
+    let incoming_stroke = if order == Some(Order::Behind) { incoming_fill }
+        else if taken[taken.len() - 1] < ceiling { last } else { ceiling_run };
+    remerge_doc(&mut s.doc, parts, cutter, |id, stroke| {
+        runs.get(&id).copied().unwrap_or(if stroke { incoming_stroke } else { incoming_fill })
+    })
+}
+
+/// On mouse-up the preview may have put previously separated sources next
+/// to each other. Allow a join only if they were adjacent before the drag too.
+/// The original positions affect style equality, never placement or occlusion.
+pub(crate) fn remerge_edit(
+    s: &mut Session,
+    existing: &[Arc<Element>],
+    taken: &[usize],
+    parts: &[Part],
+    original: Option<&[Arc<Element>]>,
+) -> Option<Remerged> {
+    let previous = s.gesture.as_ref().and_then(|g| {
+        let doc = s.gesture_cut.as_ref().unwrap_or(&g.doc);
+        let tl = crate::editing::edited(doc, s.scene, &s.editing);
+        Some(tl.layer(s.layer)?.keyframe_at(s.frame)?.elements.as_slice())
+    });
+    let Some(before) = previous.or(original).filter(|old| old.len() == existing.len() && taken.iter().any(|&i| old[i].id != existing[i].id)) else {
+        return remerge_for_replace(s, existing, taken, parts, None, None);
+    };
+    let positions: HashMap<_, _> = before.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
+    let adjacent =
+        |a: &usize, b: &usize| matches!((positions.get(&existing[*a].id), positions.get(&existing[*b].id)), (Some(i), Some(j)) if i + 1 == *j);
+    let mut sources = HashMap::new();
+    let mut destinations = Vec::new();
+    for (run, indices) in taken.chunk_by(|a, b| *a + 1 == *b).enumerate() {
+        for source in indices.chunk_by(adjacent) {
+            for &i in source {
+                sources.insert(existing[i].id, destinations.len());
+            }
+            destinations.push(run);
+        }
+    }
+    let mut rm = remerge_doc(&mut s.doc, parts, None, |id, _| sources.get(&id).copied().unwrap_or_default())?;
+    for run in &mut rm.piece_runs {
+        *run = *destinations.get(*run)?;
+    }
+    Some(rm)
 }
 
 /// [`remerge_with`] for any document (new pieces take ids from `doc`).
-fn remerge_doc(doc: &mut Document, parts: &[Part], cutter: Option<&Path>) -> Option<Remerged> {
+fn remerge_doc(doc: &mut Document, parts: &[Part], cutter: Option<&Path>, run_of: impl Fn(ElementId, bool) -> usize) -> Option<Remerged> {
     // Style tables: equal entries are one style to the merge.
-    let mut fills: Vec<(Paint, ColorEffect)> = Vec::new();
-    let mut strokes: Vec<(Stroke, ColorEffect)> = Vec::new();
+    let mut fills: Vec<(Paint, ColorEffect, usize)> = Vec::new();
+    let mut strokes: Vec<(Stroke, ColorEffect, usize)> = Vec::new();
     // A stroke with a width profile is a style of its own (its pieces never chain into another
     // stroke's), with the path its profile runs along (an index into `paths`).
     let mut profiled: Vec<(u32, usize)> = Vec::new();
@@ -203,9 +277,9 @@ fn remerge_doc(doc: &mut Document, parts: &[Part], cutter: Option<&Path>) -> Opt
                 paths.push(sh.path.transformed(&e.transform));
                 // Gradients and bitmaps are placed in keyframe space, so every piece shows its
                 // part of the paint where it was.
-                let fill = sh.fill.as_ref().map(|f| fill_index(&mut fills, (f.transformed(&e.transform), e.color)));
+                let fill = sh.fill.as_ref().map(|f| fill_index(&mut fills, (f.transformed(&e.transform), e.color, run_of(e.id, false))));
                 let stroke = sh.stroke.clone().map(|st| {
-                    let st = (st.scaled(e.transform.mean_scale()), e.color);
+                    let st = (st.scaled(e.transform.mean_scale()), e.color, run_of(e.id, true));
                     if st.0.profile.is_some() {
                         strokes.push(st);
                         let i = (strokes.len() - 1) as u32;
@@ -233,24 +307,26 @@ fn remerge_doc(doc: &mut Document, parts: &[Part], cutter: Option<&Path>) -> Opt
     // Item numbers back to part numbers (parts that are not raw shapes made no item).
     let part_of: Vec<usize> = parts.iter().enumerate().filter(|(_, p)| !matches!(p, Part::Shape(e, _) if mergeable(e).is_none())).map(|(i, _)| i).collect();
     let mut out: Vec<Arc<Element>> = Vec::with_capacity(merged.fills.len() + merged.strokes.len());
+    let mut piece_runs = Vec::new();
     let (mut picked, mut inside, mut from) = (Vec::new(), Vec::new(), Vec::new());
     for (piece, is_fill) in merged.fills.iter().map(|p| (p, true)).chain(merged.strokes.iter().map(|p| (p, false))) {
-        let (fill, stroke, color) = if is_fill {
+        let (fill, stroke, color, run) = if is_fill {
             // Erased regions (and anything without a style) are left out.
-            let Some((f, c)) = fills.get(piece.style as usize).filter(|_| piece.style != ERASED) else { continue };
-            (Some(f.clone()), None, *c)
+            let Some((f, c, run)) = fills.get(piece.style as usize).filter(|_| piece.style != ERASED) else { continue };
+            (Some(f.clone()), None, *c, *run)
         } else {
-            let Some((st, c)) = strokes.get(piece.style as usize) else { continue };
+            let Some((st, c, run)) = strokes.get(piece.style as usize) else { continue };
             let mut st = st.clone();
             // Each piece of a variable-width stroke keeps the widths it had (ADR 0093).
             if let (Some(profile), Some(path)) = (&st.profile, profiled.iter().find(|(i, _)| *i == piece.style).and_then(|(_, p)| paths.get(*p))) {
                 st.profile = profile.along(path, &piece.spans);
             }
-            (None, Some(st), *c)
+            (None, Some(st), *c, *run)
         };
         // Local origin at the centre of the piece, as the drawing tools place shapes.
         let c = piece.path.bounds().center();
         let id = ElementId(doc.alloc_id());
+        piece_runs.push(run);
         if marked.get(piece.item).copied().unwrap_or(false) {
             picked.push(id);
         }
@@ -268,25 +344,77 @@ fn remerge_doc(doc: &mut Document, parts: &[Part], cutter: Option<&Path>) -> Opt
             kind: ElementKind::Shape(Shape { path: Arc::new(piece.path.transformed(&Affine::translate(-c.x, -c.y))), fill: fill.map(|f| f.transformed(&Affine::translate(-c.x, -c.y))), stroke, fill_rule: Default::default(), merge: true, warp: None, primitive: None }),
         }));
     }
-    Some(Remerged { out, picked, inside, from })
+    Some(Remerged { out, picked, inside, from, piece_runs })
 }
 
-/// Replaces the keyframe's elements at `taken` (ascending indices) with `out`, placed where the
-/// lowest of them was (raw shapes sit under objects); taking nothing, on top, or at the bottom
-/// when `behind`.
-pub(crate) fn replace(s: &mut Session, taken: &[usize], out: Vec<Arc<Element>>, behind: bool) -> Result<()> {
+/// Floating and newly merged raw paint belongs on top of the raw drawing,
+/// below drawing objects, groups and instances (ADR 0031).
+fn raw_top(elements: &[Arc<Element>]) -> usize {
+    elements.iter().position(|e| match &e.kind {
+        ElementKind::Shape(sh) => !sh.merge,
+        ElementKind::Group { .. } | ElementKind::Symbol { .. } => true,
+        _ => false,
+    }).unwrap_or(elements.len())
+}
+
+/// Lower only edited raw shapes that started above an object. Preserve the
+/// order of the edited shapes and of everything else, including untouched
+/// paint in older interleaved drawings.
+pub(crate) fn place_edited_raw(elements: &mut [Arc<Element>], edited: &std::collections::BTreeSet<ElementId>) {
+    let top = raw_top(elements);
+    let lower = |e: &Arc<Element>| mergeable(e).is_some() && edited.contains(&e.id);
+    if let Some(last) = elements[top..].iter().rposition(lower) {
+        elements[top..=top + last].sort_by_key(|e| !lower(e));
+    }
+}
+
+/// Replace the participating elements (ascending indices). Leave unrelated artwork
+/// between the same sources, even when a source has split into several pieces (#961).
+pub(crate) fn replace(
+    s: &mut Session,
+    taken: &[usize],
+    piece_runs: Vec<usize>,
+    out: Vec<Arc<Element>>,
+    order: Option<Order>,
+) -> Result<()> {
     let kf = s.editable_keyframe()?;
     if kf.elements.len().saturating_sub(taken.len()) + out.len() > 100_000 {
         return Err(crate::EngineError::State("too many elements on this keyframe".into()));
     }
-    let at = taken.first().copied().unwrap_or(if behind { 0 } else { kf.elements.len() });
-    for &i in taken.iter().rev() {
-        if i < kf.elements.len() {
-            kf.elements.remove(i);
+    let ceiling = if order.is_some() { raw_top(&kf.elements) } else { kf.elements.len() };
+    let (Some(&first), Some(&last)) = (taken.first(), taken.last()) else {
+        let at = if order == Some(Order::Behind) { 0 } else { ceiling };
+        kf.elements.splice(at..at, out);
+        return Ok(());
+    };
+    if last < ceiling && last - first + 1 == taken.len() {
+        kf.elements.splice(first..=last, out);
+        return Ok(());
+    }
+
+    // The style tables kept these runs separate, in planar order within each run.
+    let mut runs: Vec<_> = taken.chunk_by(|a, b| *a + 1 == *b).map(|indices| (indices, Vec::new())).collect();
+    let mut at_ceiling = Vec::new();
+    for (piece, run) in out.into_iter().zip(piece_runs) {
+        if run == runs.len() {
+            at_ceiling.push(piece);
+        } else {
+            runs[run].1.push(piece);
         }
     }
-    let at = at.min(kf.elements.len());
-    kf.elements.splice(at..at, out);
+    let mut replacement = Vec::new();
+    let mut next = first;
+    for (indices, pieces) in runs {
+        let gap = &kf.elements[next..indices[0]];
+        replacement.extend_from_slice(gap);
+        replacement.extend(pieces);
+        next = indices[indices.len() - 1] + 1;
+    }
+    kf.elements.splice(first..=last, replacement);
+    if !at_ceiling.is_empty() {
+        let at = raw_top(&kf.elements);
+        kf.elements.splice(at..at, at_ceiling);
+    }
     Ok(())
 }
 
@@ -302,8 +430,8 @@ fn add_whole(kf: &mut anicraft_doc::Keyframe, els: Vec<Element>, order: Order) {
 
 /// The fill table's entry for `v`: paints that differ only by rounding (a gradient carried into a
 /// piece and back) are one style, so pieces of one fill join again.
-fn fill_index(table: &mut Vec<(Paint, ColorEffect)>, v: (Paint, ColorEffect)) -> u32 {
-    match table.iter().position(|x| x.1 == v.1 && same_paint(&x.0, &v.0)) {
+fn fill_index(table: &mut Vec<(Paint, ColorEffect, usize)>, v: (Paint, ColorEffect, usize)) -> u32 {
+    match table.iter().position(|x| x.2 == v.2 && x.1 == v.1 && same_paint(&x.0, &v.0)) {
         Some(i) => i as u32,
         None => {
             table.push(v);
@@ -374,8 +502,8 @@ pub(crate) fn drop_selected(s: &mut Session) -> Result<Value> {
 
 /// `draw.float`: the selected raw shapes float (ADR 0122). In Animate a selection moved onto
 /// other artwork does not cut it while it stays selected: it can be moved on, or back, and
-/// what is under it is untouched until the selection lets go (#487). They go on top of their
-/// layers, where the merge will put them, so nothing jumps when they settle
+/// what is under it is untouched until the selection lets go (#487). They go on top of the raw
+/// drawing, where the merge will put them, so nothing jumps when they settle
 /// (`Session::settle_floating`).
 fn float(s: &mut Session, _: &Value) -> Result<Value> {
     float_selected(s)
@@ -393,8 +521,9 @@ pub(crate) fn float_selected(s: &mut Session) -> Result<Value> {
             let kf = s.editable_keyframe()?;
             let (top, rest): (Vec<Arc<Element>>, Vec<Arc<Element>>) = std::mem::take(&mut kf.elements).into_iter().partition(|e| sel.contains(&e.id) && mergeable(e).is_some());
             let ids = top.iter().map(|e| e.id).collect();
+            let at = raw_top(&rest);
             kf.elements = rest;
-            kf.elements.extend(top);
+            kf.elements.splice(at..at, top);
             Ok(ids)
         })?;
         n += raised.len();
@@ -557,7 +686,7 @@ fn merge_timeline_at(doc: &mut Document, tl: &mut Timeline, depth: usize) -> usi
             let kf = Arc::make_mut(kf);
             let existing = kf.elements.clone();
             let parts: Vec<Part> = idx.iter().filter_map(|&i| existing.get(i)).map(|e| Part::Shape(e.as_ref(), false)).collect();
-            let Some(rm) = remerge_doc(doc, &parts, None) else { continue };
+            let Some(rm) = remerge_doc(doc, &parts, None, |_, _| 0) else { continue };
             let at = idx.first().copied().unwrap_or(0);
             for &i in idx.iter().rev() {
                 if i < kf.elements.len() {

@@ -1125,8 +1125,18 @@ mod tests {
         doc.stage.width = 640;
         let out = a.finish(Some((doc.clone(), Some(PathBuf::from("/w/a.anicraft")))));
         assert!(out.iter().any(|o| matches!(o, Outcome::Written { .. })), "{out:?}");
-        let found = scan(&dir, None);
-        assert_eq!(found.len(), 1);
+        // A child forked while the lock file was open keeps the flock until it execs, so in a
+        // full parallel run this session can still look alive right after finish and scan
+        // skips it. Give any straggler a bounded moment before calling the copy missing.
+        let mut found = scan(&dir, None);
+        for _ in 0..3000 {
+            if found.len() == 1 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            found = scan(&dir, None);
+        }
+        assert_eq!(found.len(), 1, "scan never saw the finished session's copy");
         assert_eq!(found[0].meta.name, "a.anicraft");
         assert_eq!(load(&dir, &found[0].session).unwrap().0.stage.width, 640);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1139,13 +1149,19 @@ mod tests {
         let id = a.id().to_string();
         a.write(sample::demo(), None);
         a.clear();
-        // In order: the clear never races ahead of the write.
-        for _ in 0..500 {
+        // In order: the clear never races ahead of the write. Under a full parallel run the
+        // worker can need much longer than 5 s, so wait until it reports Cleared and say so if
+        // it never does, instead of failing on the file check below.
+        let mut cleared = false;
+        for _ in 0..3000 {
             if a.poll().iter().any(|o| matches!(o, Outcome::Cleared { .. })) {
+                cleared = true;
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        cleared = cleared || a.poll().iter().any(|o| matches!(o, Outcome::Cleared { .. }));
+        assert!(cleared, "the autosave thread did not report Cleared within 30 s");
         assert!(!document_path(&dir, &id).exists());
         drop(a); // dropped without finish (a crash): the lock goes with the process
         assert!(scan(&dir, None).is_empty());

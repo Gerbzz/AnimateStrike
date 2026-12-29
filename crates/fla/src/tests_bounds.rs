@@ -283,23 +283,38 @@ fn oracle_fill_path(rec: &ShapeRecord, style: u16) -> Path {
         }
     }
     let mut by_start: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    // Segments leaving a vertex, less those arriving: above 0 after a gap, below 0 at its end.
+    let mut unmatched: HashMap<(i64, i64), i64> = HashMap::new();
     for (i, s) in segs.iter().enumerate() {
         if key(s.from) != key(s.to) {
             by_start.entry(key(s.from)).or_default().push(i);
+            *unmatched.entry(key(s.from)).or_default() += 1;
+            *unmatched.entry(key(s.to)).or_default() -= 1;
         }
     }
     let mut used = vec![false; segs.len()];
     let mut path = Path::new();
-    for (first, start) in segs.iter().enumerate() {
-        if used[first] || key(start.from) == key(start.to) {
+    // Starts after a gap first, then everything else, both in order.
+    for (gaps_first, first) in (0..segs.len()).map(|i| (true, i)).chain((0..segs.len()).map(|i| (false, i))) {
+        let start = &segs[first];
+        if used[first] || key(start.from) == key(start.to) || (gaps_first && unmatched.get(&key(start.from)).is_none_or(|&n| n <= 0)) {
             continue;
         }
         path.move_to(start.from);
         let mut at = first;
+        let mut closed = false;
+        let mut end = None;
         while let Some(s) = segs.get(at) {
             used[at] = true;
             push(&mut path, s);
+            end = Some(key(s.to));
             if key(s.to) == key(start.from) {
+                closed = true;
+                break;
+            }
+            // A gap-first run stops where an open outline ends, leaving any closed loop that
+            // shares the vertex for the second pass.
+            if gaps_first && unmatched.get(&key(s.to)).is_some_and(|&n| n < 0) {
                 break;
             }
             match by_start.get(&key(s.to)).and_then(|v| v.iter().copied().find(|&j| !used[j])) {
@@ -308,6 +323,13 @@ fn oracle_fill_path(rec: &ShapeRecord, style: u16) -> Path {
             }
         }
         path.close();
+        if !closed {
+            // Both ends of an open run move toward zero: one departure and one arrival used up.
+            *unmatched.entry(key(start.from)).or_default() -= 1;
+            if let Some(end) = end {
+                *unmatched.entry(end).or_default() += 1;
+            }
+        }
     }
     path
 }
@@ -389,6 +411,73 @@ fn the_indexed_shape_rebuild_matches_the_scanning_one() {
         }
         assert_eq!(shapes_of(&rec), oracle_shapes(&rec), "seed {seed}");
     }
+}
+
+#[test]
+fn a_small_gap_in_an_outline_costs_only_the_gap() {
+    // A 10 px square whose left side stops 1 px short, listed from halfway round: traced from
+    // there it would close straight across the square, twice.
+    let at = [(10.0, 10.0), (0.0, 10.0), (0.0, 1.0), (0.0, 0.0), (10.0, 0.0), (10.0, 10.0)].map(|(x, y)| Vec2::new(x, y));
+    let mut rec = crowded_shape(0, 0);
+    for i in [0, 1, 3, 4] {
+        rec.edges.push(Edge { stroke: 0, fill_left: 0, fill_right: 1, seg: Seg { from: at[i], ctrl: None, to: at[i + 1] } });
+    }
+    let shapes = rec.shapes();
+    assert_eq!(shapes.len(), 1);
+    for (x, y) in [(1.0, 1.5), (9.0, 1.0), (5.0, 5.0), (1.0, 9.0), (9.0, 9.0)] {
+        assert!(shapes[0].path.contains(Vec2::new(x, y), &Affine::IDENTITY, anicraft_geom::FillRule::EvenOdd), "({x}, {y}) is filled");
+    }
+}
+
+#[test]
+fn two_shapes_whose_open_sides_face_each_other_stay_apart() {
+    // Two 10 px squares 2 px apart, each missing the side towards the other.
+    let mut rec = crowded_shape(0, 0);
+    for side in [[(10.0, 10.0), (0.0, 10.0), (0.0, 0.0), (10.0, 0.0)], [(12.0, 0.0), (22.0, 0.0), (22.0, 10.0), (12.0, 10.0)]] {
+        let at = side.map(|(x, y)| Vec2::new(x, y));
+        rec.edges.extend((0..3).map(|i| Edge { stroke: 0, fill_left: 0, fill_right: 1, seg: Seg { from: at[i], ctrl: None, to: at[i + 1] } }));
+    }
+    let shapes = rec.shapes();
+    let filled = |x: f32| shapes.iter().any(|s| s.path.contains(Vec2::new(x, 5.0), &Affine::IDENTITY, anicraft_geom::FillRule::EvenOdd));
+    assert_eq!([5.0, 11.0, 17.0].map(filled), [true, false, true]);
+}
+
+#[test]
+fn a_closed_loop_sharing_the_gap_end_is_not_absorbed() {
+    // A square whose left side stops 1 px short, and a triangle sharing the vertex it stops at,
+    // listed first: the gap run must stop there instead of tracing round the triangle as well.
+    let mut rec = crowded_shape(0, 0);
+    let outline = [(0.0, 1.0), (-5.0, 5.0), (0.0, 9.0), (0.0, 1.0), (0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0), (0.0, 1.0)];
+    // The triangle first, then the square from just after its gap.
+    for i in [0, 1, 2, 4, 5, 6, 7] {
+        let (from, to) = (outline[i], outline[i + 1]);
+        rec.edges.push(Edge { stroke: 0, fill_left: 0, fill_right: 1, seg: Seg { from: Vec2::new(from.0, from.1), ctrl: None, to: Vec2::new(to.0, to.1) } });
+    }
+    let shapes = rec.shapes();
+    assert_eq!(shapes.len(), 1);
+    let subpaths = shapes[0].path.cmds.iter().filter(|c| matches!(c, anicraft_geom::PathCmd::MoveTo(_))).count();
+    assert_eq!(subpaths, 2, "the square and the triangle stay separate runs");
+    let filled = |x: f32, y: f32| shapes[0].path.contains(Vec2::new(x, y), &Affine::IDENTITY, anicraft_geom::FillRule::EvenOdd);
+    assert_eq!([(5.0, 5.0), (-2.0, 5.0), (-2.0, 1.0)].map(|(x, y)| filled(x, y)), [true, true, false]);
+}
+
+#[test]
+fn two_open_runs_ending_at_one_vertex_make_two_gaps() {
+    // Two open runs arrive at one vertex and a single segment leaves it. The first run stops
+    // there and uses up one arrival, so the second is not stopped as another gap: it continues
+    // through the leaving segment instead of leaving it as a third piece.
+    let mut rec = crowded_shape(0, 0);
+    let runs = [[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], [(20.0, 0.0), (20.0, 10.0), (10.0, 10.0)]];
+    for run in runs {
+        let at = run.map(|(x, y)| Vec2::new(x, y));
+        rec.edges.extend((0..2).map(|i| Edge { stroke: 0, fill_left: 0, fill_right: 1, seg: Seg { from: at[i], ctrl: None, to: at[i + 1] } }));
+    }
+    rec.edges.push(Edge { stroke: 0, fill_left: 0, fill_right: 1, seg: Seg { from: Vec2::new(10.0, 10.0), ctrl: None, to: Vec2::new(10.0, 20.0) } });
+    let shapes = rec.shapes();
+    assert_eq!(shapes.len(), 1);
+    let subpaths = shapes[0].path.cmds.iter().filter(|c| matches!(c, anicraft_geom::PathCmd::MoveTo(_))).count();
+    assert_eq!(subpaths, 2, "two open runs, not three pieces");
+    assert!(shapes[0].path.contains(Vec2::new(8.0, 2.0), &Affine::IDENTITY, anicraft_geom::FillRule::EvenOdd));
 }
 
 #[test]

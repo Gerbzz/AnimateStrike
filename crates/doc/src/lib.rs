@@ -1165,6 +1165,9 @@ fn element_bounds(doc: &Document, el: &Element, xf: &Affine, depth: usize, work:
                 if !work.spend(1) {
                     return r;
                 }
+                if matches!(layer.kind, LayerKind::Guide | LayerKind::Folder | LayerKind::Camera) {
+                    continue;
+                }
                 if let Some(kf) = layer.keyframes.first() {
                     for child in &kf.elements {
                         let m = xf.mul(&child.transform);

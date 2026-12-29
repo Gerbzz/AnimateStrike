@@ -17,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
         c("draw.line", "Line", "", None, "{x0, y0, x1, y1, stroke?, stroke_width?, profile? (a width profile name or [[t, left, right], ..]), cap?, join?, miter?, style?, dash?, dash_offset?, dot_spacing? (the line style, as stroke.set_style; default: the tool's), object? (true: a drawing object; default: Object Drawing, off: it merges with the raw shapes it touches)}", true, draw_line),
         c("draw.object_drawing", "Object Drawing", "", Some("J"), "{on?: bool} (default: toggle)", false, object_drawing),
         c("draw.snap_to_objects", "Snap to Objects", "View/Snapping", Some("Ctrl+Shift+/"), "{on?: bool} (default: toggle) dragged points and selections, and the points the Line, Rectangle, Oval, PolyStar and Pen tools draw, snap to points, lines and fill edges (while it is off, the `snap` params of element.translate, raw.move_point and draw.snap only snap to guides, the grid and pixels, as View › Guides, Grid and Snapping say)", false, snap_to_objects),
-        c("edit.select_all", "Select All", "Edit", Some("Ctrl+A"), "{}", false, select_all),
+        c("edit.select_all", "Select All", "Edit", Some("Ctrl+A"), "{layers?: [ids] (only the artwork on these layers, as selecting their frames on the timeline does; of several, never the camera's or an armature's)} every visible, unlocked layer's artwork at the playhead", false, select_all),
         c("edit.deselect", "Deselect All", "Edit", Some("Ctrl+Shift+A"), "{}", false, |s, _| {
             s.selection.clear();
             Ok(json!({"selected": 0}))
@@ -240,11 +240,24 @@ fn object_drawing(s: &mut Session, p: &Value) -> Result<Value> {
 
 // ----- selection --------------------------------------------------------------------------
 
-/// Everything on every visible, unlocked layer at the playhead, as Animate's Select All.
-fn select_all(s: &mut Session, _: &Value) -> Result<Value> {
-    let layers: Vec<LayerId> = s.timeline().layers.iter().map(|l| l.id).collect();
+/// Everything on every visible, unlocked layer at the playhead, as Animate's Select All; with
+/// `layers`, on those alone (frames selected on the timeline, #1025).
+fn select_all(s: &mut Session, p: &Value) -> Result<Value> {
+    let mut layers: Vec<LayerId> = s.timeline().layers.iter().map(|l| l.id).collect();
+    let mut several = false;
+    if let Some(ids) = opt_u64_list(p, "layers")? {
+        let only: std::collections::HashSet<LayerId> = ids.into_iter().map(LayerId).collect();
+        if let Some(l) = only.iter().find(|l| !layers.contains(l)) {
+            return Err(EngineError::State(format!("no layer with id {}", l.0)));
+        }
+        layers.retain(|l| only.contains(l));
+        several = layers.len() > 1;
+    }
     let mut sel = Selection::default();
-    for l in layers.into_iter().filter(|l| s.gathers(*l)) {
+    // Of several given layers, the camera and armatures stay out even when active, so a range
+    // dragged up selects what it does dragged down.
+    let posed = |l: LayerId| s.timeline().layer(l).is_some_and(|l| matches!(l.kind, anicraft_doc::LayerKind::Camera | anicraft_doc::LayerKind::Armature));
+    for l in layers.into_iter().filter(|l| s.gathers(*l) && !(several && posed(*l))) {
         sel.extend_on(l, s.elements_on(l).iter().map(|e| e.id));
     }
     s.selection = sel;

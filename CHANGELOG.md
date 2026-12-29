@@ -2,14 +2,99 @@
 
 ## Unreleased
 
+* **MP4 video without ffmpeg** (#1073, ADR 0149). **Export Video**, Publish, the command line and
+  assistants make MP4 (and, by file name, M4V and MOV through Export Video) with AniCraft's own
+  H.264 and AAC encoders, so there is nothing to install. MP4 is now the default for new exports
+  and Publish settings; saved file names don't change, but a saved Publish name with no extension
+  now makes an MP4 instead of a WebM. MP4 colour is now BT.709, limited range, and tagged, so
+  colours can shift slightly from earlier exports. ffmpeg is still used for WebM, for video
+  import, when the `ffmpeg` parameter names one, and for video larger or faster than the built-in
+  encoder takes at its quality (without it, that export is refused before any frame is drawn). The
+  encoder settings (quality, bitrate limit, keyframes, profile) apply to the built-in encoder too;
+  lossless, 4:2:2 and 4:4:4 colour, their profiles, and a quality together with a bitrate limit
+  need ffmpeg. The result's `encoder` says which one ran.
+* **Ctrl-C during a CLI video export no longer leaves a hidden temporary file** (#1097).
+  Interrupting `anicraft-cli` while it exports video (or ending it with a termination
+  signal) removes the `.anicraft-video-…` file beside the output, and the process still
+  exits as interrupted.
+* **A damaged agent settings file says why agents can't connect.** When `agents.json` in the
+  settings folder can't be read as the agent settings, agents stay out and the status bar now
+  shows "AI agents can't connect" with the reason on hover, instead of showing nothing.
+* **Saving through a symbolic link keeps the link.** Saving a document whose file is a symbolic
+  link now writes the file the link points at, instead of replacing the link with a regular file
+  and leaving its target unchanged. A save that fails partway also removes its temporary file
+  instead of leaving it beside the document.
+* **Help and guide corrections.** `anicraft-cli run --help` now says that a bare script array is
+  not rolled back when a step fails (earlier exports stay), while a saved command leaves the
+  document unchanged; the guide names Slovak and Brazilian Portuguese as the interface languages
+  release builds include, explains that the window offers 1 to 120 fps while `doc.set_stage`
+  accepts up to 240, and lists all six MCP tools including `agent_folders`. The release and web
+  pages now say that releases carry the web zip and the FreeBSD `.pkg` packages.
+* **Find Next from the Find field, panels reopening where they were, and the zoom field
+  selecting its number** (#1094). **F3** and **Shift+F3** now step through the results while
+  the cursor is in the Find field, instead of doing nothing there. A panel that was alone in
+  its dock group reopens in a group of its own where it was, instead of as a tab of the next
+  group. Clicking the zoom field selects the number already there, so typing replaces it.
+* **AI agents and autosave keep working while the window is covered** (#1096). With AniCraft
+  behind another window, an agent's edit no longer waits out its 60 seconds and fails
+  unapplied, and a recovery copy that falls due while the window is covered, minimized or in
+  the background is still written, so a crash then no longer loses work autosave should have
+  protected. Only painting waits for the window to be shown again.
+
+## 0.4.0 (2026-12-28)
+
+* **Selecting a frame selects its artwork for Edit Multiple Frames** (#1025, #1077). Clicking a
+  frame cell with **Edit Multiple Frames** on now takes its artwork as the multi-frame selection,
+  including a shape tween's outline that only its end keyframe holds: **Delete** removes it from
+  that keyframe, and reports how many items it actually removed. Artwork on an armature layer no
+  longer disappears from the selection, and a bone, width point or pin picked with a tool no
+  longer takes **Delete** ahead of the artwork. Edit Multiple Frames changes only the keyframes
+  between its markers: an outline that shows inside them but belongs to a keyframe past them is
+  left alone, and Clear, Cut, Move and the other multi-frame edits report how many items they left.
+  A frame click on a blank frame lets go of the earlier multi-frame selection, so Delete no longer
+  reaches artwork that was selected before it. Selecting frames says in the status line how many
+  elements it selected, or that no artwork is selected on a blank frame.
+* **A step-by-step guide to setting up ffmpeg for video** (#1064, in part). The guide's Video
+  section now has **Setting up ffmpeg** for Windows, macOS, Linux and FreeBSD: where to get it,
+  how to put it on your path or set `ANICRAFT_FFMPEG`, how to check for the encoders WebM and
+  MP4 need, and why WebM is the royalty-free default. The troubleshooting page lists
+  the causes of a failed video export or import. The message AniCraft shows when ffmpeg can't be
+  started now names that section.
+* **A background for the Frame Picker's pictures** (#984; reported by ssyah00). Frames now sit
+  on the document's Stage colour instead of the panel's, so black artwork shows in a dark theme
+  and white artwork in a light one. **Background** in the panel also offers Light, Dark and
+  Checkerboard; the choice is kept from session to session and changes neither the artwork nor
+  exports.
+* **Ink Bottle on a raw fill restyles its outline instead of adding one behind it** (#1041, reported by aaronzuefeldt).
+  Clicking inside a merge-drawing fill with the **Ink Bottle** (**S**) now updates the lines
+  running along its outer outline and holes in place (and adds raw line work for any missing
+  part of the outline) instead of stroking the fill element underneath the existing lines.
+  A line that continues past the outline is restyled as a whole, tail included.
+* **Document Settings from the stage menu** (#1023, reported by viktorbob). Right-click an empty
+  spot of the stage and choose **Document Settings** (also Modify › Document Settings, Ctrl+J).
 * **Create Classic Tween, Create Shape Tween and Remove Tween act on every selected layer** (#985).
   Selecting frames across layers and choosing **Insert › Create Classic Tween**,
   **Insert › Create Shape Tween** or **Insert › Remove Tween** (or from the timeline's menus)
   now creates or removes tweens on every selected layer whose span meets the selection, in one
   undo step. **Remove Tween** stays available whenever at least one selected layer has a tween
   in the selection, leaving layers without tweens unchanged.
+* **Shapes with a single gap in their outline fill whole** (#1018). A Flash (.fla) or XFL shape
+  whose outline has one gap, such as one that stops short of a corner, now fills its whole area;
+  only that gap is bridged, instead of the fill cutting straight across the shape. An outline
+  with several gaps still closes each run on its own, so its fill can still cut across the shape.
+* **Encoder settings for video export** (#752, reported by henok-ts): `file.export_video` and
+  Publish Settings › Video set the quality (crf), a bitrate limit for the picture, the most frames
+  between keyframes, the H.264 profile and the colour detail (4:2:0, 4:2:2, 4:4:4). Each is
+  optional, and left out the video is made as before. Settings that can't make a video are
+  refused before ffmpeg starts. A document that sets any of them is saved as format version 7,
+  so an older build refuses to open it instead of dropping the settings; with none set it is
+  written as before.
+* **Raw artwork keeps its place in the stacking order** (#961). Local brush edits and
+  partial merges no longer hide or erase distant strokes, and moving raw artwork keeps it
+  beneath Drawing Objects, groups and symbol instances instead of bringing it in front of them.
 
-## 0.4.0 (2026-12-19)
+**Known issue:** importing a legacy .fla file drops Classic tween easing, so eased tweens
+become linear (#1053).
 
 * Brush strokes respond to shared tablet pressure on Windows, macOS, X11, Xwayland,
   and native Wayland. On native Wayland, once a pen is first used over the editor, floating panels
@@ -150,6 +235,21 @@
   live artwork until you let go. The Selection tool also hides the selection box and raw
   selection stipple while the button is held (symbol instances and groups show a small unfilled
   circle at their transformation point instead); Free Transform keeps its box and handles.
+* **Selected and IME composition text is readable in every theme** (#765, reported by JoeBut):
+  highlighted text and Input Method Editor preedit characters in text fields now use the
+  palette's main text colour over the selection highlight instead of the accent colour. The text
+  cursor and the underlines under preedit characters now use theme colours too, and a focused text
+  field's outline is drawn in the text colour.
+
+* **Lottie export keeps slow-starting eases after a hold as Bézier keys** (#757, reported by
+  henok-ts): when a held property starts moving gently with a slow-starting ease (such as Quad In,
+  Cubic In or Back In), Lottie export no longer swallows the ease's first frame into the hold and
+  breaks the motion into extra keys.
+* **Guide layers inside a symbol stay inside the symbol** (#761, reported by T3rragon): plain
+  and motion-guide layers on a symbol's timeline no longer show or answer clicks on a parent
+  timeline's stage; they appear only while editing that symbol (including edit-in-place, on the
+  edited instance alone) and still steer guided tweens inside it.
+
 * **Third issue batch** (M8, ADR 0136; backlog P-012, P-018, P-020, P-021). Fifteen pull
   requests from outside, merged with their commits and listed below, by Yusuf Mantam (YusufMntm),
   Ap3pp3rs94 and Will Makes (WillMakes), with these fixes on top:

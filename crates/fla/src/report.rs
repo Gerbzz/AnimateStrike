@@ -47,14 +47,30 @@ impl Report {
     }
     /// One sentence for the status line: what opened, and what didn't come across.
     pub fn summary(&self) -> String {
-        if self.skipped.is_empty() {
-            return "imported fully".into();
+        let mut out = if self.skipped.is_empty() {
+            String::new()
+        } else {
+            let parts: Vec<String> = self.skipped.iter().map(|(k, n)| format!("{n} {k}")).collect();
+            match parts.as_slice() {
+                [one] => one.clone(),
+                [rest @ .., last] => format!("opened without {} and {last}", rest.join(", ")),
+                [] => String::new(),
+            }
+        };
+        if !self.missing_fonts.is_empty() {
+            let names: Vec<&str> = self.missing_fonts.iter().map(String::as_str).collect();
+            let fonts = format!("Fonts not on this computer: {}", names.join(", "));
+            if out.is_empty() {
+                out = fonts;
+            } else {
+                out.push_str(". ");
+                out.push_str(&fonts);
+            }
         }
-        let parts: Vec<String> = self.skipped.iter().map(|(k, n)| format!("{n} {k}")).collect();
-        match parts.as_slice() {
-            [one] => one.clone(),
-            [rest @ .., last] => format!("opened without {} and {last}", rest.join(", ")),
-            [] => "imported fully".into(),
+        if out.is_empty() {
+            "imported fully".into()
+        } else {
+            out
         }
     }
 }
@@ -62,5 +78,26 @@ impl Report {
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.summary())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Report;
+
+    #[test]
+    fn summary_lists_missing_fonts_with_and_without_skipped_items() {
+        let mut r = Report::default();
+        assert_eq!(r.summary(), "imported fully");
+
+        r.missing_fonts.insert("04b21".into());
+        r.missing_fonts.insert("FFF Galaxy Bold".into());
+        let only_fonts = r.summary();
+        assert!(only_fonts.contains("04b21") && only_fonts.contains("FFF Galaxy Bold"), "{only_fonts}");
+        assert!(!only_fonts.contains("imported fully"), "{only_fonts}");
+
+        r.skip("filters");
+        let both = r.summary();
+        assert!(both.contains("1 filters") && both.contains("04b21") && both.contains("FFF Galaxy Bold"), "{both}");
     }
 }

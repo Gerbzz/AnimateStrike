@@ -388,6 +388,449 @@ fn a_moved_selection_floats_until_it_is_deselected() {
     assert!(o.floating.is_none());
 }
 
+// #961: the last brush stroke touches the left fill and a line crossing both
+// fills. The untouched right fill sits between those two in the keyframe.
+fn partial_merge_drawing() -> Session {
+    let mut s = blank();
+    s.doc.stage.width = 80;
+    s.doc.stage.height = 40;
+    for (x, fill) in [(0, "#0000ff"), (40, "#00ff00")] {
+        run(&mut s, "draw.rect", json!({"x": x, "y": 0, "w": 40, "h": 40, "fill": fill, "stroke": null}));
+    }
+    for (points, color) in [([[8, 8], [24, 8]], "#000000"), ([[8, 20], [72, 20]], "#ff00ff")] {
+        run(&mut s, "draw.brush", json!({"points": points, "color": color, "size": 4, "as_stroke": true}));
+    }
+    s
+}
+
+fn cross_left(s: &mut Session) {
+    run(s, "draw.brush", json!({"points": [[16, 14], [16, 26]], "color": "#000000", "size": 4, "as_stroke": true}));
+}
+
+fn magenta_length(s: &Session) -> f32 {
+    s.visible_elements()
+        .iter()
+        .filter_map(|e| {
+            let ElementKind::Shape(sh) = &e.kind else { return None };
+            if !sh.merge || sh.stroke.as_ref()?.color != Rgba::hex(0xff00ff) {
+                return None;
+            }
+            anicraft_geom::walk::CurveWalk::new(&sh.path.transformed(&e.transform)).map(|walk| walk.length())
+        })
+        .sum()
+}
+
+#[test]
+fn partial_merge_keeps_a_stroke_visible_over_an_untouched_fill() {
+    let mut s = partial_merge_drawing();
+    let pixel = |s: &Session| anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap().pixel(60, 20).unwrap();
+    let before = pixel(&s);
+    assert!(before[0] > before[1] && before[2] > before[1]);
+    cross_left(&mut s);
+    assert_eq!(pixel(&s), before);
+}
+
+#[test]
+fn partial_merge_keeps_the_whole_stroke_through_a_later_merge() {
+    let mut s = partial_merge_drawing();
+    let before = magenta_length(&s);
+    assert!(before > 0.0);
+    cross_left(&mut s);
+    assert!((magenta_length(&s) - before).abs() < 0.01);
+    run(&mut s, "edit.select_all", json!({}));
+    run(&mut s, "raw.merge", json!({}));
+    let after = magenta_length(&s);
+    assert!((after - before).abs() < 0.01, "centreline went from {before} to {after}");
+}
+
+#[test]
+fn paint_fills_preserves_the_circle_outline_across_a_drawing_object() {
+    let mut s = blank();
+    s.doc.stage.width = 144;
+    s.doc.stage.height = 80;
+    run(&mut s, "draw.ellipse", json!({"x": 20, "y": 16, "w": 48, "h": 48, "fill": "#ff80c0", "stroke": "#000000", "stroke_width": 8}));
+    run(&mut s, "draw.rect", json!({"x": 88, "y": 16, "w": 32, "h": 48, "fill": "#0000ff", "stroke": null, "object": true}));
+    let before = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+    run(&mut s, "draw.brush", json!({"points": [[6, 40], [138, 40]], "color": "#00ff00", "size": 16, "mode": "fills", "object": false}));
+    let after = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+    for x in [20, 68] {
+        assert_eq!(before.pixel(x, 40), Some([0.0, 0.0, 0.0, 1.0]));
+        assert_eq!(after.pixel(x, 40), before.pixel(x, 40), "outline at x={x}");
+    }
+    for x in [10, 44, 78, 130] {
+        assert_eq!(after.pixel(x, 40), Some([0.0, 1.0, 0.0, 1.0]));
+    }
+    assert_eq!(after.pixel(104, 40), before.pixel(104, 40));
+}
+
+#[test]
+fn partial_merge_respects_the_paint_mode_at_the_crossing() {
+    for mode in ["normal", "fills", "behind"] {
+        let mut s = partial_merge_drawing();
+        let length = magenta_length(&s);
+        let before = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+        run(&mut s, "draw.brush", json!({"points": [[16, 14], [16, 26]], "color": "#ffff00", "size": 8, "mode": mode}));
+        let after = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+        assert_eq!(before.pixel(60, 20), after.pixel(60, 20), "{mode} changed the far end");
+        assert_eq!(before.pixel(16, 20) == after.pixel(16, 20), mode != "normal", "{mode} at the line");
+        assert_eq!(before.pixel(16, 15) == after.pixel(16, 15), mode == "behind", "{mode} on the fill");
+        assert_eq!(magenta_length(&s) < length - 0.01, mode == "normal", "{mode} cutting the line");
+    }
+}
+
+// Equal paint may coalesce within one run, but an intervening object must
+// remain above the lower portion and below the upper one.
+fn join_across_object(lines: bool, object: bool, end: i32) {
+    let mut s = blank();
+    s.doc.stage.width = 80;
+    s.doc.stage.height = 40;
+    let draw = |s: &mut Session, x, right| {
+        if lines {
+            run(s, "draw.line", json!({"x0": x, "y0": 10, "x1": right, "y1": 10, "stroke": "#ff00ff", "stroke_width": 4}));
+        } else {
+            run(s, "draw.rect", json!({"x": x, "y": 6, "w": right-x, "h": 8, "fill": "#ff00ff", "stroke": null}));
+        }
+    };
+    draw(&mut s, 8, 32);
+    if object {
+        run(&mut s, "draw.rect", json!({"x": 8, "y": 0, "w": 16, "h": 20, "fill": "#00ff00", "stroke": null, "object": true}));
+    }
+    draw(&mut s, 40, 72);
+    if object {
+        // Recreate the interleaved order found in older documents.
+        s.editable_keyframe().unwrap().elements.swap(1, 2);
+    }
+    let before = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+    let y = if lines { 10 } else { 6 };
+    let with = if lines { vec![] } else { vec![[40, 14]] };
+    run(&mut s, "raw.move_point", json!({"x": 40, "y": y, "to_x": end, "to_y": y, "with": with}));
+    let after = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+    assert_eq!(after.pixel(16, 10), before.pixel(16, 10), "the lower portion stays covered");
+    assert_eq!(after.pixel(36, 10), before.pixel(60, 10), "the moved portion is painted");
+    assert_eq!(shapes(&s).iter().filter(|sh| sh.merge).count(), if object { 2 } else { 1 });
+    if end < 32 {
+        // The new fill cuts the old one even across the stacking boundary.
+        let covering = s.visible_elements().into_iter().filter(|e| {
+            matches!(&e.kind, ElementKind::Shape(sh) if sh.merge && sh.path.contains(anicraft_geom::Vec2::new(30.0, 10.0), &e.transform, sh.fill_rule))
+        }).count();
+        assert_eq!(covering, 1);
+    }
+}
+
+fn interleave_cover(s: &mut Session, cover: &str) {
+    let green = run(s, "draw.rect", json!({"x": 8, "y": 0, "w": 16, "h": 20, "fill": "#00ff00", "stroke": null, "object": true}));
+    run(s, "element.select", json!({"ids": [green["element"]]}));
+    match cover {
+        "group" => { run(s, "modify.group", json!({})); }
+        "symbol" => { run(s, "modify.convert_to_symbol", json!({"name": "Cover"})); }
+        _ => {}
+    }
+    run(s, "edit.deselect", json!({}));
+    // Older documents can store raw paint on both sides of the cover.
+    s.editable_keyframe().unwrap().elements.swap(1, 2);
+}
+
+// The saved acceptance drawing interleaves two raw fills with a drawing
+// object. Moving the lower fill leaves only the upper one as a merge target.
+#[test]
+fn floating_and_settling_a_whole_fill_stays_under_objects() {
+    for cover in ["object", "group", "symbol"] {
+        for (x, dx) in [(28, 8), (56, -8), (28, 9), (28, 4)] {
+            let mut s = blank();
+            s.doc.stage.width = 80;
+            s.doc.stage.height = 40;
+            for (left, width) in [(8, 24), (40, 32)] {
+                run(&mut s, "draw.rect", json!({"x": left, "y": 6, "w": width, "h": 8, "fill": "#ff00ff", "stroke": null}));
+            }
+            interleave_cover(&mut s, cover);
+            let pixel = |s: &Session, x| anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap().pixel(x, 10);
+            let covered = pixel(&s, 20);
+            let magenta = pixel(&s, 56);
+            assert_ne!(covered, magenta);
+            run(&mut s, "element.pick", json!({"x": x, "y": 10}));
+            s.begin_gesture("Move");
+            run(&mut s, "element.translate", json!({"dx": dx, "dy": 0}));
+            run(&mut s, "draw.float", json!({}));
+            s.end_gesture();
+            assert_eq!(pixel(&s, 20), covered, "floating over {cover}");
+            run(&mut s, "edit.deselect", json!({}));
+            assert_eq!(pixel(&s, 20), covered, "settled over {cover}");
+            assert_eq!(pixel(&s, 34), magenta, "the fill moved");
+            let stack: Vec<_> = s.visible_elements().iter().map(|e| crate::merge::mergeable(e).is_some()).collect();
+            if x == 28 {
+                // The lower fill moved. Its stationary neighbour still occupies
+                // the slot above the cover, even where the two fills now touch.
+                assert_eq!(stack, [true, false, true]);
+            } else {
+                // The upper fill moved below the cover and joined the lower one.
+                assert_eq!(stack, [true, false]);
+            }
+        }
+    }
+}
+
+#[test]
+fn dragging_a_raw_endpoint_stays_under_objects() {
+    for cover in ["object", "group", "symbol"] {
+        for interactive in [true, false] {
+            let mut s = blank();
+            s.doc.stage.width = 80;
+            s.doc.stage.height = 40;
+            for (left, right) in [(8, 32), (40, 72)] {
+                run(&mut s, "draw.line", json!({"x0": left, "y0": 10, "x1": right, "y1": 10, "stroke": "#ff00ff", "stroke_width": 4}));
+            }
+            interleave_cover(&mut s, cover);
+            let before = s.doc.clone();
+            let image = anicraft_render::render_frame(&before, 0, 1.0).unwrap();
+            let check = |s: &Session, phase: &str| {
+                let pm = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+                assert_eq!(pm.pixel(20, 15), image.pixel(20, 15), "{phase} over {cover}");
+                assert_eq!(pm.pixel(30, 14), image.pixel(56, 10), "{phase}: the endpoint moved");
+                assert!(s.visible_elements().last().is_some_and(|e| crate::merge::mergeable(e).is_none()));
+            };
+            if interactive {
+                s.begin_gesture("Move Points");
+                let first = run(&mut s, "raw.move_point", json!({"x": 40, "y": 10, "to_x": 14, "to_y": 16, "merge": false}));
+                check(&s, "first preview");
+                let moved = run(&mut s, "raw.move_point", json!({"x": 14, "y": 16, "to_x": 12, "to_y": 16, "points": first["points"], "merge": false}));
+                check(&s, "cached preview");
+                run(&mut s, "raw.merge", json!({"ids": [moved["points"][0][0]]}));
+                s.end_gesture();
+            } else {
+                run(&mut s, "raw.move_point", json!({"x": 40, "y": 10, "to_x": 12, "to_y": 16}));
+            }
+            check(&s, "release");
+            run(&mut s, "edit.deselect", json!({}));
+            check(&s, "deselect");
+            s.undo().unwrap();
+            assert!(s.doc == before, "undo restores the original drawing order");
+
+            if interactive {
+                // Closing the gap must not join through a former object
+                // boundary just because preview put the lines side by side.
+                s.begin_gesture("Move Points");
+                let moved = run(&mut s, "raw.move_point", json!({"x": 40, "y": 10, "to_x": 32, "to_y": 10, "merge": false}));
+                run(&mut s, "raw.merge", json!({"ids": [moved["points"][0][0]]}));
+                s.end_gesture();
+                assert_eq!(count(&s).1, 2, "preserve separate stroke runs across {cover}");
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_stacking_covered_point_move_keeps_the_surviving_fill_above_the_object() {
+    let mut s = blank();
+    s.doc.stage.width = 80;
+    s.doc.stage.height = 40;
+    // Construct a legacy stack with overlapping raw fills, as loaded from a document.
+    for (x, w, fill) in [(4, 68, "#00ff00"), (20, 12, "#ff0000"), (12, 48, "#0000ff")] {
+        run(&mut s, "draw.rect", json!({"x": x, "y": x / 2, "w": w, "h": w / 2, "fill": fill, "stroke": null, "object": true}));
+    }
+    for e in &mut s.editable_keyframe().unwrap().elements[1..] {
+        if let ElementKind::Shape(sh) = &mut std::sync::Arc::make_mut(e).kind {
+            sh.merge = true;
+        }
+    }
+    let upper = s.visible_elements().last().unwrap().id;
+    run(&mut s, "element.select", json!({"ids": [upper.0]}));
+    let before = s.doc.clone();
+    let image = anicraft_render::render_frame(&before, 0, 1.0).unwrap();
+    run(&mut s, "raw.move_point", json!({"x": 20, "y": 10, "to_x": 22, "to_y": 12}));
+    assert_eq!(shapes(&s).iter().filter(|sh| sh.merge).count(), 1);
+    let after = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+    assert_eq!(after.pixel(48, 18), image.pixel(48, 18), "the stationary upper fill stays visible");
+    let survivor = s.visible_elements().last().unwrap().id;
+    assert_ne!(survivor, upper);
+    assert_eq!(s.selection.id_list(), vec![survivor.0]);
+    s.undo().unwrap();
+    assert!(s.doc == before);
+}
+
+#[test]
+fn legacy_stacking_brush_at_exposed_end_keeps_stationary_stroke_above_the_object() {
+    let mut s = blank();
+    s.doc.stage.width = 80;
+    s.doc.stage.height = 40;
+    run(&mut s, "draw.line", json!({"x0": 8, "y0": 10, "x1": 56, "y1": 10, "stroke": "#ff00ff", "stroke_width": 4}));
+    run(&mut s, "draw.rect", json!({"x": 4, "y": 2, "w": 32, "h": 32, "fill": "#00ff00", "stroke": null, "object": true}));
+    s.editable_keyframe().unwrap().elements.swap(0, 1);
+    let before = s.doc.clone();
+    let image = anicraft_render::render_frame(&before, 0, 1.0).unwrap();
+    run(&mut s, "draw.brush", json!({"points": [[24, 26], [56, 10]], "color": "#0000ff", "size": 4, "as_stroke": true}));
+    let after = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+    assert_eq!(after.pixel(20, 10), image.pixel(20, 10), "the stationary stroke stays visible");
+    assert_eq!(after.pixel(28, 24), image.pixel(28, 24), "incoming paint stays below the object");
+    assert_ne!(after.pixel(44, 16), image.pixel(44, 16), "incoming paint is visible outside the object");
+    s.undo().unwrap();
+    assert!(s.doc == before);
+}
+
+#[test]
+fn planar_order_point_move_matches_drag_release() {
+    let mut results = Vec::new();
+    for drag in [true, false] {
+        let mut s = blank();
+        s.doc.stage.width = 80;
+        s.doc.stage.height = 40;
+        for (x, w, color, object) in [(8, 28, "#ff0000", false), (48, 20, "#0000ff", false), (0, 74, "#00ff00", true)] {
+            run(&mut s, "draw.rect", json!({"x":x,"y":4,"w":w,"h":30,"fill":color,"stroke":null,"object":object}));
+        }
+        s.editable_keyframe().unwrap().elements.rotate_right(1);
+        let before = s.doc.clone();
+        let sample = |s: &Session| anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap().pixel(24, 10);
+        let red = sample(&s);
+        if drag {
+            s.begin_gesture("Move Points");
+        }
+        let moved = run(&mut s, "raw.move_point", json!({"x":48,"y":4,"to_x":12,"to_y":4,"merge":!drag}));
+        if drag {
+            run(&mut s, "raw.merge", json!({"ids":[moved["points"][0][0]]}));
+            s.end_gesture();
+        }
+        assert_eq!(sample(&s), red, "stationary red fill over the object, drag={drag}");
+        results.push(s.visible_elements().iter().map(|e| (e.kind.clone(), e.transform)).collect::<Vec<_>>());
+        check_planar_history(&mut s, &before);
+    }
+    assert!(results[0] == results[1], "committed geometry and stacking agree");
+}
+
+fn check_planar_history(s: &mut Session, before: &anicraft_doc::Document) {
+    let committed = s.doc.clone();
+    s.undo().unwrap();
+    assert!(&s.doc == before);
+    s.redo().unwrap();
+    assert!(s.doc == committed);
+}
+
+fn paint_across_legacy_line(float: bool) {
+    let mut s = blank();
+    s.doc.stage.width = 96;
+    s.doc.stage.height = 48;
+    run(&mut s, "draw.line", json!({"x0":8,"y0":20,"x1":64,"y1":20,"stroke":"#ff00ff","stroke_width":4}));
+    run(&mut s, "draw.rect", json!({"x":10,"y":4,"w":40,"h":34,"fill":"#00ff00","stroke":null,"object":true}));
+    s.editable_keyframe().unwrap().elements.swap(0, 1);
+    if float {
+        run(&mut s, "draw.rect", json!({"x":76,"y":8,"w":8,"h":24,"fill":"#0000ff","stroke":null}));
+    }
+    let before = s.doc.clone();
+    if float {
+        s.begin_gesture("Move");
+        run(&mut s, "element.translate", json!({"dx":-52,"dy":0}));
+        run(&mut s, "draw.float", json!({}));
+        s.end_gesture();
+        run(&mut s, "edit.deselect", json!({}));
+    } else {
+        run(&mut s, "draw.brush", json!({"points":[[28,8],[28,32]],"size":8,"color":"#0000ff","mode":"normal"}));
+    }
+    let image = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+    assert_eq!(image.pixel(28, 20), Some([1.0, 0.0, 1.0, 1.0]), "stationary line at the crossing");
+    check_planar_history(&mut s, &before);
+}
+
+#[test]
+fn planar_order_brush_over_object() {
+    paint_across_legacy_line(false);
+}
+
+#[test]
+fn planar_order_settlement_over_object() {
+    paint_across_legacy_line(true);
+}
+
+#[test]
+fn planar_order_refused_settlement_retains_line_below_object() {
+    use anicraft_geom::{Path, Vec2, planar::MAX_SEGMENTS};
+    let mut s = blank();
+    run(&mut s, "draw.rect", json!({"x":0,"y":0,"w":8,"h":8,"object":true}));
+    run(&mut s, "draw.line", json!({"x0":0,"y0":4,"x1":8,"y1":4}));
+    let mut path = Path::new();
+    path.move_to(Vec2::ZERO);
+    for i in 0..=MAX_SEGMENTS {
+        path.line_to(Vec2::new(i as f32 + 1.0, (i % 2) as f32));
+    }
+    let kf = s.editable_keyframe().unwrap();
+    let line = std::sync::Arc::make_mut(&mut kf.elements[0]);
+    let id = line.id;
+    if let ElementKind::Shape(sh) = &mut line.kind {
+        sh.path = std::sync::Arc::new(path.clone());
+    }
+    let before = s.doc.clone();
+    s.begin_gesture("Move");
+    run(&mut s, "element.translate", json!({"dx":1,"dy":0}));
+    run(&mut s, "draw.float", json!({}));
+    s.end_gesture();
+    run(&mut s, "edit.deselect", json!({}));
+    let els = s.visible_elements();
+    assert!(els.iter().any(|e| e.id == id && matches!(&e.kind, ElementKind::Shape(sh) if !sh.merge && *sh.path == path)));
+    assert_eq!(els[0].id, id, "retained fallback line stays below the object");
+    check_planar_history(&mut s, &before);
+}
+
+#[test]
+fn planar_order_inline_stroke_over_legacy_fill() {
+    let mut s = blank();
+    s.doc.stage.width = 80;
+    s.doc.stage.height = 48;
+    // Bounds (16,0)..(56,40) are width 40 in draw.rect.
+    run(&mut s, "draw.rect", json!({"x":16,"y":0,"w":40,"h":40,"fill":"#ff0000","stroke":null}));
+    run(&mut s, "draw.rect", json!({"x":0,"y":0,"w":8,"h":8,"object":true}));
+    s.editable_keyframe().unwrap().elements.swap(0, 1);
+    let before = s.doc.clone();
+    run(&mut s, "draw.line", json!({"x0":24,"y0":20,"x1":64,"y1":20,"stroke":"#0000ff","stroke_width":4}));
+    let check = |s: &Session| {
+        let image = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+        assert_eq!(image.pixel(60, 20), Some([0.0, 0.0, 1.0, 1.0]));
+        assert_eq!(image.pixel(40, 20), Some([1.0, 0.0, 0.0, 1.0]));
+        let els = s.visible_elements();
+        let ElementKind::Shape(line) = &els[0].kind else { panic!("expected the surviving stroke below the object") };
+        assert!(line.merge && line.stroke.is_some());
+        let left = line.path.transformed(&els[0].transform).bounds().min.x;
+        assert!((left - 56.0).abs() < 0.01, "surviving centreline starts at {left}, expected the fill edge");
+    };
+    check(&s);
+    assert_eq!(s.selection.id_list(), vec![s.visible_elements()[0].id.0]);
+    check_planar_history(&mut s, &before);
+    run(&mut s, "raw.merge", json!({}));
+    check(&s);
+}
+
+#[test]
+fn partial_merge_preserves_joined_line_runs() {
+    join_across_object(true, true, 32);
+    join_across_object(true, false, 32);
+}
+
+#[test]
+fn partial_merge_preserves_equal_fill_runs() {
+    join_across_object(false, true, 32);
+    join_across_object(false, true, 28);
+    join_across_object(false, false, 32);
+}
+
+#[test]
+fn partial_merge_keeps_strokes_on_both_sides_of_an_object() {
+    let mut s = blank();
+    s.doc.stage.width = 80;
+    s.doc.stage.height = 40;
+    // Two separate raw lines, with a drawing object between them in the stack.
+    let line = |s: &mut Session, y| {
+        run(s, "draw.line", json!({"x0": 8, "y0": y, "x1": 72, "y1": y, "stroke": "#ff00ff", "stroke_width": 4}));
+    };
+    line(&mut s, 10);
+    run(&mut s, "draw.rect", json!({"x": 50, "y": 0, "w": 30, "h": 40, "fill": "#00ff00", "stroke": null, "object": true}));
+    line(&mut s, 30);
+    s.editable_keyframe().unwrap().elements.swap(1, 2);
+    let before = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+    assert_ne!(before.pixel(60, 10), before.pixel(60, 30));
+    run(&mut s, "draw.erase", json!({"points": [[16, 4], [16, 36]], "size": 4, "mode": "lines"}));
+    let after = anicraft_render::render_frame(&s.doc, 0, 1.0).unwrap();
+    for y in [10, 30] {
+        assert_ne!(before.pixel(16, y), after.pixel(16, y));
+        assert_eq!(before.pixel(60, y), after.pixel(60, y));
+    }
+}
+
 #[test]
 fn merged_fills_leave_no_line_of_the_stage_between_them() {
     // Issue #182: an oval drawn over a rectangle cuts it along a curve; the white stage must

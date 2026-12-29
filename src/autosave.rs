@@ -35,10 +35,17 @@ pub struct DocSaver {
     has_copy: bool,
     /// Revision at the last copy, to count changes since.
     rev_at_copy: u64,
-    /// When the document first differed from the newest copy (app time, seconds).
-    dirty_since: Option<f64>,
-    /// When the newest copy was finished (app time, seconds).
-    pub last_copy_at: Option<f64>,
+    /// When the document first differed from the newest copy. A wall-clock instant, not frame
+    /// time: frame time stands still while the window is covered, and autosave must not (#1096).
+    dirty_since: Option<web_time::Instant>,
+    /// A restored copy is due at once, however long the interval.
+    due_now: bool,
+    /// Tag of the newest write or clear handed to the writer whose outcome is not in yet:
+    /// while one is outstanding the tick asks to wake again, so a covered window still
+    /// collects it (and retries a failed write) without waiting for an unrelated event.
+    outstanding: Option<u64>,
+    /// When the newest copy was finished.
+    pub last_copy_at: Option<web_time::Instant>,
     /// A restored copy of another session, removed once this session holds the work.
     adopt: Option<String>,
     failed: bool,
@@ -162,7 +169,8 @@ impl Recovery {
         self.show = self.show && !self.found.is_empty();
         self.doc.adopt = Some(session.to_string());
         self.doc.written = None;
-        self.doc.dirty_since = Some(f64::NEG_INFINITY);
+        self.doc.dirty_since = None;
+        self.doc.due_now = true;
     }
 
     pub fn discarded(&mut self, session: &str) {
@@ -197,11 +205,12 @@ impl DocSaver {
         if !s.is_dirty() || self.written == Some(state) {
             return false;
         }
-        saver.write(doc.clone(), s.path.as_deref());
+        self.outstanding = Some(saver.write(doc.clone(), s.path.as_deref()));
         self.has_copy = true;
         self.written = Some(state);
         self.rev_at_copy = s.revision;
         self.dirty_since = None;
+        self.due_now = false;
         true
     }
 
@@ -310,9 +319,17 @@ fn discard(app: &mut App, id: String) {
 pub fn tick(app: &mut App, ctx: &egui::Context) {
     #[cfg(target_arch = "wasm32")]
     poll_scan(app);
-    let now = ctx.input(|i| i.time);
+    // Wall clock, not frame time: while the window is covered no frame runs, frame time
+    // stands still, and a copy that falls due then must still be written (#1096).
+    let now = web_time::Instant::now();
     let outcomes = app.recovery.doc.saver.as_ref().map(Autosaver::poll).unwrap_or_default();
     for o in outcomes {
+        let tag = match &o {
+            Outcome::Written { tag, .. } | Outcome::Cleared { tag } | Outcome::Failed { tag, .. } => *tag,
+        };
+        if app.recovery.doc.outstanding.is_some_and(|outstanding| tag >= outstanding) {
+            app.recovery.doc.outstanding = None;
+        }
         match o {
             Outcome::Written { .. } => {
                 app.recovery.doc.last_copy_at = Some(now);
@@ -328,9 +345,15 @@ pub fn tick(app: &mut App, ctx: &egui::Context) {
                 app.recovery.doc.failed = true;
                 app.recovery.doc.written = None;
                 app.recovery.doc.dirty_since = Some(now);
+                // `due_now` stands: a failure from a write queued before a restore must
+                // not make the restored copy wait out the interval. The write it makes
+                // due clears the flag when it is queued.
             }
             Outcome::Cleared { .. } => {}
         }
+    }
+    if app.recovery.doc.outstanding.is_some() {
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
     }
     // A stuck-surface checkpoint already includes deferred ink. Closing frames can still
     // commit part of that queue, so don't replace or clear the copy from the live document.
@@ -344,30 +367,37 @@ pub fn tick(app: &mut App, ctx: &egui::Context) {
     if !app.prefs.autosave || !app.s.is_dirty() {
         // Nothing to protect (saved, back at the saved state, a new document) or autosave off.
         if r.has_copy {
-            saver.clear();
+            r.outstanding = Some(saver.clear());
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
             r.has_copy = false;
             r.last_copy_at = None;
         }
         r.written = app.prefs.autosave.then_some(state);
         r.rev_at_copy = app.s.revision;
         r.dirty_since = None;
+        r.due_now = false;
         return;
     }
     if r.written == Some(state) {
         return;
     }
     let since = *r.dirty_since.get_or_insert(now);
+    let unsaved_for = now.saturating_duration_since(since).as_secs_f64();
     let changes = app.s.revision.saturating_sub(r.rev_at_copy);
-    if due(now - since, changes, app.s.in_gesture(), &app.prefs) {
+    if r.due_now || due(unsaved_for, changes, app.s.in_gesture(), &app.prefs) {
         // An `Arc` snapshot: O(1) here; serializing and writing happen on the worker.
-        saver.write(doc.clone(), app.s.path.as_deref());
+        r.outstanding = Some(saver.write(doc.clone(), app.s.path.as_deref()));
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
         r.has_copy = true;
         r.written = Some(state);
         r.rev_at_copy = app.s.revision;
         r.dirty_since = None;
+        r.due_now = false;
     } else {
-        // egui repaints on input only: wake up when the interval runs out.
-        let left = (f64::from(app.prefs.autosave_secs) - (now - since)).max(0.05);
+        // egui repaints on input only: wake up when the interval runs out. While the window
+        // is covered that wake-up runs the app's logic without painting (`App::logic`), so
+        // the copy is still written on time.
+        let left = (f64::from(app.prefs.autosave_secs) - unsaved_for).max(0.05);
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
     }
 }
@@ -386,12 +416,12 @@ pub fn ago(secs: u64) -> String {
 }
 
 /// The status-bar readout: when the open work was last copied, while it is unsaved.
-pub fn status(app: &App, now: f64) -> Option<String> {
+pub fn status(app: &App) -> Option<String> {
     if !app.s.is_dirty() || !app.prefs.autosave {
         return None;
     }
     let at = app.recovery.doc.last_copy_at?;
-    Some(tr!("autosaved {when}", when = ago((now - at).max(0.0) as u64)))
+    Some(tr!("autosaved {when}", when = ago(web_time::Instant::now().saturating_duration_since(at).as_secs())))
 }
 
 /// Two made-up left-behind documents, for `--open recovery` screenshots.
@@ -542,6 +572,42 @@ mod tests {
         assert!(!due(5.0, 400, true, &p), "not per frame of a drag");
         let time_only = Prefs { autosave_edits: 0, ..Prefs::default() };
         assert!(!due(5.0, 10_000, false, &time_only));
+    }
+
+    /// While the window is covered no frame runs and frame time stands still, so the
+    /// interval is measured on the wall clock: a copy that falls due then is written
+    /// without a frame (#1096).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_copy_falling_due_while_frame_time_stands_still_is_written() {
+        let dir = std::env::temp_dir().join(format!("anicraft-autosave-covered-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = crate::app::App::with_context(&ctx, anicraft_engine::Session::default(), Some(PathBuf::from("unused.png")));
+        app.recovery.doc.saver = Some(Autosaver::start(SessionLock::acquire(&dir).unwrap()).unwrap());
+        app.recovery.dir = Some(dir.clone());
+        app.prefs.autosave = true;
+        app.prefs.autosave_secs = 60;
+        app.prefs.autosave_edits = 0;
+        app.s.execute("draw.rect", &json!({"x": 1, "y": 1, "w": 9, "h": 9})).unwrap();
+        // The edit is seen, but the interval has not run out.
+        tick(&mut app, &ctx);
+        assert!(!app.recovery.doc.has_copy, "copied before it was due");
+        // A minute of wall clock passes with the window covered: no frame, so the
+        // context's time never moves, and the copy is due all the same.
+        app.recovery.doc.dirty_since = web_time::Instant::now().checked_sub(std::time::Duration::from_secs(61));
+        tick(&mut app, &ctx);
+        assert!(app.recovery.doc.has_copy, "no copy was started when it fell due");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while app.recovery.doc.last_copy_at.is_none() && std::time::Instant::now() < deadline {
+            tick(&mut app, &ctx);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(app.recovery.doc.last_copy_at.is_some(), "the copy never finished");
+        assert!(status(&app).is_some_and(|t| t.contains("just now")), "{:?}", status(&app));
+        app.recovery.doc.finish(&app.s, true);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

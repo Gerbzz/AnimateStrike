@@ -362,7 +362,7 @@ fn without_ffmpeg_the_message_says_how_to_get_it() {
     let ghost = dir.join("no-such-ffmpeg").display().to_string();
     for (cmd, mode) in [("file.import_video", "frames"), ("file.import_video", "reference"), ("file.video_info", "frames")] {
         let e = s.execute(cmd, &json!({"path": clip.display().to_string(), "mode": mode, "ffmpeg": ghost})).unwrap_err().to_string();
-        assert!(e.contains("ffmpeg.org") && e.contains("ANICRAFT_FFMPEG"), "{e}");
+        assert!(e.contains("ffmpeg.org") && e.contains("ANICRAFT_FFMPEG") && e.contains("Setting up ffmpeg"), "{e}");
     }
     assert!(s.execute("file.import_video", &json!({"path": dir.join("nothing.mp4").display().to_string(), "ffmpeg": ghost})).unwrap_err().to_string().contains("not a file"));
     for bad in [json!({"mode": "film"}), json!({"step": 0}), json!({"step": 61}), json!({"max_edge": 8}), json!({"start": -1}), json!({"length": 0}), json!({"max_frames": 0}), json!({"max_frames": 5000})] {

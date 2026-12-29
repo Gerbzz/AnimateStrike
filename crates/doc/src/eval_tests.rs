@@ -304,6 +304,118 @@ fn motion_guides_steer_tweens_and_their_artwork_is_marked() {
 }
 
 #[test]
+fn guide_layers_inside_symbols_only_show_when_editing_that_symbol() {
+    // Nested child symbol: one normal shape near x = 20 and one guide shape far out at x = 900.
+    let inner_id = SymbolId(98);
+    let mut inner_guide = Layer::new(LayerId(30), "Inner Guide");
+    inner_guide.kind = LayerKind::Guide;
+    push(&mut inner_guide, 0, shape_el(31, 900.0));
+    let mut inner_art = Layer::new(LayerId(32), "Inner Art");
+    push(&mut inner_art, 0, shape_el(33, 20.0));
+    let inner_sym = Symbol { id: inner_id, name: "Inner".into(), kind: SymbolKind::Graphic, linkage: None, scale_grid_kept: None, scale_grid: None, timeline: Timeline { layers: vec![Arc::new(inner_guide), Arc::new(inner_art)] } };
+
+    // Parent symbol: plain guide (x = 500), motion guide (L-path), guided tweened box, and normal
+    // layer holding both a plain shape and an instance of `inner_sym`.
+    let sym_id = SymbolId(99);
+    let mut plain_guide = Layer::new(LayerId(40), "Sketch");
+    plain_guide.kind = LayerKind::Guide;
+    plain_guide.keyframe_mut(0).unwrap().duration = 11;
+    push(&mut plain_guide, 0, shape_el(41, 500.0));
+
+    let mut motion_guide = Layer::new(LayerId(42), "Path");
+    motion_guide.kind = LayerKind::Guide;
+    let mut l = Path::new();
+    l.move_to(Vec2::new(0.0, 0.0)).line_to(Vec2::new(100.0, 0.0)).line_to(Vec2::new(100.0, 100.0));
+    let mut line = Shape::filled(l, Paint::Solid(Rgba::BLACK)).with_stroke(Rgba::BLACK, 1.0);
+    line.fill = None;
+    motion_guide.keyframe_mut(0).unwrap().duration = 11;
+    push(&mut motion_guide, 0, Element { id: ElementId(43), name: String::new(), transform: Affine::IDENTITY, color: ColorEffect::default(), kind: ElementKind::Shape(line) });
+
+    let mut guided = Layer::new(LayerId(44), "Rider");
+    guided.parent = Some(LayerId(42));
+    let mut k0 = Keyframe::new(0, 10);
+    k0.elements.push(Arc::new(shape_el(45, 0.0)));
+    k0.tween = Some(Tween { easing: Easing::Linear, ..Default::default() });
+    let mut k1 = Keyframe::new(10, 1);
+    k1.elements.push(Arc::new(Element { transform: Affine::translate(100.0, 100.0), ..shape_el(45, 0.0) }));
+    guided.keyframes = vec![Arc::new(k0), Arc::new(k1)];
+
+    let mut art = Layer::new(LayerId(46), "Art");
+    art.keyframe_mut(0).unwrap().duration = 11;
+    push(&mut art, 0, shape_el(47, 0.0));
+    push(
+        &mut art,
+        0,
+        Element {
+            id: ElementId(48),
+            name: String::new(),
+            transform: Affine::IDENTITY,
+            color: ColorEffect::default(),
+            kind: ElementKind::Symbol { symbol: inner_id, loop_mode: crate::LoopMode::Loop, first_frame: 0, blend: Default::default(), filters: Vec::new(), events: Vec::new(), pivot: None },
+        },
+    );
+
+    let sym = Symbol {
+        id: sym_id,
+        name: "Outer".into(),
+        kind: SymbolKind::Graphic,
+        linkage: None,
+        scale_grid_kept: None,
+        scale_grid: None,
+        timeline: Timeline { layers: vec![Arc::new(plain_guide), Arc::new(motion_guide), Arc::new(guided), Arc::new(art)] },
+    };
+
+    let mut d = Document::default();
+    d.library.push(Arc::new(inner_sym));
+    d.library.push(Arc::new(sym));
+    let inst = Element {
+        id: ElementId(60),
+        name: String::new(),
+        transform: Affine::IDENTITY,
+        color: ColorEffect::default(),
+        kind: ElementKind::Symbol { symbol: sym_id, loop_mode: crate::LoopMode::Loop, first_frame: 0, blend: Default::default(), filters: Vec::new(), events: Vec::new(), pivot: None },
+    };
+    layer0(&mut d).keyframe_mut(0).unwrap().duration = 11;
+    push(layer0(&mut d), 0, inst.clone());
+
+    // Evaluated from the scene (stage and export): neither the symbol's plain/motion guides nor
+    // the nested symbol's guide appear, while the symbol's normal artwork does.
+    for dl in [evaluate_scene(&d, 0, 0), evaluate(&d, 0)] {
+        assert!(!dl.items.is_empty());
+        assert!(dl.items.iter().all(|i| !i.guide), "nested guide layers must not appear on the scene");
+        assert!(dl.items.iter().all(|i| i.transform.translation().x < 200.0), "guide artwork at x = 500/900 must be absent");
+    }
+    // The guided layer inside the symbol still follows its motion guide's corner at frame 5.
+    let mid = evaluate_scene(&d, 0, 5);
+    assert!(mid.items.iter().all(|i| !i.guide));
+    assert!(mid.items.iter().any(|i| i.transform.translation().x > 90.0 && i.transform.translation().y.abs() < 1.0), "guided tween still follows the motion guide");
+    // Static symbol bounds exclude the internal guide layers too.
+    assert!(inst.bounds(&d).max.x < 200.0);
+
+    // Evaluated with the symbol as the edit root: its own guides show, nested guides stay hidden.
+    let own = evaluate_timeline(&d, &d.symbol(sym_id).unwrap().timeline, 0);
+    assert!(own.items.iter().any(|i| i.element == ElementId(41) && i.guide), "own plain guide shows");
+    assert!(own.items.iter().any(|i| i.element == ElementId(43) && i.guide), "own motion guide shows");
+    assert!(own.items.iter().any(|i| i.element == ElementId(47) && !i.guide), "own normal artwork shows");
+    assert!(own.items.iter().all(|i| i.transform.translation().x < 800.0), "nested symbol's guide stays hidden");
+
+    // Hiding the symbol's plain guide layer hides it when editing the symbol too.
+    let mut hidden = d.clone();
+    Arc::make_mut(&mut Arc::make_mut(&mut hidden.library[1]).timeline.layers[0]).visible = false;
+    let own_hidden = evaluate_timeline(&hidden, &hidden.symbol(sym_id).unwrap().timeline, 0);
+    assert!(own_hidden.items.iter().all(|i| i.element != ElementId(41)));
+    assert!(own_hidden.items.iter().any(|i| i.element == ElementId(43) && i.guide));
+
+    // A symbol instance placed on the scene's own guide layer draws its normal artwork as guide
+    // artwork, but still hides its internal guide layers.
+    let mut on_scene_guide = d.clone();
+    layer0(&mut on_scene_guide).kind = LayerKind::Guide;
+    let sg = evaluate_scene(&on_scene_guide, 0, 0);
+    assert!(!sg.items.is_empty() && sg.items.iter().all(|i| i.guide));
+    assert!(sg.items.iter().all(|i| i.transform.translation().x < 200.0));
+}
+
+#[test]
 fn movie_clips_play_their_own_timeline_graphics_keep_step_buttons_hold_up() {
     // A 4-frame symbol: a box at x = 10·frame.
     let sid = SymbolId(99);
