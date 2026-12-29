@@ -409,6 +409,12 @@ pub fn transform_by(app: &mut App, delta: &anicraft_engine::geom::Affine) -> boo
     run_on(app, "frames.transform", json!({"a": a, "b": b, "c": c, "d": d, "e": e, "f": f, "merge": false}), true).is_some()
 }
 
+/// The note a multi-frame edit adds when items on keyframes outside the markers were left alone.
+fn outside_note(v: &serde_json::Value) -> String {
+    let n = v["outside"].as_u64().unwrap_or(0) as usize;
+    if n == 0 { String::new() } else { format!(" {}", trn!("{n} item on a keyframe outside the markers was left alone.", "{n} items on keyframes outside the markers were left alone.", n)) }
+}
+
 /// The Edit menu, the Align panel and their shortcuts with Edit Multiple Frames on: they act on
 /// the selection on every keyframe. True when handled here.
 pub fn invoke(app: &mut App, id: &str) -> bool {
@@ -425,20 +431,20 @@ pub fn invoke(app: &mut App, id: &str) -> bool {
         "edit.delete" if has_sel => {
             if let Some(v) = run_on(app, "frames.delete", json!({}), true) {
                 let n = v["deleted"].as_u64().unwrap_or(0) as usize;
-                app.status_ok(trn!("Deleted {n} element on the frames between the markers. {undo} to undo.", "Deleted {n} elements on the frames between the markers. {undo} to undo.", n, undo = undo));
+                app.status_ok(format!("{}{}", trn!("Deleted {n} element on the frames between the markers. {undo} to undo.", "Deleted {n} elements on the frames between the markers. {undo} to undo.", n, undo = undo), outside_note(&v)));
             }
         }
         "edit.copy" if has_sel => {
             if let Some(v) = run_on(app, "frames.copy", json!({}), true) {
                 let n = v["copied"].as_u64().unwrap_or(0) as usize;
                 let key = crate::platform::shortcut_label(app.keymap.primary("edit.paste_in_place").unwrap_or("Ctrl+Shift+V"));
-                app.status_ok(trn!("Copied {n} element. Paste in Place ({key}) puts it back on its keyframe.", "Copied {n} elements. Paste in Place ({key}) puts each back on its keyframe.", n, key = key));
+                app.status_ok(format!("{}{}", trn!("Copied {n} element. Paste in Place ({key}) puts it back on its keyframe.", "Copied {n} elements. Paste in Place ({key}) puts each back on its keyframe.", n, key = key), outside_note(&v)));
             }
         }
         "edit.cut" if has_sel => {
             if let Some(v) = run_on(app, "frames.cut", json!({}), true) {
                 let n = v["cut"].as_u64().unwrap_or(0) as usize;
-                app.status_ok(trn!("Cut {n} element from the frames between the markers. {undo} to undo.", "Cut {n} elements from the frames between the markers. {undo} to undo.", n, undo = undo));
+                app.status_ok(format!("{}{}", trn!("Cut {n} element from the frames between the markers. {undo} to undo.", "Cut {n} elements from the frames between the markers. {undo} to undo.", n, undo = undo), outside_note(&v)));
             }
         }
         // Paste in Place: onto the keyframes between the markers.
@@ -479,17 +485,31 @@ pub fn invoke(app: &mut App, id: &str) -> bool {
 }
 
 /// Takes what a command selected at the playhead as the multi-frame selection (each element on
-/// its layer's keyframe there), and lets go of the playhead's selection.
-fn adopt_selection(app: &mut App) {
+/// the keyframe that owns it), and lets go of the playhead's selection. When none of it is
+/// editable here, the playhead's selection stays.
+pub fn adopt_selection(app: &mut App) {
     let frame = app.s.frame;
-    let picked: Vec<FrameItem> = app.s.selected_elements().iter().filter_map(|(l, e)| app.s.timeline().layer(*l).and_then(|x| x.keyframe_at(frame)).map(|k| FrameItem { layer: *l, frame: k.start, element: e.id })).collect();
+    // Each item with the keyframe that owns it (a tween's end-only outline is the end keyframe's),
+    // on the layers Edit Multiple Frames edits.
+    let picked: Vec<FrameItem> = app
+        .s
+        .selected_elements()
+        .iter()
+        .filter_map(|(l, e)| anicraft_engine::onion::owning_keyframe(app.s.timeline(), *l, frame, e.id).map(|k| FrameItem { layer: *l, frame: k, element: e.id }))
+        .collect();
+    // Nothing Edit Multiple Frames can edit (an armature, say, or a blank frame): the playhead keeps
+    // its selection, and the multi-frame selection from before is let go, so Delete cannot reach it.
+    if picked.is_empty() {
+        app.onion_ui.sel.clear();
+        return;
+    }
     app.s.selection.clear();
     app.onion_ui.sel = picked;
 }
 
 /// Lets go of the playhead's selection (healing any provisional cut) so Edit Multiple Frames
 /// never shows or edits two selections at once.
-fn clear_stage_selection(app: &mut App) {
+pub fn clear_stage_selection(app: &mut App) {
     if !app.s.selection.is_empty() {
         app.run("edit.deselect", json!({}));
     }
@@ -531,6 +551,10 @@ pub fn context_menu(app: &mut App, ui: &mut egui::Ui) {
     ui.separator();
     for id in ["edit.undo", "edit.redo"] {
         crate::menus::cmd_item(app, ui, id);
+    }
+    if !selected {
+        ui.separator();
+        crate::menus::cmd_item(app, ui, "doc.set_stage");
     }
 }
 
@@ -794,6 +818,24 @@ mod tests {
         // Without Edit Multiple Frames the menu is decided as usual.
         toggle_edit_multiple(&mut a);
         assert_eq!(enabled(&a, "edit.delete"), None);
+    }
+
+    /// A frame click where nothing Edit Multiple Frames can edit is selected lets go of the
+    /// multi-frame selection it replaces, so Delete cannot take the artwork selected before it.
+    #[test]
+    fn a_blank_frame_click_lets_go_of_the_earlier_selection_so_delete_leaves_it_alone() {
+        let mut a = app();
+        a.open_panel(Some("editmultiple"));
+        assert!(!a.onion_ui.sel.is_empty(), "the ball is selected");
+        let before = ball_counts(&a);
+        let blank = a.s.timeline().frame_count() + 3;
+        let layer = a.s.layer;
+        a.run("timeline.goto", json!({"frame": blank}));
+        a.frame_sel = Some(crate::timeline::FrameSel::cell(layer, blank));
+        crate::timeline::select_frame_art(&mut a);
+        assert!(a.onion_ui.sel.is_empty(), "the earlier multi-frame selection survived a click on a blank frame");
+        invoke(&mut a, "edit.delete");
+        assert_eq!(ball_counts(&a), before, "Delete changed artwork that was not selected");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Video through the user's own ffmpeg (ADR 0116).
 //!
-//! AniCraft holds no video codec. Every picture and sound of a video comes out of an ffmpeg the
-//! user installed, run as a separate program with an argument list (never a shell), found as
+//! AniCraft holds no video decoder. Every picture and sound of an imported video comes out of an
+//! ffmpeg the user installed, run as a separate program with an argument list (never a shell), found as
 //! Export Video finds it. ffmpeg writes uncompressed pictures (binary PPM, which says its own
 //! size) to a pipe; this module reads them with every size checked, so a broken or hostile
 //! program on the other end gives an error, never a crash or an unbounded allocation.
@@ -16,6 +16,7 @@
 
 use crate::publish::Control;
 use crate::{EngineError, Result};
+use anicraft_doc::publish::{PixelFormat, VideoContainer, VideoEncoding, VideoProfile};
 use anicraft_doc::video::VideoRef;
 use anicraft_doc::{Bitmap, BitmapId, DisplayList, Document, ElementId, LayerId, Paint, Pixels, Sound, SoundId};
 use anicraft_geom::Affine;
@@ -60,9 +61,70 @@ pub fn program(given: Option<&str>) -> OsString {
     std::env::var_os("ANICRAFT_FFMPEG").filter(|x| !x.is_empty()).unwrap_or_else(|| "ffmpeg".into())
 }
 
+/// The encoder settings in a command's params (#752), over `base`: a key left out keeps
+/// `base`'s value and `null` gives the encoder's own choice back. Ranges and combinations are
+/// checked by [`VideoEncoding::problem`], not here.
+pub(crate) fn encoding_params(p: &serde_json::Value, base: VideoEncoding) -> Result<VideoEncoding> {
+    use crate::params::{opt_str, opt_u32};
+    let mut e = base;
+    for (key, slot) in [("crf", &mut e.crf), ("max_bitrate", &mut e.max_bitrate), ("keyframe_interval", &mut e.keyframe_interval)] {
+        if p.get(key).is_some() {
+            *slot = opt_u32(p, key)?;
+        }
+    }
+    if p.get("h264_profile").is_some() {
+        e.h264_profile = match opt_str(p, "h264_profile")? {
+            None => None,
+            Some(k) => Some(VideoProfile::from_key(k).ok_or_else(|| EngineError::Param(format!("unknown h264_profile '{k}' (baseline, main, high, high422 or high444)")))?),
+        };
+    }
+    if p.get("pixel_format").is_some() {
+        e.pixel_format = match opt_str(p, "pixel_format")? {
+            None => None,
+            Some(k) => Some(PixelFormat::from_key(k).ok_or_else(|| EngineError::Param(format!("unknown pixel_format '{k}' (yuv420p, yuv422p or yuv444p)")))?),
+        };
+    }
+    Ok(e)
+}
+
+/// ffmpeg's arguments for the video stream: pixel format, encoder and its settings. `e` has
+/// passed [`VideoEncoding::problem`] for `container`. Every value is a checked number or a
+/// fixed name, never text from the caller (#122).
+pub(crate) fn encoder_args(container: VideoContainer, e: &VideoEncoding) -> Vec<String> {
+    let crf = e.crf.unwrap_or(container.ffmpeg_crf()).to_string();
+    let mut a: Vec<String> = vec!["-pix_fmt".into(), e.pixel_format.unwrap_or_default().key().into()];
+    match container {
+        VideoContainer::WebM => {
+            // VP9's constant quality; with a limit, constrained quality: -b:v is the most it aims
+            // for, which hard content can go above (libvpx takes no ceiling from -maxrate here;
+            // measured with ffmpeg 9.1).
+            let limit = e.max_bitrate.map_or_else(|| "0".to_string(), |b| format!("{b}k"));
+            a.extend(["-c:v", "libvpx-vp9", "-b:v", &limit, "-crf", &crf, "-row-mt", "1"].map(String::from));
+        }
+        VideoContainer::Mp4 => {
+            a.extend(["-c:v", "libx264", "-crf", &crf, "-preset", "medium"].map(String::from));
+            if let Some(b) = e.max_bitrate {
+                // Constant quality with a cap (VBV): over any stretch the video takes at most the
+                // limit, plus a two-second buffer's worth, so it can go above it for a moment.
+                a.extend(["-maxrate".to_string(), format!("{b}k"), "-bufsize".to_string(), format!("{}k", u64::from(b) * 2)]);
+            }
+            if let Some(profile) = e.h264_profile {
+                a.extend(["-profile:v".to_string(), profile.key().to_string()]);
+            }
+            // BT.709, limited range, tagged (ADR 0149); the filter converts.
+            a.extend(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"].map(String::from));
+            a.extend(["-movflags", "+faststart+write_colr"].map(String::from));
+        }
+    }
+    if let Some(k) = e.keyframe_interval {
+        a.extend(["-g".to_string(), k.to_string()]);
+    }
+    a
+}
+
 /// ffmpeg isn't there (or can't run): what to do about it.
 fn not_started(e: &std::io::Error) -> EngineError {
-    EngineError::State(format!("AniCraft reads video with ffmpeg, which could not be started ({e}). Install it from ffmpeg.org, or point ANICRAFT_FFMPEG at it."))
+    EngineError::State(format!("AniCraft reads video with ffmpeg, which could not be started ({e}). Install it from ffmpeg.org, or point ANICRAFT_FFMPEG at it. See the guide: Exporting and Publish › Video › Setting up ffmpeg."))
 }
 
 /// Starts `cmd`, retrying a few times while the system says the program file is busy
@@ -540,11 +602,14 @@ pub fn prepare(req: &Request, job: Option<&Control>) -> Result<Prepared> {
 }
 
 /// A file in the temp folder, removed when dropped.
-struct TempFile(PathBuf);
+struct TempFile {
+    path: PathBuf,
+    _registered: crate::temp_files::Registered,
+}
 
 impl Drop for TempFile {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(&self.path);
     }
 }
 
@@ -552,23 +617,42 @@ impl Drop for TempFile {
 /// ffmpeg writes it as a 44.1 kHz stereo 16-bit WAV, which AniCraft's own reader takes.
 fn audio(ffmpeg: &OsStr, path: &Path, start: f64, seconds: f64) -> std::result::Result<Sound, String> {
     let path = &crate::access::for_program(path, crate::access::Access::Read).map_err(|e| e.to_string())?;
-    let tmp = TempFile(std::env::temp_dir().join(format!("anicraft-video-{}-{}.wav", std::process::id(), crate::vfs::random_suffix())));
+    let tmp_path = std::env::temp_dir().join(format!("anicraft-video-{}-{}.wav", std::process::id(), crate::vfs::random_suffix()));
+    let tmp = TempFile { path: tmp_path.clone(), _registered: crate::temp_files::register(&tmp_path) };
     let mut c = command(ffmpeg);
     c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]);
     if start > 0.0 {
         c.args(["-ss", &format!("{start:.6}")]);
     }
     c.args(["-t", &format!("{:.6}", seconds.max(0.0))]).arg("-i").arg(path);
-    c.args(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", "-f", "wav"]).arg(&tmp.0);
-    let out = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output().map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(tail(&String::from_utf8_lossy(out.stderr.get(..out.stderr.len().min(LOG_BYTES as usize)).unwrap_or(&[]))));
+    c.args(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", "-f", "wav"]).arg(&tmp.path);
+    let starting = crate::temp_files::starting();
+    if crate::temp_files::interrupted() {
+        return Err("interrupted".into());
     }
-    let len = std::fs::metadata(&tmp.0).map_err(|e| e.to_string())?.len();
+    let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    // Registered like an export encoder (#1097): a signal sent to this process alone
+    // must not leave ffmpeg to write the WAV after the sweep.
+    let encoder_registered = crate::temp_files::register_child(child.id());
+    drop(starting);
+    let mut err_pipe = child.stderr.take();
+    let messages = std::thread::spawn(move || {
+        let mut text = Vec::new();
+        if let Some(e) = err_pipe.as_mut() {
+            let _ = std::io::Read::read_to_end(e, &mut text);
+        }
+        text
+    });
+    let status = encoder_registered.wait(&mut child).map_err(|e| e.to_string())?;
+    let stderr = messages.join().unwrap_or_default();
+    if !status.success() {
+        return Err(tail(&String::from_utf8_lossy(stderr.get(..stderr.len().min(LOG_BYTES as usize)).unwrap_or(&[]))));
+    }
+    let len = std::fs::metadata(&tmp.path).map_err(|e| e.to_string())?.len();
     if len > MAX_AUDIO_BYTES {
         return Err("it is too long to keep".into());
     }
-    let bytes = std::fs::read(&tmp.0).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(&tmp.path).map_err(|e| e.to_string())?;
     Sound::from_data(SoundId(0), "", bytes).map_err(|e| e.to_string())
 }
 

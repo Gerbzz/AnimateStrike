@@ -59,7 +59,8 @@ HTML.
 ## Guide layers
 
 A **guide** layer holds artwork that helps you draw, such as a layout sketch, a grid or safe
-areas. It shows on the stage but never in Test Movie or an export. Right-click a layer and
+areas. It shows on the stage while you are editing its own timeline, never through a symbol
+instance on a parent stage and never in Test Movie or an export. Right-click a layer and
 choose **Guide** to make it one, and choose it again to turn it back into a normal layer.
 
 The built-in templates use a locked guide layer for their layout guides.

@@ -615,3 +615,45 @@ fn symbol_and_layer_conversions_say_why_they_can_t() {
     let w = s.execute("modify.break_apart_to_layers", &json!({})).unwrap();
     assert_eq!(w["left_out"], json!(["blend mode"]));
 }
+
+#[test]
+fn stagger_only_splits_motion_when_a_retained_exposure_needs_a_new_start() {
+    let motion = motion_with_timing_boundary([99_990.0; 2], 90.0);
+    let make = |s: &mut Session, name: &str, keys: Vec<Keyframe>| {
+        let id = LayerId(s.doc.alloc_id());
+        let mut l = anicraft_doc::Layer::new(id, name);
+        l.keyframes = keys.into_iter().map(Arc::new).collect();
+        s.doc.timeline_mut(0).layers.push(Arc::new(l));
+        id
+    };
+
+    let mut s = session(vec![key(0, 19, vec![el(1, 0.0)])]);
+    let a = s.layer;
+    let b = make(&mut s, "Ordinary", vec![key(0, 19, vec![el(3, 0.0)])]);
+    let c = make(&mut s, "Explicit timing", vec![motion.clone()]);
+    let original = s.doc.clone();
+    let params = json!({"layers": [a.0, b.0, c.0], "frame": 10, "count": 2, "interval": 1});
+    let error = s.execute("timeline.stagger_frames", &params).unwrap_err();
+    assert!(error.to_string().contains("Rotation key outside its range"), "{error}");
+    assert_eq!(s.doc, original);
+    assert_eq!(s.history().undo_len(), 0);
+
+    for overwrite in [false, true] {
+        let mut s = Session::new(original.clone());
+        let params = json!({"layers": [a.0, c.0], "frame": 0, "count": 19, "interval": 1, "overwrite": overwrite});
+        s.execute("timeline.stagger_frames", &params).unwrap();
+        let moved = s.timeline().layer(c).unwrap().keyframe_at(1).unwrap();
+        assert_eq!((moved.start, moved.duration), (1, 19));
+        assert_eq!(moved.motion, motion.motion);
+    }
+
+    let mut dst_motion = motion;
+    dst_motion.start = 6;
+    let mut s = session(vec![key(0, 3, vec![el(1, 0.0)])]);
+    let a = s.layer;
+    let b = make(&mut s, "Overwrite the middle of a motion exposure", vec![key(0, 3, vec![el(3, 0.0)]), dst_motion]);
+    s.execute("timeline.stagger_frames", &json!({"layers": [a.0, b.0], "frame": 0, "count": 3, "interval": 9, "overwrite": true})).unwrap();
+    let keys = &s.timeline().layer(b).unwrap().keyframes;
+    assert_eq!(keys.iter().map(|k| (k.start, k.duration)).collect::<Vec<_>>(), [(0, 9), (9, 16)]);
+    assert!(keys.iter().all(|key| key.motion.is_none()));
+}

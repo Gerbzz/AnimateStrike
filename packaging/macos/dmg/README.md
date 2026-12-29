@@ -3,7 +3,8 @@
 What Finder shows when the DMG opens: a 660 × 400 pt background with AniCraft.app and the
 `Applications` link side by side on a Paper card, an Ink arrow between them, on the AniCraft
 yellow. `package.sh` copies these files into the image; nothing here is generated at build time,
-so the DMG still builds with `hdiutil makehybrid` (no mounted device, no Finder scripting on CI).
+so the DMG still builds with `hdiutil create -srcfolder` (no Finder scripting on CI). `create` writes
+the files as they are; `makehybrid` stamped FinderInfo on them and broke strict signature checks.
 
 | File | What |
 |---|---|

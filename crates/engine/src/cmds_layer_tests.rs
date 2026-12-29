@@ -40,6 +40,41 @@ fn layer(s: &Session, id: LayerId) -> &anicraft_doc::Layer {
     s.timeline().layer(id).unwrap()
 }
 
+/// #1025: Select All on some layers takes their artwork at the playhead, and replaces what was
+/// selected; folders and hidden, locked or empty layers add nothing, and nothing is an edit.
+#[test]
+fn select_all_can_keep_to_some_layers() {
+    let (mut s, top, bottom) = two_walks();
+    let folder = run(&mut s, "layer.new_folder", json!({}))["layer"].as_u64().unwrap();
+    let steps = s.history.undo_len();
+    run(&mut s, "edit.select_all", json!({"layers": [top.0]}));
+    assert_eq!(s.selected_layers(), [top]);
+    run(&mut s, "edit.select_all", json!({"layers": [bottom.0, folder]}));
+    assert_eq!(s.selected_layers(), [bottom], "what was selected is let go");
+    assert_eq!(s.history.undo_len(), steps, "a selection is no undo step");
+    assert!(s.execute("edit.select_all", &json!({"layers": [top.0, 999_999]})).is_err());
+    assert_eq!(s.selected_layers(), [bottom], "a refused selection changes nothing");
+    run(&mut s, "layer.toggle_visible", json!({"layer": bottom.0, "on": false}));
+    run(&mut s, "edit.select_all", json!({"layers": [top.0, bottom.0]}));
+    assert_eq!(s.selected_layers(), [top]);
+    run(&mut s, "layer.toggle_visible", json!({"layer": bottom.0, "on": true}));
+    // An armature layer, active or not, stays out of a range; on its own it is selected.
+    s.layer_mut(Some(top)).unwrap().kind = anicraft_doc::LayerKind::Armature;
+    for active in [top, bottom] {
+        run(&mut s, "layer.select", json!({"layer": active.0}));
+        run(&mut s, "edit.select_all", json!({"layers": [top.0, bottom.0]}));
+        assert_eq!(s.selected_layers(), [bottom]);
+    }
+    run(&mut s, "layer.select", json!({"layer": top.0}));
+    run(&mut s, "edit.select_all", json!({"layers": [top.0]}));
+    assert_eq!(s.selected_layers(), [top]);
+    run(&mut s, "timeline.goto", json!({"frame": 50}));
+    run(&mut s, "edit.select_all", json!({"layers": [top.0]}));
+    assert!(s.selection.is_empty(), "no frame there");
+    run(&mut s, "edit.select_all", json!({"layers": []}));
+    assert!(s.selection.is_empty());
+}
+
 /// What the stage shows with `skin`: the layers and left edges of the onion frames (tinted items).
 fn ghosts(s: &Session, skin: &OnionSkin) -> Vec<(LayerId, f32)> {
     let dl = crate::render_service::display_list_with_onion(&s.doc, s.frame, Some(skin));

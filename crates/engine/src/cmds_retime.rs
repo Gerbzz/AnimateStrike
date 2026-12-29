@@ -85,6 +85,13 @@ fn resize_span(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(EngineError::State("a folder holds layers, not frames; pick a layer inside it".into()));
     }
     let i = layer.keyframe_index_at(frame).ok_or_else(|| EngineError::State(format!("frame {} is empty on this layer", frame + 1)))?;
+    let (start, scaled) = resize_span_at(layer, i, frames, scale)?;
+    Ok(json!({"start": start, "frames": frames, "scaled": scaled}))
+}
+
+/// Resize one exposure and move everything after it, including across a gap.
+/// Stagger uses the same retiming on its staged rows before installing any edits.
+pub(super) fn resize_span_at(layer: &mut Layer, i: usize, frames: u32, scale: bool) -> Result<(u32, bool)> {
     let (start, old, end) = layer.keyframes.get(i).map(|k| (k.start, k.duration, k.end())).ok_or_else(|| EngineError::State("keyframe vanished".into()))?;
     let grow = i64::from(frames) - i64::from(old);
     if grow > 0 && i64::from(layer.end_frame()) + grow > i64::from(MAX_FRAME) + 1 {
@@ -94,7 +101,7 @@ fn resize_span(s: &mut Session, p: &Value) -> Result<Value> {
     // Later frames move with the end, as with F5 / Shift+F5.
     shift_after(layer, end, grow);
     layer.normalize();
-    Ok(json!({"start": start, "frames": frames, "scaled": scaled}))
+    Ok((start, scaled))
 }
 
 /// Sets keyframe `i`'s length to `frames`, stretching its motion tween's keys when `scale`.

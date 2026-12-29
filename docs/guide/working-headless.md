@@ -139,8 +139,10 @@ anicraft-cli exec shot010.anicraft file.export_html '{"path":"web/shot010.html"}
 anicraft-cli exec shot010.anicraft file.export_video '{"path":"shot010.mp4"}'
 ```
 
-Video export streams frames to your own copy of ffmpeg. AniCraft looks for it in the `ffmpeg`
-param, then the `ANICRAFT_FFMPEG` environment variable, then your `PATH`.
+MP4 (`.mp4`, `.m4v`, `.mov`) is made by AniCraft itself. WebM streams frames to your own copy of
+ffmpeg, which AniCraft looks for in the `ffmpeg` param, then the `ANICRAFT_FFMPEG` environment
+variable, then your `PATH`. Passing `ffmpeg` uses it for MP4 too, as does a video or a
+setting beyond what the built-in encoder takes when an ffmpeg is found. The result's `encoder` is `built-in` or `ffmpeg`.
 
 On Windows PowerShell, quoting JSON on the command line is awkward. Put the steps in a script
 file instead (next section).
@@ -162,8 +164,11 @@ A script is a JSON array of steps, each with a `cmd` and optional `params`:
 anicraft-cli run shot010.anicraft title.json --save shot010_titled.anicraft
 ```
 
-Steps run in order. The first one that fails stops the run, and the error names the step. The
-results of all the steps print as a JSON array.
+Steps run in order. The first one that fails stops the run, and the error names the step. A bare
+array like this is not rolled back: earlier steps stay done, including any files they exported,
+though `--save` writes the document only after every step succeeds. (A saved command file is
+different: it runs as one undo step and leaves the document unchanged if a step fails; see
+[Saved commands](saved-commands.md).) The results of all the steps print as a JSON array.
 
 ### A chart from numbers
 
@@ -319,7 +324,7 @@ Most other clients take an entry like this (use the full path to `anicraft-cli`)
 }
 ```
 
-The assistant gets five tools:
+The assistant gets six tools:
 
 | Tool | What it does |
 |---|---|
@@ -328,6 +333,7 @@ The assistant gets five tools:
 | `anicraft_run_script` | Runs several commands in order, stopping at the first error. |
 | `anicraft_document` | Describes the document: stage, scenes, layers, keyframes, library, selection. |
 | `anicraft_render` | Returns a frame as a PNG picture, exactly as exported. |
+| `agent_folders` | Names the folders the assistant's commands may open files from and save to. |
 
 Things to know:
 

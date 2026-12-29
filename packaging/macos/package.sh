@@ -129,6 +129,63 @@ staple() {
   done
 }
 
+# `hdiutil create` attaches a device while it copies, which can fail with "Resource busy" on CI
+# runners; a later attempt usually works, so retry with growing pauses before failing the release.
+hdiutil_retry() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if hdiutil "$@"; then
+      return
+    fi
+    if [[ "$attempt" = 5 ]]; then
+      echo "error: hdiutil $1 failed after $attempt attempts" >&2
+      exit 1
+    fi
+    echo "hdiutil $1 failed (attempt $attempt); retrying in $((attempt * 15))s" >&2
+    sleep $((attempt * 15))
+  done
+}
+
+# Deep, strict signature check, for ad-hoc builds too. On failure print the extended attributes that
+# break it (com.apple.FinderInfo from an image built with makehybrid) for diagnosis.
+strict_verify() {
+  if codesign --verify --strict --deep --verbose=2 "$1"; then
+    return
+  fi
+  echo "error: $(basename "$1") fails strict code signing verification; extended attributes:" >&2
+  xattr -lr "$1" >&2 || true
+  return 1
+}
+
+detach_dmg() {
+  hdiutil detach "$1" >/dev/null 2>&1 || hdiutil detach -force "$1" >/dev/null 2>&1 \
+    || echo "warning: could not detach $1" >&2
+}
+
+# Check the app inside the finished DMG as a user gets it: strict verification in place, and of a
+# ditto copy taken out of the image (what gets installed). The image is mounted read-only and
+# detached on every path, and the temporary directories are removed.
+check_dmg_app() {
+  local dmg="$1" mnt="$WORK/dmg-check" copy="$WORK/dmg-copy"
+  rm -rf "$mnt" "$copy"
+  mkdir -p "$mnt" "$copy"
+  hdiutil_retry attach -readonly -nobrowse -noautoopen -mountpoint "$mnt" "$dmg" >/dev/null
+  if ! (
+    trap 'detach_dmg "$mnt"' EXIT
+    strict_verify "$mnt/AniCraft.app" || exit 1
+    ditto "$mnt/AniCraft.app" "$copy/AniCraft.app" || exit 1
+    strict_verify "$copy/AniCraft.app" || exit 1
+    if [[ "$NOTARIZE" = 1 ]]; then
+      spctl --assess --type execute -vvv "$copy/AniCraft.app" || exit 1
+    fi
+  ); then
+    rm -rf "$mnt" "$copy"
+    echo "error: AniCraft.app in $(basename "$dmg") failed the check of the app as installed" >&2
+    exit 1
+  fi
+  rm -rf "$mnt" "$copy"
+}
+
 # ---- AniCraft.app ----------------------------------------------------------------------------
 echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -157,6 +214,11 @@ sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" \
 plutil -lint "$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 
+# Build detritus (extended attributes such as com.apple.FinderInfo) makes strict verification fail
+# ("resource fork, Finder information, or similar detritus not allowed"), so strip it before
+# sealing. Nothing after signing may touch the bundle.
+xattr -cr "$APP"
+
 # Sign inside-out: nested code first, then the bundle itself (no --deep on the final signature).
 # The bundled CLI is nested executable code; sign it before sealing the app bundle.
 sign --options runtime --identifier ai.storyteller.anicraft-cli "$APP/Contents/MacOS/anicraft-cli"
@@ -181,15 +243,16 @@ ln -s /Applications "$STAGE/Applications"
 mkdir -p "$STAGE/.background"
 cp "$HERE/dmg/background.tiff" "$STAGE/.background/background.tiff"
 cp "$HERE/dmg/dmg-layout.DS_Store" "$STAGE/.DS_Store"
-rm -f "$DMG" "$WORK/raw.dmg"
-# makehybrid + convert builds the image without attaching a device, unlike `create -srcfolder`,
-# which is flaky on CI runners ("Resource busy") and hangs in sandboxed sessions.
-# The volume name has no version: .DS_Store finds the background through an alias that includes it.
-hdiutil makehybrid -hfs -hfs-volume-name "AniCraft" -hfs-openfolder "$STAGE" -o "$WORK/raw.dmg" "$STAGE"
-hdiutil convert "$WORK/raw.dmg" -format UDZO -imagekey zlib-level=9 -o "$DMG"
-rm -f "$WORK/raw.dmg"
+rm -f "$DMG"
+# `create -srcfolder` writes the files as they are. makehybrid stamped FinderInfo on every file, so
+# the app inside failed strict verification. The volume name has no version: .DS_Store finds the
+# background through an alias that includes it.
+hdiutil_retry create -srcfolder "$STAGE" -volname "AniCraft" -fs HFS+ -format UDZO \
+  -imagekey zlib-level=9 -ov "$DMG"
 sign "$DMG"
 codesign --verify --strict --verbose=2 "$DMG"
+# Before the DMG is notarized: the app as users get it, from the finished image and as a copy.
+check_dmg_app "$DMG"
 if [[ "$NOTARIZE" = 1 ]]; then
   notarize "$DMG"
   staple "$DMG"
@@ -202,6 +265,7 @@ CLI_DIR="$WORK/anicraft-cli-$VERSION-macos-$ARCH"
 mkdir -p "$CLI_DIR"
 cp "$WORK/bin/anicraft-cli" "$CLI_DIR/"
 copy_docs "$CLI_DIR"
+xattr -cr "$CLI_DIR"
 # Same Developer ID and hardened runtime as the app, with an explicit reverse-DNS identifier
 # (codesign would otherwise use the bare file name).
 sign --options runtime --identifier ai.storyteller.anicraft-cli "$CLI_DIR/anicraft-cli"

@@ -61,6 +61,7 @@ pub mod cmds_data;
 pub mod data_import;
 pub mod cmds_text;
 pub mod embed;
+pub mod cmds_stagger;
 mod cmds_timeline;
 mod cmds_view;
 mod cmds_width;
@@ -74,9 +75,12 @@ pub mod find;
 pub mod format;
 pub mod history;
 mod merge;
+#[cfg(not(target_arch = "wasm32"))]
+mod mp4;
 pub mod multi;
 pub mod onion;
 pub mod recovery;
+pub mod temp_files;
 pub mod render_service;
 pub mod selection;
 pub mod snap;
@@ -766,6 +770,7 @@ impl Session {
         let rev = self.revision;
         let budget = self.history.budget_bytes;
         let clipboard = std::mem::take(&mut self.clipboard);
+        let frame_clipboard = std::mem::take(&mut self.frame_clipboard);
         let plugins = std::mem::take(&mut self.plugins);
         let recent = std::mem::take(&mut self.recent);
         let brushes = std::mem::take(&mut self.brushes);
@@ -779,6 +784,7 @@ impl Session {
         self.filter_clipboard = filter_clipboard;
         // The clipboard survives New/Open, so artwork can move between documents.
         self.clipboard = clipboard;
+        self.frame_clipboard = frame_clipboard;
         self.plugins = plugins;
         self.style = style;
         self.revision = rev + 1;
@@ -818,6 +824,9 @@ impl Session {
 
     /// Runs a command by id. Mutating commands are atomic: on error the document is restored.
     pub fn execute(&mut self, id: &str, params: &Value) -> Result<Value> {
+        if let Some(result) = cmds_stagger::zero_result(id, params) {
+            return Ok(result);
+        }
         self.require_no_array_preview()?;
         if id == "array.create" {
             // Reject before command dispatch can settle a provisional edit.
@@ -1060,6 +1069,9 @@ impl Session {
     /// and atomic like [`Session::execute`], but it records no undo step of its own, so the
     /// outer command stays one step.
     pub(crate) fn execute_nested(&mut self, id: &str, params: &Value) -> Result<Value> {
+        if let Some(result) = cmds_stagger::zero_result(id, params) {
+            return Ok(result);
+        }
         let spec = find_command(id).ok_or_else(|| EngineError::UnknownCommand(id.to_string()))?;
         if let Some(c) = self.confirmation(id, params)
             && c.irreversible
@@ -1534,6 +1546,8 @@ mod motion_tests;
 #[cfg(test)]
 mod retime_tests;
 #[cfg(test)]
+mod stagger_tests;
+#[cfg(test)]
 mod ease_tests;
 #[cfg(test)]
 mod color_tests;
@@ -1555,6 +1569,10 @@ mod frame_ops_tests;
 mod tests_audio_keys;
 #[cfg(test)]
 mod video_tests;
+// The encoders are left out of the web build (ADR 0149).
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+mod mp4_tests;
 #[cfg(test)]
 mod hint_tests;
 #[cfg(test)]

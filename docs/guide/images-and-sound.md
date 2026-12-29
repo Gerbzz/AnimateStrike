@@ -171,9 +171,9 @@ match its timing.
 
 AniCraft reads video with **ffmpeg**, a free program you install yourself. AniCraft has no video
 decoder of its own, so nothing happens to your files that ffmpeg doesn't do. It is the same
-ffmpeg that **Export Video** uses. If it isn't installed, the Import Video window says so: get it
-from ffmpeg.org or your system's package manager so it is on your `PATH`, or set the environment
-variable `ANICRAFT_FFMPEG` to the full path of the `ffmpeg` program.
+ffmpeg that **Export Video** uses for WebM. If it isn't installed, the Import Video window says
+so: get it from ffmpeg.org or your system's package manager so it is on your `PATH`, or set the
+environment variable `ANICRAFT_FFMPEG` to the full path of the `ffmpeg` program.
 
 1. Move the playhead to the frame where the video should start.
 2. Choose **File › Import › Import Video…** and pick the file.

@@ -212,6 +212,7 @@ fn drag_pointer(app: &App, ctx: &egui::Context) -> Option<Pos2> {
 
 /// After the panels drew: the highlight while files hover, and what was dropped.
 pub fn frame(app: &mut App, ctx: &egui::Context) {
+    if app.stagger.is_some() { return; }
     let (hovered, dropped, moved, now) = ctx.input(|i| {
         let hovered: Vec<PathBuf> = i.raw.hovered_files.iter().map(|h| h.path.clone().unwrap_or_else(|| PathBuf::from(guess_name(&h.mime)))).collect();
         let moved = i.events.iter().any(|e| matches!(e, egui::Event::PointerMoved(_)));

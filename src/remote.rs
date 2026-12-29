@@ -50,7 +50,7 @@ pub fn start(app: &mut App, ctx: &egui::Context, port: u16) {
 }
 
 /// [`start`], with where `control.json` goes.
-fn start_at(app: &mut App, ctx: &egui::Context, port: u16, file: Option<PathBuf>) {
+pub(crate) fn start_at(app: &mut App, ctx: &egui::Context, port: u16, file: Option<PathBuf>) {
     let token = match control::token_from_env().map_or_else(control::new_token, Ok) {
         Ok(t) => t,
         Err(e) => {
@@ -104,8 +104,12 @@ fn person_is_dragging(app: &App, ctx: &egui::Context) -> bool {
 }
 
 /// Runs the waiting calls: at the start of a frame, so their edits draw in this one.
-pub fn poll(app: &mut App, ctx: &egui::Context) {
-    let Some(r) = app.remote.as_mut() else { return };
+/// Returns whether any call ran: a call can move the document's saved path or saved state
+/// (`file.save_as`) without changing its revision, so the caller cannot tell from
+/// the revision alone that the recovery snapshot needs refreshing.
+pub fn poll(app: &mut App, ctx: &egui::Context) -> bool {
+    let mut ran = false;
+    let Some(r) = app.remote.as_mut() else { return ran };
     if let Some(port) = &r.port {
         while let Some(req) = port.server.try_recv() {
             r.waiting.push_back(req);
@@ -129,19 +133,28 @@ pub fn poll(app: &mut App, ctx: &egui::Context) {
     }
     loop {
         let dragging = person_is_dragging(app, ctx);
-        let Some(r) = app.remote.as_mut() else { return };
-        let Some(next) = r.waiting.front() else { return };
+        let Some(r) = app.remote.as_mut() else { return ran };
+        let Some(next) = r.waiting.front() else { return ran };
         if next.changes_document() && dragging && !next.expired() {
             // Look again shortly: the drag ends without a remote wake-up.
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
-            return;
+            return ran;
         }
-        let Some(req) = r.waiting.pop_front() else { return };
+        let Some(req) = r.waiting.pop_front() else { return ran };
         // (An expired call is refused without running: it leaves the person's gesture alone.)
-        if req.changes_document() && !req.expired() && !dragging && app.s.in_gesture() {
-            // A typed property change still open: it becomes its own undo step first.
-            app.s.end_gesture();
+        if req.changes_document() && !req.expired() {
+            if !dragging && app.s.in_gesture() {
+                // A typed property change still open: it becomes its own undo step first.
+                app.s.end_gesture();
+            }
+            // A stroke still being traced was drawn before this call, so it lands
+            // first, on the frame and layer it was drawn on: `ink::frame` with no
+            // input only polls finished traces, and a call that moves the playhead
+            // or the active layer would otherwise leave the stroke to paint there
+            // when its trace finishes (ADR 0129).
+            crate::ink::flush(app);
         }
+        ran |= !req.expired();
         req.run(&mut Live(app));
     }
 }
@@ -173,9 +186,13 @@ impl mcp::Host for Live<'_> {
         &self.0.s
     }
     fn execute(&mut self, id: &str, params: &Value) -> Result<Value, String> {
+        if self.0.stagger.is_some() {
+            // i18n-exempt: command error for the live control protocol
+            return Err("Stagger Frames is open. Commit or cancel the preview before running commands.".into());
+        }
         let selected = self.0.s.selection.len();
         let revision = self.0.s.revision;
-        let v = self.0.s.execute(id, params).map_err(|e| e.to_string())?;
+        let v = self.0.execute_with_frame_selection(id, params).map_err(|e| e.to_string())?;
         // An edit to the document behind the start screen: show the document, so the person
         // sees it land (ADR 0059's start screen otherwise covers the workspace).
         if self.0.s.revision != revision {
@@ -186,6 +203,11 @@ impl mcp::Host for Live<'_> {
         anicraft_engine::access::unconfined(|| self.0.announce(id, &v, selected));
         Ok(v)
     }
+}
+
+#[cfg(test)]
+pub(crate) fn live_command(app: &mut App, id: &str, params: &Value) -> Result<Value, String> {
+    mcp::Host::execute(&mut Live(app), id, params)
 }
 
 #[cfg(test)]
@@ -406,6 +428,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// With the window covered no frame is painted, but eframe still runs the app's logic
+    /// when a repaint was asked for: an assistant's edit lands through that alone, instead
+    /// of waiting out its 60 seconds unapplied (#1096).
+    #[test]
+    fn an_edit_lands_through_the_background_tick_without_a_frame() {
+        let dir = folder("covered");
+        let file = dir.join("control.json");
+        let ctx = egui::Context::default();
+        let mut app = crate::app::App::with_context(&ctx, anicraft_engine::Session::default(), Some(PathBuf::from("unused.png")));
+        super::start_at(&mut app, &ctx, 0, Some(file.clone()));
+        let port = super::port(&app).expect("the port is open");
+        let before = app.s.revision;
+        let client = std::thread::spawn(move || {
+            let addr = anicraft_cli::control::parse_bridge_target(&port.to_string()).unwrap();
+            let mut bridge = anicraft_cli::control::Bridge::with_token_file(addr, Some(file));
+            bridge.call_tool("anicraft_run", &serde_json::json!({"command": "draw.rect", "params": {"x": 10, "y": 10, "w": 40, "h": 30}}))
+        });
+        // Only the logic tick runs, as while the window is covered: no frame is drawn.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !client.is_finished() && std::time::Instant::now() < deadline {
+            app.background_tick(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let edit = client.join().unwrap();
+        assert!(edit.is_ok(), "{edit:?}");
+        assert!(app.s.revision > before, "the rectangle is in the document");
+        super::finish(&mut app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// An agent's edit still queued (a drag held it back) when the switch turns agents off is
     /// refused unrun; a control port's call queued with it still runs.
     #[test]
@@ -434,6 +486,51 @@ mod tests {
         assert!(refused.as_ref().is_ok_and(|r| r.as_ref().is_err_and(|e| e.contains("turned off"))), "{refused:?}");
         assert!(port_answer.try_recv().is_ok_and(|r| r.is_ok()), "the control port's call was dropped");
         assert_eq!(app.s.history().undo_len(), 1, "only the control port's edit ran");
+        super::finish(&mut app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A long stroke still being traced was drawn before an assistant's call, so it
+    /// lands first, on the frame it was drawn on: a call that moves the playhead
+    /// must not leave it to paint on the new frame when its trace finishes.
+    #[test]
+    fn a_waiting_stroke_lands_before_a_remote_call_moves_the_playhead() {
+        use anicraft_cli::control::{Reply, Request};
+        use anicraft_engine::cmds_brush::{PaintMode, stroke_request};
+        use anicraft_engine::geom::Vec2;
+        let ctx = egui::Context::default();
+        let dir = folder("stroke-order");
+        let mut app = window(&ctx, &dir, AgentSwitch::fixed(true, false));
+        app.s.style.object_drawing = true;
+        // A blank keyframe to move to: the stroke belongs on the first frame.
+        app.run("timeline.insert_blank_keyframe", json!({"frame": 2})).unwrap();
+        let samples: Vec<_> = (0..crate::ink::DEFER_SAMPLES).map(|x| (Vec2::new(x as f32, 30.0), None)).collect();
+        let params = json!({"points": crate::brushtool::points(&samples), "object": true});
+        assert!(crate::ink::defer(&mut app, &ctx, &samples, &params, PaintMode::Normal), "the stroke waits for its trace");
+        // Hold the trace back, then let it finish while the call is being run: only
+        // waiting for it (rather than polling) lands the stroke before the call.
+        let sender = crate::ink::control_trace_for_tests(app.ink.last_mut().unwrap());
+        let request = stroke_request(&app.s, &params).unwrap();
+        let trace = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let _ = sender.send(request.prepare());
+        });
+        let (tx, answer) = std::sync::mpsc::channel();
+        let reply: Reply = Box::new(move |result| {
+            let _ = tx.send(result);
+        });
+        let args = json!({"command": "timeline.goto", "params": {"frame": 2}});
+        let roots = std::sync::Arc::new(anicraft_engine::access::Roots::none());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        app.remote.as_mut().unwrap().waiting.push_back(Request::new("anicraft_run".into(), args, roots, deadline, reply));
+        assert!(super::poll(&mut app, &ctx), "the call ran");
+        trace.join().unwrap();
+        assert!(answer.try_recv().is_ok_and(|r| r.is_ok()), "the playhead moved");
+        assert!(app.ink.is_empty(), "the stroke landed before the call, not after it");
+        assert_eq!(app.s.frame, 2);
+        assert!(app.s.visible_elements().is_empty(), "nothing painted on the blank keyframe");
+        app.s.execute("timeline.goto", &json!({"frame": 0})).unwrap();
+        assert_eq!(app.s.visible_elements().len(), 1, "the stroke is on the frame it was drawn on");
         super::finish(&mut app);
         let _ = std::fs::remove_dir_all(dir);
     }

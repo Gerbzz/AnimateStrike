@@ -18,6 +18,10 @@ pub struct FindState {
     pub open: bool,
     /// Put the keyboard in the Find field on the next frame.
     pub focus: bool,
+    /// The Find or Replace with field had the keyboard last frame: Find Next and Find
+    /// Previous work from there, and only there, so stepping never navigates away from
+    /// another field's uncommitted edit (#1094).
+    pub in_field: bool,
     pub kind: Kind,
     /// Search the whole document (off: this scene and the symbols it uses).
     pub document: bool,
@@ -42,6 +46,7 @@ impl Default for FindState {
         FindState {
             open: false,
             focus: false,
+            in_field: false,
             kind: Kind::Text,
             document: false,
             text: String::new(),
@@ -239,6 +244,7 @@ fn location(app: &App, h: &Hit) -> String {
 
 pub fn show(app: &mut App, ctx: &egui::Context) {
     if !app.find.open {
+        app.find.in_field = false;
         return;
     }
     let mut open = app.find.open;
@@ -259,6 +265,7 @@ fn query_rows(app: &mut App, ui: &mut egui::Ui) -> bool {
         });
     };
     let w = (ui.available_width() - label_w - 8.0).max(120.0);
+    app.find.in_field = false;
     match app.find.kind {
         Kind::Text => {
             row(ui, tr!("Find"), &mut |ui| {
@@ -267,10 +274,12 @@ fn query_rows(app: &mut App, ui: &mut egui::Ui) -> bool {
                     r.request_focus();
                     app.find.focus = false;
                 }
+                app.find.in_field |= r.has_focus();
                 enter |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             });
             row(ui, tr!("Replace with"), &mut |ui| {
-                ui.add(egui::TextEdit::singleline(&mut app.find.with).desired_width(w).hint_text(if app.find.opts.regex { tr!("$1 puts back a group") } else { tr!("Replacement text") })).set_name(tr!("Replace with"));
+                let r = ui.add(egui::TextEdit::singleline(&mut app.find.with).desired_width(w).hint_text(if app.find.opts.regex { tr!("$1 puts back a group") } else { tr!("Replacement text") })).named(tr!("Replace with"));
+                app.find.in_field |= r.has_focus();
             });
         }
         Kind::Font => {
@@ -502,5 +511,53 @@ fn results_list(app: &mut App, ui: &mut egui::Ui, list: &[Hit]) {
     });
     if let Some(i) = clicked {
         go(app, i, list);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, Modifiers, Pos2, Rect, vec2};
+
+    fn frame(ctx: &egui::Context, app: &mut App, events: Vec<Event>, modifiers: Modifiers) {
+        let mut all = vec![Event::ModifiersChanged(modifiers)];
+        all.extend(events);
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 940.0))), events: all, ..Default::default() };
+        ctx.run_ui(input, |ui| app.frame(ui)).textures_delta.clear();
+    }
+
+    fn key(ctx: &egui::Context, app: &mut App, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            frame(ctx, app, vec![Event::Key { key: egui::Key::F3, physical_key: None, pressed, repeat: false, modifiers }], modifiers);
+        }
+        for _ in 0..3 {
+            frame(ctx, app, Vec::new(), Modifiers::NONE);
+        }
+    }
+
+    #[test]
+    fn find_next_and_previous_work_from_the_find_field() {
+        let ctx = egui::Context::default();
+        let session = anicraft_engine::Session::new(anicraft_engine::doc::sample::demo());
+        let mut app = App::with_context(&ctx, session, Some(std::path::PathBuf::from("unused.png")));
+        for _ in 0..3 {
+            frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
+        }
+        // Open Find and Replace with a query that has several results; the Find field
+        // takes the keyboard, as it does for a person typing the query.
+        app.find.text = "ball".into();
+        open(&mut app);
+        for _ in 0..3 {
+            frame(&ctx, &mut app, Vec::new(), Modifiers::NONE);
+        }
+        assert!(ctx.text_edit_focused(), "the cursor is in the Find field");
+        assert_eq!(app.find.current, None);
+        // F3 goes to the first result, then the next; Shift+F3 goes back (#1094).
+        key(&ctx, &mut app, Modifiers::NONE);
+        assert_eq!(app.find.current, Some(0), "F3 from the Find field finds the first result");
+        key(&ctx, &mut app, Modifiers::NONE);
+        assert_eq!(app.find.current, Some(1), "F3 again finds the next result");
+        key(&ctx, &mut app, Modifiers::SHIFT);
+        assert_eq!(app.find.current, Some(0), "Shift+F3 from the Find field finds the previous result");
     }
 }

@@ -69,6 +69,7 @@ doc_view! { app;
     tl_collapsed: HashSet<LayerId> = HashSet::new(),
     timeline_focus: bool = false,
     frame_sel: Option<crate::timeline::FrameSel> = None,
+    restored_stagger: Option<anicraft_engine::StateId> = None,
     library_sel: Option<LibraryItem> = None,
     library: crate::library::LibraryView = Default::default(),
     explorer: crate::movie_explorer::ExplorerView = Default::default(),
@@ -374,6 +375,7 @@ fn settle(app: &mut App) {
 fn arrived(app: &mut App) {
     app.new_symbol = None;
     app.stage_cache.forget_document();
+    app.frame_picker.forget_document();
     app.array_panel.discard_draft();
     app.last_revision = 0;
     app.heard = None;

@@ -20,7 +20,7 @@ description: |-
   Open-source, native 2D animation studio.
   Vector drawing tools, a layered timeline with keyframes and classic, shape
   and motion tweens, symbols and a library; opens FLA and XFL documents;
-  exports PNG, GIF, SVG, sprite sheets, Lottie and (with ffmpeg) video.
+  exports PNG, GIF, SVG, sprite sheets, Lottie and video.
   Includes anicraft-cli, a headless renderer, command runner and MCP server.
 
 # The binaries link glibc, libgcc_s and ALSA (libasound, for sound through cpal; PulseAudio and
@@ -50,7 +50,7 @@ overrides:
       - xdg-desktop-portal
       - pipewire-alsa | pulseaudio
     suggests:
-      # Video export streams frames to the user's own ffmpeg (no encoder is bundled).
+      # MP4 export is built in (ADR 0149); WebM export and video import use the user's own ffmpeg.
       - ffmpeg
   rpm:
     # Soname provides rather than package names, so the same requirements resolve on Fedora/RHEL

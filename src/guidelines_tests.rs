@@ -114,6 +114,47 @@ fn palette_meets_contrast_and_target_minimums() {
     for p in [Palette::Graphite, Palette::Light, Palette::HighContrast] {
         assert_eq!(Palette::ALL.iter().filter(|(q, _, _)| *q == p).count(), 1, "{p:?} offered once");
     }
+    // Selected text and IME composition visuals (#765): egui draws highlighted text (and on
+    // Windows, IME preedit text) in `selection.stroke.color` over `selection.bg_fill`, and draws
+    // the caret and non-Windows IME underlines over `text_edit_bg_color()`. Every built-in
+    // palette and user theme derived from it must keep these readable (>= 4.5:1, WCAG 1.4.3).
+    let ctx = egui::Context::default();
+    let check_visuals = |name: &str, v: &egui::Visuals, out: &mut Vec<String>| {
+        let field = v.text_edit_bg_color();
+        for (pair, fg, bg) in [
+            ("selected text on selection fill", v.selection.stroke.color, v.selection.bg_fill),
+            ("text cursor on field", v.text_cursor.stroke.color, field),
+            ("IME active underline on field", v.ime_composition.active_underline_stroke.color, field),
+            ("IME inactive underline on field", v.ime_composition.inactive_underline_stroke.color, field),
+        ] {
+            let fg = if fg.a() < 255 { crate::theme::laid_over(fg, bg) } else { fg };
+            let ratio = contrast(fg, bg);
+            if ratio < 4.5 {
+                out.push(format!("{name}: {pair} is {ratio:.2}:1, needs 4.5:1"));
+            }
+        }
+    };
+    let mut sel_found = Vec::new();
+    for (name, p) in [("Graphite", Palette::Graphite), ("Light", Palette::Light), ("High contrast", Palette::HighContrast)] {
+        crate::theme::apply_palette(&ctx, p);
+        check_visuals(name, &ctx.global_style().visuals, &mut sel_found);
+    }
+    for (name, json) in [
+        ("User (dark)", r##"{"anicraft_theme": 1, "base": "dark", "colors": {"accent": "#9a3ce0"}}"##),
+        ("User (light)", r##"{"anicraft_theme": 1, "base": "light", "colors": {"accent": "#7a1fd0"}}"##),
+        ("User (high-contrast)", r##"{"anicraft_theme": 1, "base": "high-contrast", "colors": {"accent": "#3df0cf"}}"##),
+    ] {
+        let u = crate::theme_file::parse(json).expect("valid user theme");
+        crate::theme::apply_user_theme(&ctx, u.base, u.tokens);
+        check_visuals(name, &ctx.global_style().visuals, &mut sel_found);
+    }
+    crate::theme::apply_palette(&ctx, Palette::Graphite);
+    assert!(sel_found.is_empty(), "text selection / IME contrast below WCAG AA:\n{}", sel_found.join("\n"));
+    // Text typed on the stage sits on the stage's own colour, whatever the theme (#765).
+    for paper in [egui::Color32::WHITE, egui::Color32::BLACK, egui::Color32::from_rgb(128, 128, 128), egui::Color32::from_rgb(255, 0, 0), egui::Color32::from_rgb(0, 0, 255)] {
+        let ratio = contrast(crate::theme::stage_ink(paper), paper);
+        assert!(ratio >= 4.5, "stage caret on {paper:?} is {ratio:.2}:1, needs 4.5:1");
+    }
     // Click targets (WCAG 2.5.8 asks for at least 24 × 24).
     const { assert!(TARGET >= 24.0 && TOOL_BUTTON >= TARGET) };
 }

@@ -201,6 +201,14 @@ impl History {
     pub fn redo_len(&self) -> usize {
         self.redo.len()
     }
+    pub fn undo_predecessor(&self) -> Option<StateId> {
+        self.undo.back().map(|step| step.state)
+    }
+
+    pub fn redo_successor(&self) -> Option<StateId> {
+        self.redo.last().map(|step| step.state)
+    }
+
     pub fn undo_label(&self) -> Option<&str> {
         self.undo.back().map(|s| s.label.as_str())
     }

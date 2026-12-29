@@ -988,11 +988,11 @@ fn eval_timeline(doc: &Document, tl: &Timeline, frame: u32, cx: &Ctx<'_>, out: &
         if !cx.work.spend(1) {
             return;
         }
-        // Guide artwork is listed (marked, for editing) but never drawn; inside mask artwork
-        // it plays no part at all.
+        // Guide artwork belongs to its own timeline's editing (marked, never drawn in output,
+        // and never shown inside a nested symbol or mask artwork).
         let is_guide = layer.kind == LayerKind::Guide;
         // The camera layer holds the camera, not artwork (ADR 0027).
-        if !layer.visible || matches!(layer.kind, LayerKind::Folder | LayerKind::Camera) || (is_guide && cx.masks.is_some()) || (has_folders && tl.hidden_by_folder(index)) {
+        if !layer.visible || matches!(layer.kind, LayerKind::Folder | LayerKind::Camera) || (is_guide && (cx.masks.is_some() || cx.depth > 0)) || (has_folders && tl.hidden_by_folder(index)) {
             continue;
         }
         let (clip, masks) = match (cx.masks, layer.kind) {

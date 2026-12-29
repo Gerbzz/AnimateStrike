@@ -93,7 +93,8 @@ UI Automation on Windows, NSAccessibility on macOS, AT-SPI on Linux.
 * **The active layer's frames are a list** under its frame grid, one item per keyframe span:
   "Frames 1–24: keyframe · motion tween · label “walk” · sound · actions".
   * The span under the playhead is marked selected.
-  * Activating a span moves the playhead to it.
+  * Activating a span is a click on its first frame: the playhead moves there, and the frame
+    and its artwork are selected.
 * The status bar is a live region: after an action a screen reader reads its result ("Deleted
   layer — Ctrl+Z to undo") without moving focus.
 * A test (`a11y::tests`) runs the whole interface without a window and fails if any

@@ -351,6 +351,8 @@ mod tests {
         // A two-tone icon fill that swallows the outline is refused; a soft one is fine.
         assert!(matches!(theme(r##""colors": {"icon_accent": "#b4b4bc"}"##), Err(Refusal::Contrast { first, .. }) if first.pair.contains("icon_accent")));
         assert!(theme(r##""colors": {"icon_accent": "#2e66f066"}"##).is_ok());
+        // A selection highlight (`accent_dim`) that leaves selected text below 4.5:1 is refused (#765).
+        assert!(matches!(theme(r##""colors": {"accent_dim": "#909098"}"##), Err(Refusal::Contrast { first, .. }) if first.pair == "text on accent_dim"));
     }
 
     #[test]
@@ -396,7 +398,8 @@ mod tests {
         crate::theme::apply_user_theme(&ctx, plum.base, plum.tokens);
         assert!(crate::theme::user_theme_active());
         assert_eq!((T.accent, T.panel, crate::theme::palette()), (plum.tokens.accent, LIGHT.panel, Palette::Light));
-        assert_eq!(ctx.global_style().visuals.selection.stroke.color, plum.tokens.accent, "egui's widgets are restyled with it");
+        assert_eq!(ctx.global_style().visuals.widgets.active.bg_stroke.color, plum.tokens.accent, "egui's widgets are restyled with it");
+        assert_eq!(ctx.global_style().visuals.selection.stroke.color, plum.tokens.text, "selected text uses the palette's text colour");
         for (palette, tokens) in BUILT_IN {
             crate::theme::apply_palette(&ctx, palette);
             assert!(!crate::theme::user_theme_active());

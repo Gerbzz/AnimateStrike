@@ -771,7 +771,7 @@ fn every_control_can_be_used_in_the_pseudo_locale() {
             a.run("element.set_color_effect", serde_json::json!({"style": style}));
         }));
     }
-    for panel in ["sound", "camera", "springbones", "shapebones", "shapeweights", "warp", "motion", "motionpins", "actions", "script", "prefs", "envelope", "audiokeys", "lipsync", "onionmenu", "editmultiple", "edittransform", "onionsymbol", "find", "explorer", "publish", "publishreport", "publishanim", "start", "testmovie", "testmovieinside", "templates", "savetemplate", "brushlibrary", "brushcurve"] {
+    for panel in ["sound", "camera", "springbones", "shapebones", "shapeweights", "warp", "motion", "motionpins", "actions", "script", "prefs", "envelope", "audiokeys", "lipsync", "onionmenu", "editmultiple", "edittransform", "onionsymbol", "find", "explorer", "publish", "publishreport", "publishanim", "publishvideo", "start", "testmovie", "testmovieinside", "templates", "savetemplate", "brushlibrary", "brushcurve"] {
         found.extend(click_everything(panel, |a, _| a.open_panel(Some(panel))));
     }
     // Test Movie in a window of its own (ADR 0062; egui stands in for the window system here).
@@ -869,6 +869,36 @@ fn tool_status_lines_are_translated() {
     crate::erasertool::erase_everything(&mut app);
     check(&mut app, "erase everything again");
     assert!(plain.is_empty(), "tool status lines in plain English:\n{}", plain.join("\n"));
+}
+
+#[test]
+fn frame_menu_names_include_the_translated_verb_only_in_context_menus() {
+    let (mut app, ctx) = pseudo_app(|_, _| {});
+    let commands = anicraft_engine::commands();
+    let cases = [
+        ("timeline.insert_frame", "Frame", "Insert Frame"),
+        ("timeline.insert_keyframe", "Keyframe", "Insert Keyframe"),
+        ("timeline.insert_blank_keyframe", "Blank Keyframe", "Insert Blank Keyframe"),
+    ];
+    for context in [false, true] {
+        let mut out = ctx.run_ui(screen(), |ui| {
+            if context {
+                for (id, _, _) in cases {
+                    crate::menus::cmd_item(&mut app, ui, id);
+                }
+            } else {
+                crate::menus::menu_contents(&mut app, ui, "Insert/Timeline", &commands);
+            }
+        });
+        out.textures_delta.clear();
+        let nodes = out.platform_output.accesskit_update.unwrap().nodes;
+        for (id, noun, phrase) in cases {
+            let label = if context { t(phrase) } else { t_cmd(id, noun) };
+            let shortcut = crate::platform::shortcut_label(app.keymap.primary(id).unwrap());
+            let expected = format!("{label} {shortcut}");
+            assert!(nodes.iter().any(|(_, node)| node.label() == Some(expected.as_str())), "missing {expected}");
+        }
+    }
 }
 
 #[test]
@@ -994,4 +1024,23 @@ fn the_selection_title_reads_like_the_engines_label_in_english() {
         }
     }
     assert!(seen > 3, "the sample has elements ({seen})");
+}
+
+#[test]
+fn stagger_summary_catalog_supports_distinct_layer_and_frame_plural_categories() {
+    const ONE: &str = "{n} layer selected · Maximum delay {delay}";
+    const OTHER: &str = "{n} layers selected · Maximum delay {delay}";
+    let app = concat!(
+        "@plural\t{n} frame|{n} frames\t{n} кадр|{n} кадра|{n} кадров\n",
+        "@plural\t{n} layer selected · Maximum delay {delay}|{n} layers selected · Maximum delay {delay}\t",
+        "{n} слой · {delay}|{n} слоя · {delay}|{n} слоёв · {delay}\n",
+    );
+    let (languages, problems) = Languages::new(&[("ru", "", app)], &["ru"]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let ru = languages.find("ru").expect("Russian catalog");
+    for (n, frames, expected) in [(2_u64, 5_u64, "2 слоя · 5 кадров"), (5, 2, "5 слоёв · 2 кадра")] {
+        let delay = fill(languages.count(ru, "{n} frame", "{n} frames", frames), &[("n", &frames)]);
+        let summary = fill(languages.count(ru, ONE, OTHER, n), &[("n", &n), ("delay", &delay)]);
+        assert_eq!(summary, expected);
+    }
 }

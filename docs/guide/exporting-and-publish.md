@@ -18,7 +18,7 @@ On a Mac, read **⌘** wherever this chapter says **Ctrl** (so **Ctrl+Shift+F12*
 | Animated GIF | **Export Animated GIF…** | Short loops anywhere; 256 colours |
 | Animated PNG | **Export Animated PNG…** | Full colour and real transparency, for the web and chat apps |
 | Animated WebP | **Export Animated WebP…** | Like animated PNG, lossless and usually smaller |
-| Video | **Export Video…** | WebM or MP4, made by ffmpeg installed on your computer |
+| Video | **Export Video…** | MP4, or WebM made by ffmpeg installed on your computer |
 | Sprite sheet | **Export Sprite Sheet…** | Frames in a grid on one PNG plus a JSON frame map, for game engines |
 | Lottie | **Export Lottie Animation…** | A JSON animation for websites and apps |
 | HTML canvas | **Export HTML Canvas…** | One web page that plays the movie, buttons and scripts included |
@@ -66,20 +66,178 @@ exported frames of its kind.
 
 ### Video
 
-AniCraft makes video with **ffmpeg**, a free program you install yourself from ffmpeg.org.
-AniCraft doesn't bundle a video encoder.
+AniCraft makes **MP4** video itself, so there is nothing else to install. **WebM** video needs
+**ffmpeg**, a free program you install yourself from ffmpeg.org.
 
-* End the file name in `.webm` for **WebM** (VP9, royalty-free; the default) or `.mp4` for
-  **MP4** (H.264, if your ffmpeg has that encoder).
-* The soundtrack goes in too: Opus in WebM, AAC in MP4. Turn off **Include sound** in Publish
+* End the file name in `.mp4` for **MP4** (H.264; the default) or `.webm` for **WebM** (VP9,
+  royalty-free). From the command line, `.m4v` and `.mov` work like `.mp4`.
+* The soundtrack goes in too: AAC in MP4, Opus in WebM. Turn off **Include sound** in Publish
   Settings for a silent video.
-* AniCraft finds ffmpeg on your system path. To use another copy, set the `ANICRAFT_FFMPEG`
-  environment variable to its location. If ffmpeg can't be found, AniCraft says how to get it.
+* MP4 colour is BT.709 (limited range), and the file says so, so players show it consistently.
 * Odd sizes are padded to even ones, which most video formats need.
+* A frame can be at most 16,777,216 pixels (as many as 4096×4096), so 8K (7680×4320) can't be
+  exported as video at all, and an MP4 side can be at most 16384 pixels. AniCraft stops and asks
+  you to lower the **Scale**.
+* At the automatic quality, its own encoder takes 4K (3840×2160) up to at least 120 frames a
+  second. A larger or faster video, such as 4K at 240 frames a second, is more than it takes, and
+  a better quality lowers the limit: AniCraft then uses your ffmpeg if it finds one; otherwise it stops before drawing any
+  frame and asks you to lower the **Scale** or raise the **Quality** number. Some of the
+  settings below need ffmpeg too.
+* On the command line, the `ffmpeg` parameter makes an MP4 with that ffmpeg instead. Setting
+  `ANICRAFT_FFMPEG` alone doesn't. The result's `encoder` says which one ran: `built-in` or
+  `ffmpeg`.
 * Button sounds stay out of the soundtrack.
 * Video exports need permission to create a temporary file beside the target. On success they
   replace the destination entry rather than write through it. A failed or cancelled export leaves
   an existing file in place; after an interrupted export a leftover `.anicraft-video-…` file can remain.
+
+Publish Settings also has the encoder's settings. Each is **Automatic** until you set it:
+
+* **Quality** is constant quality: a lower number is a better picture and a bigger file. MP4
+  takes 0 to 51 (14 when automatic); 0 is lossless and needs ffmpeg. WebM takes 0 to 63 (30
+  when automatic).
+* **Bitrate limit** is for sites and players that ask for one, in kilobits a second. It limits
+  the picture; the sound comes on top. An MP4 keeps to it over a two-second buffer, so it can go
+  above it for a moment (and a clip of a few seconds can average a little more); a WebM aims to
+  stay under it, and hard-to-compress content can go above it. In an MP4 the limit replaces the
+  quality: simple animation can then come out much bigger than automatic, because the limit is
+  also what the encoder aims for. Setting both a quality and a limit needs ffmpeg, and a
+  lossless video can't keep to one.
+* **Keyframe every** sets the most frames from one keyframe to the next. A video player can
+  only start or jump at a keyframe, and video sites often ask for one every 2 to 5 seconds. Left
+  automatic, an MP4 has one at least every 2 seconds; a short WebM may have a single keyframe at
+  its start.
+* **Profile** (MP4 only) says which players can decode the file: Baseline for the oldest phones,
+  High (automatic) for most players, High 4:2:2 and High 4:4:4 for more colour detail. The last
+  two need ffmpeg.
+* **Colour detail** is 4:2:0 unless you choose 4:2:2 or 4:4:4. 4:2:0 is what every player
+  reads; the others keep sharper colour edges in a bigger file that fewer players open. In an
+  MP4 they need ffmpeg.
+
+For an MP4, a setting that needs ffmpeg makes AniCraft use your ffmpeg for the whole file; its
+own automatic quality is 18, and it places keyframes its own way. Publish Settings says when that happens. Without an ffmpeg the
+export stops before drawing any frame and says which setting to change.
+
+If the settings don't fit the file's type (a profile with a `.webm` name, say), Publish Settings
+says so in red and Publish reports it instead of making the video. Scripts and the command line
+set the same things on `file.export_video`: `crf`, `max_bitrate` (kbit/s), `keyframe_interval`
+(frames), `h264_profile` and `pixel_format`. The result's `encoding` says what was used.
+
+#### Setting up ffmpeg
+
+**Why ffmpeg is separate.** You only need it for WebM video, for
+[importing video](images-and-sound.md), and for an MP4 that AniCraft's own encoder can't make:
+one too large or fast for it, or with a setting it lacks (see above). The ffmpeg you install is your own copy, under its own licence, and AniCraft starts it
+to do that work. WebM needs its **libvpx-vp9** encoder, plus **libopus** if your animation has
+sound. Such an MP4 needs **libx264**, plus **aac** if your animation has sound. Do not
+assume a given build includes these encoders; the checks below show whether yours has them.
+
+You need an `ffmpeg` program that AniCraft can find. It uses the program named by `ANICRAFT_FFMPEG`
+if that is set, and otherwise the `ffmpeg` on your path. Put ffmpeg on your path, or set
+`ANICRAFT_FFMPEG` to the full path of `ffmpeg` (`ffmpeg.exe` on Windows) if it lives somewhere
+else. AniCraft reads these settings when it starts, so restart it after you change them.
+
+##### Windows
+
+1. Open [ffmpeg.org](https://ffmpeg.org/download.html) and follow its Windows link to the gyan.dev
+   builds. Download the **release essentials** build as a `.zip` (Windows 10 can't open `.7z`
+   archives by itself). It needs Windows 10 or later.
+2. Unzip it into a folder you will keep, such as `C:\ffmpeg`. Don't leave it in Downloads, where a
+   clean-up can delete it. The archive normally unpacks into a versioned subfolder, so the program
+   ends up at a path like `C:\ffmpeg\ffmpeg-<version>-essentials_build\bin\ffmpeg.exe` rather than
+   directly under `C:\ffmpeg\bin` — check the actual folder name on your disk and use that.
+3. Add that `bin` folder to your path: open the Start menu, search for **Edit the system
+   environment variables**, choose **Environment Variables…**, select **Path** under User
+   variables, choose **Edit**, then **New**, and type the `bin` folder's full path. Press OK in
+   each window.
+   *Or* skip the path and create a user variable named `ANICRAFT_FFMPEG` whose value is the full
+   path of `ffmpeg.exe` inside that versioned subfolder.
+4. Close AniCraft and open it again. Windows reads the path when a program starts, so a window
+   that was already open won't see the change.
+5. Check it (see [Check that it works](#check-that-it-works)).
+
+##### macOS
+
+* **Homebrew:** run `brew install ffmpeg` in Terminal. Homebrew puts it in `/opt/homebrew/bin` on
+  Apple silicon and `/usr/local/bin` on Intel Macs.
+* **A static build** from a source you trust, such as a link on the ffmpeg.org download page.
+  Put it somewhere you keep, such as `~/bin/ffmpeg`, and make it executable.
+
+An app opened from the Dock or Finder doesn't read your Terminal's path, so AniCraft often can't
+find Homebrew's ffmpeg that way. Set `ANICRAFT_FFMPEG` to the full path instead. To set it for the
+apps you open from now until you log out, run this in Terminal, with your own path:
+
+    launchctl setenv ANICRAFT_FFMPEG /opt/homebrew/bin/ffmpeg
+
+Then quit AniCraft and open it again. The setting lasts until you log out or restart your Mac, so
+run the line again after that.
+
+If macOS says a downloaded ffmpeg can't be opened because its developer can't be checked, open
+**System Settings › Privacy & Security**, find the message about ffmpeg there, and choose
+**Open Anyway**. Do this only for a build you downloaded from a source you trust.
+
+Then check it (see [Check that it works](#check-that-it-works)).
+
+##### Linux
+
+Install ffmpeg with your distribution's package manager, so that it is on your path:
+
+* **Debian and Ubuntu:** `sudo apt install ffmpeg`
+* **Fedora:** the default `ffmpeg-free` package leaves out the patent-encumbered codecs. Add
+  RPM Fusion Free (from rpmfusion.org, with its setup instructions), then run
+  `sudo dnf swap ffmpeg-free ffmpeg --allowerasing`.
+* **Arch Linux:** `sudo pacman -S ffmpeg`
+
+The `.deb`, `.rpm`, AppImage and `.tar.gz` builds of AniCraft use the ffmpeg on your path.
+
+**The Flatpak is the exception.** Using ffmpeg from the Flatpak build is still being verified: it
+runs in a sandbox, which may prevent it from starting an ffmpeg installed on your computer, and no
+ffmpeg binary is included inside the Flatpak itself. Do not rely on WebM
+export from the Flatpak yet: use one of the other packages for it. MP4 needs no ffmpeg; save it in
+Documents, Pictures or Videos, the folders the sandbox lets AniCraft write beside a file in.
+
+Then check it (see [Check that it works](#check-that-it-works)).
+
+##### FreeBSD
+
+Install the package with `sudo pkg install ffmpeg`. Then check it (see
+[Check that it works](#check-that-it-works)).
+
+##### Check that it works
+
+The commands below run the `ffmpeg` on your path. If you set `ANICRAFT_FFMPEG` instead, they would
+check a different copy (or none), so run the configured executable itself: replace `ffmpeg` in both
+commands with the full path you set. On macOS and Linux that is the quoted path, such as
+`"/opt/homebrew/bin/ffmpeg" -version`. In PowerShell on Windows a quoted path needs the call
+operator in front of it, such as `& "C:\ffmpeg\ffmpeg-<version>-essentials_build\bin\ffmpeg.exe"
+-version`, with your actual folder name.
+
+1. Open a **new** terminal window (the old one keeps the path it started with) and run:
+
+       ffmpeg -version
+
+   It prints the version and its build settings. That only proves an ffmpeg binary runs; it says
+   nothing about which encoders the build includes, which is the next check. If it says
+   `command not found`, your path doesn't include ffmpeg yet: fix the path for your system, open a
+   new terminal, or set `ANICRAFT_FFMPEG` to the full path.
+2. Check for the encoders each format needs. On macOS and Linux:
+
+       ffmpeg -hide_banner -encoders | grep -E 'libvpx-vp9|libopus|libx264| aac '
+
+   On Windows, use `ffmpeg -hide_banner -encoders | findstr "libvpx-vp9 libopus libx264 aac"`.
+   WebM needs `libvpx-vp9`, plus `libopus` if your animation has sound. An MP4 made with
+   ffmpeg needs `libx264`, plus `aac` if your animation has sound. A missing line means this ffmpeg lacks that
+   encoder: install a build that includes it.
+3. In AniCraft, choose **File › Export › Export Video…**. In the save window, name the file ending
+   in `.webm`. A check passing in a terminal does not by itself guarantee
+   AniCraft launched from the desktop sees the same path or the same ffmpeg; if export still can't
+   find it, quit and reopen AniCraft, or set `ANICRAFT_FFMPEG` as above.
+
+If an export fails, AniCraft shows what ffmpeg said. A message about an unknown encoder, such as
+`Unknown encoder 'libvpx-vp9'`, means this ffmpeg lacks an encoder the video needs: check the
+list above, export MP4 instead, or install a build that includes the missing one. The
+[troubleshooting page](troubleshooting-and-faq.md#video-export-doesnt-work) lists
+the other causes.
 
 ### Sprite sheet
 
@@ -171,7 +329,7 @@ count through the whole movie, scene after scene.
 
 Output names are relative to the folder your document is saved in, and `{name}` stands for the
 document's name. The defaults are `{name}.html`, `{name}.gif`, `{name}_animated.png`,
-`{name}.webp`, `{name}.webm`, `{name}.json`, `{name}_sheet.png`, `{name}_frames` (a folder),
+`{name}.webp`, `{name}.mp4`, `{name}.json`, `{name}_sheet.png`, `{name}_frames` (a folder),
 `{name}.png`, `{name}.svg` and `{name}.wav`. **Default** puts a format's usual name back.
 
 * You can put outputs in folders below the document's, for example `web/{name}.html`.
@@ -211,7 +369,7 @@ One failing format doesn't stop the others.
 ## In the web version
 
 Exports and Publish download their files. Publish sends several files as one ZIP named after
-the document. Video export isn't available in a browser, because it needs ffmpeg; export a GIF,
+the document. Video export isn't available in a browser yet; export a GIF,
 animated PNG or WebP, a PNG sequence or an HTML page instead. A PNG or SVG sequence, like any
 export of several files, downloads as one ZIP named after its folder (`frames.zip`); a single
 frame downloads as the picture itself.

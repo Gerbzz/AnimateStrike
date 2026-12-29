@@ -123,7 +123,7 @@ impl Panel {
             Panel::Swatches => [300.0, 300.0],
             Panel::LayerDepth => [440.0, 260.0],
             // Two columns of tools.
-            Panel::Tools => [MIN_FLOAT, 520.0],
+            Panel::Tools => [MIN_TOOLS_FLOAT, 520.0],
             Panel::FramePicker => [380.0, 440.0],
             _ => [320.0, 460.0],
         }
@@ -246,6 +246,11 @@ impl Float {
         Float { panel: tabs.first().copied(), tabs, active: 0, at, size, id }
     }
 
+    /// Only a standalone Tools grid can use the narrower floating size.
+    pub fn min_width(&self) -> f32 {
+        if self.tabs == [Panel::Tools] { MIN_TOOLS_FLOAT } else { MIN_FLOAT }
+    }
+
     /// The panel shown.
     pub fn shown(&self) -> Option<Panel> {
         self.tabs.get(self.active).or(self.tabs.first()).copied()
@@ -280,10 +285,15 @@ impl From<FloatFile> for Float {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Home {
     pub side: Side,
-    /// A panel it was stacked with or next to: it goes back into that one's group (or that
-    /// one's floating window, when it was floating).
+    /// A panel it was stacked with: it goes back into that one's group. When `alone`, the
+    /// first panel of the group after its own instead: it goes back in a group of its own
+    /// before that one's group (`None`: its group was the dock's last, so at the end).
     #[serde(default, deserialize_with = "lenient_option")]
     pub near: Option<Panel>,
+    /// It was alone in its group: it reopens in a group of its own, not as a tab of the
+    /// next group (#1094). Homes written before this field reopen as they did.
+    #[serde(default)]
+    pub alone: bool,
     /// It was floating when closed: it reopens floating.
     #[serde(default)]
     pub floating: bool,
@@ -322,6 +332,8 @@ pub enum Target {
 pub const MIN_ZONE: f32 = 80.0;
 pub const MAX_ZONE: f32 = 4000.0;
 pub const MIN_FLOAT: f32 = 160.0;
+/// Fits two tool buttons and their padding, leaving room for the floating frame.
+const MIN_TOOLS_FLOAT: f32 = 120.0;
 
 fn left_bar() -> Option<Side> {
     Some(Side::Left)
@@ -434,17 +446,16 @@ impl Layout {
                 let zone = self.zone_mut(side);
                 let Some(g) = zone.groups.get_mut(group) else { return };
                 g.tabs.remove(tab);
-                let near = g.tabs.first().copied();
+                let alone = g.tabs.is_empty();
+                let stacked_near = g.tabs.first().copied();
                 if g.active >= tab && g.active > 0 {
                     g.active -= 1;
                 }
-                let near = near.or_else(|| {
-                    // Its group goes: remember the group after it (or before, at the end).
-                    let after = zone.groups.get(group + 1).and_then(|g| g.tabs.first().copied());
-                    after.or_else(|| group.checked_sub(1).and_then(|i| zone.groups.get(i)).and_then(|g| g.tabs.first().copied()))
-                });
+                // Stacked: a tab it was with. Alone: the group after its own, so it can
+                // reopen in a group of its own before that one (`None` at the dock's end).
+                let near = if alone { zone.groups.get(group + 1).and_then(|g| g.tabs.first().copied()) } else { stacked_near };
                 zone.groups.retain(|g| !g.tabs.is_empty());
-                self.homes.insert(p, Home { side, near, floating: false, beside: None, bar: false });
+                self.homes.insert(p, Home { side, near, alone, floating: false, beside: None, bar: false });
             }
             Some(Place::Floating { window, tab }) => {
                 let Some(f) = self.floating.get_mut(window) else { return };
@@ -462,7 +473,7 @@ impl Layout {
             }
             Some(Place::Bar(side)) => {
                 self.tools_bar = None;
-                self.homes.insert(p, Home { side, near: None, floating: false, beside: None, bar: true });
+                self.homes.insert(p, Home { side, near: None, alone: false, floating: false, beside: None, bar: true });
             }
             None => {}
         }
@@ -579,9 +590,13 @@ impl Layout {
             self.move_to(p, Target::Bar(home.side));
             return;
         }
-        let target = match home.near.filter(|n| *n != p && matches!(self.place(*n), Some(Place::Docked { side, .. }) if side == home.side)) {
-            Some(n) => Target::Stack(n),
-            None => Target::Split { side: home.side, before: None },
+        let near = home.near.filter(|n| *n != p && matches!(self.place(*n), Some(Place::Docked { side, .. }) if side == home.side));
+        let target = match (home.alone, near) {
+            // Alone in its group: a group of its own again, before the group that followed
+            // it (at the end when that group is gone or it was last).
+            (true, before) => Target::Split { side: home.side, before },
+            (false, Some(n)) => Target::Stack(n),
+            (false, None) => Target::Split { side: home.side, before: None },
         };
         self.move_to(p, target);
     }
@@ -698,8 +713,9 @@ impl Layout {
             }
             f.panel = f.tabs.first().copied();
             f.at = f.at.filter(|a| a.iter().all(|v| v.is_finite() && v.abs() < 1e6));
-            for v in &mut f.size {
-                *v = if v.is_finite() { v.clamp(MIN_FLOAT, MAX_ZONE) } else { MIN_FLOAT };
+            let min_width = f.min_width();
+            for (v, min) in f.size.iter_mut().zip([min_width, MIN_FLOAT]) {
+                *v = if v.is_finite() { v.clamp(min, MAX_ZONE) } else { min };
             }
         }
         self.floating.retain(|f| !f.tabs.is_empty());
@@ -735,7 +751,7 @@ fn default_home(p: Panel) -> Home {
         Panel::FramePicker => (Side::Right, Some(Panel::Library)),
         Panel::Tools => (Side::Left, None),
     };
-    Home { side, near, floating: matches!(p, Panel::Actions | Panel::FramePicker), beside: None, bar: p == Panel::Tools }
+    Home { side, near, alone: false, floating: matches!(p, Panel::Actions | Panel::FramePicker), beside: None, bar: p == Panel::Tools }
 }
 
 // ----- workspaces ---------------------------------------------------------------------------------
@@ -1026,12 +1042,17 @@ mod tests {
         assert_eq!(l.right.groups[2].tabs, vec![Panel::MovieExplorer]);
         l.show(Panel::Library);
         assert_eq!(l.right.groups[2].tabs, vec![Panel::MovieExplorer, Panel::Library], "back in its group");
-        // The last panel of a group: the group goes, and comes back before its neighbour.
+        // The last panel of a group: the group goes, and comes back before its neighbour,
+        // in a group of its own — not as a tab of the next group (#1094).
         l.close(Panel::Align);
         assert_eq!(l.right.groups.len(), 3);
         l.show(Panel::Align);
-        // Its neighbour's group takes it in (as a tab) — it is still on the right.
-        assert!(matches!(l.place(Panel::Align), Some(Place::Docked { side: Side::Right, .. })));
+        assert_eq!(l.right.groups[1].tabs, vec![Panel::Align], "alone again, where it was");
+        assert_eq!(l.right.groups.len(), 4);
+        // Alone in the dock's last group: it comes back at the end, still alone.
+        l.close(Panel::History);
+        l.show(Panel::History);
+        assert_eq!(l.right.groups.last().map(|g| g.tabs.clone()), Some(vec![Panel::History]));
         // Never opened: where Essentials keeps it.
         l.show(Panel::Output);
         assert!(matches!(l.place(Panel::Output), Some(Place::Docked { side: Side::Bottom, group: 0, .. })));

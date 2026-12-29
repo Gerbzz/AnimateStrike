@@ -209,7 +209,18 @@ mod tests {
         assert_eq!(reopened, root);
         assert_eq!(std::fs::read(reopened.join("prefs.json")).unwrap(), preferences);
         assert!(reopened.join("Recovery").is_dir());
-        let second = crate::nightly_session::Session::begin(Some(&reopened), "nightly-second", None).unwrap().unwrap();
+        // Another test in this binary can fork a child while `first` still holds the lease; the
+        // flock then stays with the inherited descriptor until that child execs. Wait briefly for
+        // the lease instead of assuming `drop(first)` has already released it.
+        let mut second = None;
+        for _ in 0..500 {
+            second = crate::nightly_session::Session::begin(Some(&reopened), "nightly-second", None).unwrap();
+            if second.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let second = second.expect("the lease is free once no session owns it");
         assert!(second.previous_unclean());
         second.complete().unwrap();
     }

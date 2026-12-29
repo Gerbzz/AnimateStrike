@@ -327,3 +327,45 @@ fn only_final_quit_retires_discarded_copies_before_the_last_paint() {
         assert!(ids.iter().all(|id| !recovery::document_path(dir, id).exists()));
     });
 }
+
+/// Saving under a new name from the background tick (the window covered, #1096)
+/// moves the saved path without an edit, so the revision stands still: the
+/// recovery snapshot must still follow the document to its new file, or a
+/// device-loss handoff would reopen the old one.
+#[test]
+fn a_background_save_as_moves_the_recovery_target() {
+    with_app("background-save", |app, ctx, dir| {
+        let old = dir.join("first.anicraft");
+        let new = dir.join("second.anicraft");
+        edit(app);
+        app.run("file.save", json!({"path": old})).unwrap();
+        begin_window(app, Default::default(), || {});
+        let revision = app.s.revision;
+        // An assistant saves under the new name while no frame is painted: only
+        // the background tick runs its call.
+        let file = dir.join("control.json");
+        crate::remote::start_at(app, ctx, 0, Some(file.clone()));
+        let port = crate::remote::port(app).expect("the port is open");
+        let save_to = new.clone();
+        let folder = dir.to_path_buf();
+        let client = std::thread::spawn(move || {
+            let addr = anicraft_cli::control::parse_bridge_target(&port.to_string()).unwrap();
+            // An assistant may only save inside its automation folders (ADR 0124):
+            // without roots the call is refused and the path never moves.
+            let roots = anicraft_engine::access::Roots::new(std::slice::from_ref(&folder), Some(&folder)).unwrap();
+            let mut bridge = anicraft_cli::control::Bridge::with_token_file(addr, Some(file)).with_roots(&roots).unwrap();
+            bridge.call_tool("anicraft_run", &json!({"command": "file.save_as", "params": {"path": save_to, "confirm": true}}))
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !client.is_finished() && std::time::Instant::now() < deadline {
+            app.background_tick(ctx);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let saved = client.join().unwrap().expect("the call answered");
+        assert_eq!(saved["isError"], false, "{saved}");
+        assert_eq!(app.s.path.as_ref(), Some(&new), "the document now lives in the new file");
+        assert_eq!(app.s.revision, revision, "saving is not an edit: the revision stands still");
+        assert_eq!(handoff().files, std::slice::from_ref(&new), "the handoff reopens the new file, not the old one");
+        crate::remote::finish(app);
+    });
+}

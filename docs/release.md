@@ -40,7 +40,8 @@ the `release` branch (and by hand from the Actions tab):
 | macOS universal | `anicraft-<v>-macos-universal.dmg`, `anicraft-cli-<v>-macos-universal.zip` | `packaging/macos/package.sh --arch universal`, then `verify.sh` |
 | Linux x86_64, aarch64 | `.AppImage` (+ `.zsync`), `.deb`, `.rpm`, `.tar.gz`; Flatpak and Arch packages made from the tarball | `packaging/linux/package.sh`, `flatpak-bundle.sh` |
 | Linux riscv64 | `.deb`, `.rpm`, `.tar.gz` (cross-compiled) | `package.sh --formats "deb rpm tar"` |
-| FreeBSD x86_64, aarch64 | `.tar.gz` | the shared workflow's built-in packager |
+| FreeBSD x86_64, aarch64 | `.pkg`, `.tar.gz` | the shared workflow's built-in packager |
+| Web | `anicraft-web-<v>.zip` (the static site; see [docs/web.md](web.md)) | `packaging/web/package.sh` |
 
 Every installer registers `.anicraft` (AniCraft is its default app) and offers AniCraft for
 `.fla` and `.xfl` under "Open with" without taking them over; installs the app icon, the
