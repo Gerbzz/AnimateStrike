@@ -18,6 +18,7 @@
 //!   table, so it plays the same on a computer without the plug-in.
 
 use anicraft_geom::Vec2;
+pub use craft_ease::{EaseDir, EaseFamily};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -30,38 +31,15 @@ const MAX_EASE_INPUT: usize = 65_536;
 /// The Back family's overshoot (about 10 %).
 const BACK: f64 = 1.701_58;
 
-/// The families of named eases.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum EaseFamily {
-    Quad,
-    Cubic,
-    Quart,
-    Quint,
-    Sine,
-    Back,
-    Circ,
-    Bounce,
-    Elastic,
+// AniCraft mirrors the same In curve for both halves of In Out, including Back and Elastic.
+// Keep that motion and the editor's curve fitting local when sharing preset names.
+trait FamilyCurve {
+    fn ease_in(self, t: f64) -> f64;
+    fn breaks_in(self) -> &'static [f64];
+    fn pieces_in(self) -> usize;
 }
 
-impl EaseFamily {
-    pub const ALL: [EaseFamily; 9] = [EaseFamily::Quad, EaseFamily::Cubic, EaseFamily::Quart, EaseFamily::Quint, EaseFamily::Sine, EaseFamily::Back, EaseFamily::Circ, EaseFamily::Bounce, EaseFamily::Elastic];
-
-    /// The family's name as the ease menus show it.
-    pub fn label(self) -> &'static str {
-        match self {
-            EaseFamily::Quad => "Quad",
-            EaseFamily::Cubic => "Cubic",
-            EaseFamily::Quart => "Quart",
-            EaseFamily::Quint => "Quint",
-            EaseFamily::Sine => "Sine",
-            EaseFamily::Back => "Back",
-            EaseFamily::Circ => "Circ",
-            EaseFamily::Bounce => "Bounce",
-            EaseFamily::Elastic => "Elastic",
-        }
-    }
-
+impl FamilyCurve for EaseFamily {
     /// The ease in, `In(t)`, in double precision.
     fn ease_in(self, t: f64) -> f64 {
         use std::f64::consts::PI;
@@ -120,26 +98,6 @@ fn bounce_out(t: f64) -> f64 {
     } else {
         let u = t - 2.625 / D;
         N * u * u + 0.984_375
-    }
-}
-
-/// Which way a named ease eases.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum EaseDir {
-    In,
-    Out,
-    InOut,
-}
-
-impl EaseDir {
-    pub const ALL: [EaseDir; 3] = [EaseDir::In, EaseDir::Out, EaseDir::InOut];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            EaseDir::In => "In",
-            EaseDir::Out => "Out",
-            EaseDir::InOut => "In Out",
-        }
     }
 }
 
@@ -325,16 +283,13 @@ impl Easing {
     /// The preset named `name`, ignoring case, spaces, `-` and `_` (`"back in out"`), with
     /// the older aliases (`none`, `easein`, `easeout`, `easeinout`, `smooth`).
     pub fn from_name(name: &str) -> Option<Easing> {
-        let key: String = name.chars().filter(|c| !matches!(c, '-' | '_' | ' ')).flat_map(char::to_lowercase).collect();
-        match key.as_str() {
-            "none" | "noease" => return Some(Easing::Linear),
-            "easein" => return Some(Easing::QuadIn),
-            "easeout" => return Some(Easing::QuadOut),
-            "easeinout" => return Some(Easing::QuadInOut),
-            "smooth" => return Some(Easing::CubicBezier(0.25, 0.1, 0.25, 1.0)),
-            _ => {}
+        use craft_ease::Easing as Preset;
+        match Preset::from_name(name)? {
+            Preset::Linear => Some(Easing::Linear),
+            Preset::CubicBezier(a, b, c, d) => Some(Easing::CubicBezier(a as f32, b as f32, c as f32, d as f32)),
+            // Only named families map to document presets. Hold has no AniCraft equivalent.
+            preset => preset.family().map(|(family, dir)| Easing::preset(family, dir)),
         }
-        Easing::named().find(|e| e.name().is_some_and(|n| n.to_lowercase() == key))
     }
 
     /// The English label menus and reports show.

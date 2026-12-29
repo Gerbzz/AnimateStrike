@@ -8,6 +8,7 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+craft-ease.workspace = true
 craft-palette.workspace = true
 craft-mime.workspace = true
 anicraft-geom.workspace = true

@@ -166,6 +166,14 @@ fn names_round_trip_and_older_aliases_still_read() {
     assert_eq!(Easing::from_name("ease_in"), Some(Easing::QuadIn));
     assert_eq!(Easing::from_name("Smooth"), Some(Easing::CubicBezier(0.25, 0.1, 0.25, 1.0)));
     assert_eq!(Easing::from_name("wobble"), None);
+    // Hold is a shared preset, but AniCraft only accepts its own tween names.
+    assert_eq!(Easing::from_name("H_old"), None);
+    // A longer token must not be truncated into a valid preset. Separators do not count.
+    assert_eq!(Easing::from_name(&"x".repeat(4096)), None);
+    assert_eq!(Easing::from_name("ElasticInOutX"), None);
+    assert_eq!(Easing::from_name("ElasticInOut"), Some(Easing::ElasticInOut));
+    let padded = format!("Elastic{}in-out", "_ ".repeat(2048));
+    assert_eq!(Easing::from_name(&padded), Some(Easing::ElasticInOut));
     assert_eq!(Easing::named().count(), 28);
     assert_eq!(Easing::BounceInOut.label(), "Bounce In Out");
     // Older files.
