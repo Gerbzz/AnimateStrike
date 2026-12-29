@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="154" viewBox="0 0 960 154" role="img" aria-labelledby="title desc">
+  <title id="title">Three core workflows in AnimateStrike</title>
+  <desc id="desc">Draw vector artwork, tween and rig multi-layer timelines, and export to GIF, Lottie, SVG, HTML5, or video.</desc>
+  <defs>
+    <linearGradient id="base" x2="1" y2=".35">
+      <stop stop-color="#171219"/>
+      <stop offset=".55" stop-color="#10131d"/>
+      <stop offset="1" stop-color="#12111a"/>
+    </linearGradient>
+    <radialGradient id="rose">
+      <stop stop-color="#f43f5e" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#f43f5e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="slate">
+      <stop stop-color="#60a5fa" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#60a5fa" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="edge"><rect x="1" y="1" width="958" height="152" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#edge)">
+    <path fill="url(#base)" d="M0 0h960v154H0z"/>
+    <ellipse fill="url(#rose)" cx="160" cy="44" rx="185" ry="110"/>
+    <ellipse fill="url(#slate)" cx="480" cy="40" rx="180" ry="118"/>
+    <ellipse fill="url(#rose)" cx="800" cy="44" rx="165" ry="110"/>
+    <path fill="none" stroke="#fff" stroke-opacity=".17" d="M320 39v76m320-76v76"/>
+    <g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Pillar 1: Vector Bézier curve & handles -->
+      <g stroke="#fda4af">
+        <path d="M126 74 C126 36 194 36 194 74"/>
+        <path d="M136 37h48" stroke-opacity=".75" stroke-width="2.6"/>
+        <circle cx="133" cy="37" r="4" fill="#fb7185"/>
+        <circle cx="187" cy="37" r="4" fill="#fb7185"/>
+        <rect x="155" y="32" width="10" height="10" rx="2" fill="#fda4af"/>
+        <rect x="121" y="69" width="10" height="10" rx="2" fill="#171219"/>
+        <rect x="189" y="69" width="10" height="10" rx="2" fill="#171219"/>
+      </g>
+      <!-- Pillar 2: Timeline keyframes & easing tween -->
+      <g stroke="#93c5fd">
+        <path d="M440 72h80" stroke-opacity=".5" stroke-width="2.6"/>
+        <path d="M448 72 C472 72 486 38 512 38"/>
+        <path d="M448 64l8 8-8 8-8-8z" fill="#93c5fd"/>
+        <path d="M512 30l8 8-8 8-8-8z" fill="#93c5fd"/>
+        <circle cx="480" cy="55" r="4" fill="#10131d"/>
+      </g>
+      <!-- Pillar 3: Frame playback & multi-format export -->
+      <g stroke="#fda4af">
+        <rect x="767" y="31" width="54" height="46" rx="10"/>
+        <path d="M788 45l16 9-16 9z" fill="#fb7185" stroke="#fb7185" stroke-width="2"/>
+        <path d="M828 45l10 9-10 9"/>
+      </g>
+    </g>
+    <g text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="27" font-weight="600" fill="#fff8f9">
+      <text x="160" y="123">Vector Draw</text>
+      <text x="480" y="123">Tween &amp; Rig</text>
+      <text x="800" y="123">Multi-Export</text>
+    </g>
+  </g>
+  <rect x="1" y="1" width="958" height="152" rx="22" stroke="#474154" stroke-width="2" fill="none"/>
+</svg>
