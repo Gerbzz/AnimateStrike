@@ -202,22 +202,21 @@ for itself: use File › New and File › Close.
 
 ## Reporting a bug
 
-Please report problems on [GitHub issues](https://github.com/storytold/AniCraft/issues). A good
+Please report problems on [GitHub issues](https://github.com/Gerbzz/AnimateStrike/issues). A good
 report has:
 
-* the version (**Help › About AniCraft**, or `anicraft-cli --version`) and your system;
+* the version (**Help › About AnimateStrike**, or `anicraft-cli --version`) and your system;
 * what you did, step by step, what you expected and what happened instead;
 * a screenshot, and the document if you can share it (for Animate files, the import report too).
 
-Search the existing issues first: someone may have found a workaround. On the desktop, **Help ›
-Check for Updates…** tells you whether a newer version is out.
+Search the existing issues first: someone may have found a workaround.
 
 ## FAQ
 
-### Is AniCraft free?
+### Is AnimateStrike free?
 
-Yes. AniCraft is free and open source, for any use, including commercial work. Downloads are on
-the [releases page](https://github.com/storytold/AniCraft/releases).
+Yes. AnimateStrike is free and open source, for any use, including commercial work. Downloads are on
+the [releases page](https://github.com/Gerbzz/AnimateStrike/releases).
 
 ### What is the licence?
 

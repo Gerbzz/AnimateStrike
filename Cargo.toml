@@ -157,7 +157,6 @@ craft-control.workspace = true
 craft-ui.workspace = true
 craft-tablet.workspace = true
 craft-nightly = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
-craft-update = { git = "https://github.com/storytold/craft-libs", rev = "ab3f6a7693b1012044e97451f6c4ac07919c92d5" }
 
 eframe = { workspace = true, features = ["links"] }
 rfd.workspace = true

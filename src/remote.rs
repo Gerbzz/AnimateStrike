@@ -151,7 +151,7 @@ pub fn finish(app: &mut App) {
     let Some(mut r) = app.remote.take() else { return };
     for req in r.waiting.drain(..) {
         // i18n-exempt: the protocol's English, read by the assistant (as MCP)
-        req.refuse("AniCraft is closing");
+        req.refuse("AnimateStrike is closing");
     }
     // Dropping the agents link stops its server and removes its connection file.
     r.agents = None;

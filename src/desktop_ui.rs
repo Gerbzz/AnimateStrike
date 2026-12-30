@@ -155,6 +155,7 @@ pub enum Act {
     Add,
     Remove,
     Open(PathBuf),
+    OpenGuide,
 }
 
 /// Preferences › About: this copy's version and mode, every folder it keeps things in, and on
@@ -184,14 +185,16 @@ pub fn about(app: &App, ui: &mut egui::Ui, label_w: f32) -> Option<Act> {
     }
     for (name, dir) in crate::platform::places() {
         let Some(dir) = dir else { continue };
+        let is_guide = name == "User guide";
         form_row(ui, label_w, crate::i18n::t(name), |ui| {
-            let there = dir.exists();
-            if ui.add_enabled(there, egui::Button::new(text(Type::Body, tr!("Open")))).on_disabled_hover_text(tr!("Not made yet")).clicked() {
-                act = Some(Act::Open(dir.clone()));
+            let btn_label = if is_guide { tr!("Open Guide") } else { tr!("Open") };
+            if ui.button(text(Type::Body, btn_label)).clicked() {
+                act = Some(if is_guide { Act::OpenGuide } else { Act::Open(dir.clone()) });
             }
-            ui.add(egui::Label::new(text(Type::Path, dir.display().to_string()).color(if there { T.text } else { T.text_faint })).wrap());
+            ui.add(egui::Label::new(text(Type::Path, dir.display().to_string()).color(T.text_dim)).wrap());
         });
     }
+    form_note(ui, label_w, text(Type::Caption, tr!("Missing app folders are created automatically when you open them.")));
     if let Some(d) = &app.desktop {
         ui.add_space(4.0);
         form_row(ui, label_w, tr!("Applications menu"), |ui| {
@@ -226,10 +229,14 @@ pub fn apply(app: &mut App, act: Act) {
         Act::Add => add(app),
         Act::Remove => remove(app),
         Act::Open(dir) => {
-            if let Err(e) = crate::app::open_in_system(&dir) {
+            let res = std::fs::create_dir_all(&dir)
+                .map_err(|e| e.to_string())
+                .and_then(|()| crate::app::open_in_system(&dir));
+            if let Err(e) = res {
                 app.status_err(e);
             }
         }
+        Act::OpenGuide => app.open_user_guide(),
     }
 }
 

@@ -529,10 +529,74 @@ const VOLUME_W: f32 = 56.0;
 /// a small window or at a large interface scale, instead of being cut off.
 pub fn header_tools(app: &mut App, ui: &mut egui::Ui, width: f32) {
     crate::theme::toolbar_scroll_bars(ui);
-    let out = egui::ScrollArea::horizontal().id_salt("tl_header").max_width(width.max(40.0)).show(ui, |ui| ui.horizontal(|ui| header(app, ui)));
-    #[cfg(test)]
-    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("test_timeline_scroll"), (out.inner_rect, out.state.clamped_offset().x)));
-    app.tl_header_spill = out.content_size.x - out.inner_rect.width();
+    let overflow_id = ui.make_persistent_id("tl_header_overflow");
+    let pending_id = overflow_id.with("pending_x");
+    let (can_left, can_right): (bool, bool) = ui.ctx().data(|d| d.get_temp(overflow_id).unwrap_or((false, false)));
+    let pending_x: Option<f32> = ui.ctx().data_mut(|d| d.remove_temp(pending_id));
+    let show_arrows = (app.tl_header_spill > 1.0 || can_left || can_right) && width >= 140.0;
+    let arrow_w = TARGET;
+    let scroll_w = if show_arrows {
+        (width - 2.0 * arrow_w - 8.0).max(40.0)
+    } else {
+        width.max(40.0)
+    };
+    let mut scroll_step: Option<f32> = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if show_arrows {
+            let (r, resp) = ui.allocate_exact_size(vec2(arrow_w, TARGET), if can_left { Sense::click() } else { Sense::hover() });
+            if can_left {
+                ui.painter().rect_filled(r, T.rc(), if resp.hovered() { T.hover } else { T.panel_alt });
+                ui.painter().rect_stroke(r, T.rc(), Stroke::new(1.0, if resp.hovered() { T.text_dim } else { T.control_edge }), StrokeKind::Inside);
+            }
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(r.center(), vec2(14.0, 14.0)),
+                Icon::Prev,
+                if !can_left { T.text_faint } else if resp.hovered() { T.icon_hot } else { T.icon },
+            );
+            a11y::control(ui, &resp, Role::Button, tr!("Scroll timeline controls left"), None);
+            if resp.on_hover_text(tr!("Scroll timeline controls left (or Shift+wheel)")).clicked() && can_left {
+                scroll_step = Some(-180.0);
+            }
+        }
+        let mut sa = egui::ScrollArea::horizontal().id_salt("tl_header").max_width(scroll_w);
+        if let Some(target_x) = pending_x {
+            sa = sa.horizontal_scroll_offset(target_x);
+        }
+        let out = sa.show(ui, |ui| ui.horizontal(|ui| header(app, ui)));
+        #[cfg(test)]
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("test_timeline_scroll"), (out.inner_rect, out.state.clamped_offset().x)));
+        let max_off = (out.content_size.x - out.inner_rect.width()).max(0.0);
+        let off = out.state.clamped_offset().x.clamp(0.0, max_off);
+        let natural_spill = out.content_size.x - width.max(40.0);
+        app.tl_header_spill = natural_spill;
+        let next_left = natural_spill > 1.0 && off > 1.0;
+        let next_right = natural_spill > 1.0 && off < max_off - 1.0;
+        if show_arrows {
+            let (r, resp) = ui.allocate_exact_size(vec2(arrow_w, TARGET), if can_right { Sense::click() } else { Sense::hover() });
+            if can_right {
+                ui.painter().rect_filled(r, T.rc(), if resp.hovered() { T.hover } else { T.panel_alt });
+                ui.painter().rect_stroke(r, T.rc(), Stroke::new(1.0, if resp.hovered() { T.text_dim } else { T.control_edge }), StrokeKind::Inside);
+            }
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(r.center(), vec2(14.0, 14.0)),
+                Icon::Next,
+                if !can_right { T.text_faint } else if resp.hovered() { T.icon_hot } else { T.icon },
+            );
+            a11y::control(ui, &resp, Role::Button, tr!("Scroll timeline controls right"), None);
+            if resp.on_hover_text(tr!("More timeline controls — click or Shift+wheel right")).clicked() && can_right {
+                scroll_step = Some(180.0);
+            }
+        }
+        if let Some(delta) = scroll_step {
+            let next = (off + delta).clamp(0.0, max_off);
+            ui.ctx().data_mut(|d| d.insert_temp(pending_id, next));
+            ui.ctx().request_repaint();
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(overflow_id, (next_left, next_right)));
+    });
 }
 
 /// The timeline panel's body: layers and frames (its header is in the dock's tab row).

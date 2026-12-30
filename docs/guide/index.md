@@ -1,13 +1,13 @@
-# AniCraft User Guide
+# AnimateStrike User Guide
 
-Welcome to AniCraft, a free and open-source 2D animation studio for Windows, macOS, Linux and the
+Welcome to AnimateStrike, a 2D vector animation studio for Windows, macOS, Linux and the
 web browser. This guide is written for artists: it shows you where things are and how to get
 work done, one task at a time. You don't need to read it in order.
 
-![The AniCraft window: tools on the left, the stage in the middle, the timeline below and the Properties and Library panels on the right](images/workspace.png)
+![The AnimateStrike window: tools on the left, the stage in the middle, the timeline below and the Properties and Library panels on the right](images/workspace.png)
 
 **Coming from Adobe Animate?** Start with [Coming from Animate](coming-from-animate.md): it maps
-the panels, tools and shortcuts you know to AniCraft's, and lists what works differently.
+the panels, tools and shortcuts you know to AnimateStrike's, and lists what works differently.
 
 ## Start here
 
@@ -49,17 +49,17 @@ the panels, tools and shortcuts you know to AniCraft's, and lists what works dif
 * [Command reference](reference/commands.md): every command, with its menu, shortcut and parameters.
 * [Shortcut reference](reference/shortcuts.md): every default key, for Windows and Linux and for macOS.
 
-Both reference pages are generated from AniCraft itself, so they always match the version you
+Both reference pages are generated from AnimateStrike itself, so they always match the version you
 have. On macOS, **Ctrl** in this guide means **⌘** (Command) and **Alt** means **⌥** (Option).
 
 ## About this guide
 
-The guide comes with AniCraft: **Help › User Guide** opens it in your web browser, and it works
+The guide comes with AnimateStrike: **Help › User Guide** opens it in your web browser, and it works
 without an internet connection. Search it from the field at the top of every page, or press
-**F1** in AniCraft to open it at the section for what you are working on; see
+**F1** in AnimateStrike to open it at the section for what you are working on; see
 [Using this guide](using-this-guide.md). You can also read it on
-[GitHub](https://github.com/storytold/AniCraft). Found a mistake or something missing? Please
-[open an issue](https://github.com/storytold/AniCraft/issues).
+[GitHub](https://github.com/Gerbzz/AnimateStrike). Found a mistake or something missing? Please
+[open an issue](https://github.com/Gerbzz/AnimateStrike/issues).
 
-AniCraft is not affiliated with or endorsed by Adobe. Adobe and Animate are trademarks of Adobe;
-they are named here only to describe what AniCraft can work with.
+AnimateStrike is not affiliated with or endorsed by Adobe. Adobe and Animate are trademarks of Adobe;
+they are named here only to describe what AnimateStrike can work with.

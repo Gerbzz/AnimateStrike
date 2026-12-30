@@ -129,6 +129,73 @@ fn brand_integrity_and_zero_dead_controls_across_surfaces() {
     assert!(pref_text.iter().any(|t| t.contains("Inter")), "Preferences should show Inter font");
     assert!(pref_text.iter().any(|t| t.contains("JetBrains Mono")), "Preferences should show JetBrains Mono font");
     assert!(!pref_text.iter().any(|t| t.contains("PWDS Strike Launcher")), "unverified launcher reference leaked in Preferences");
+
+    // 6. Preferences › About & Storage: zero disabled dead Open buttons, live Open Guide button.
+    app.prefs_to_about = true;
+    let about_nodes = step_frames(&ctx, &mut app, vec2(1600.0, 940.0), 3);
+    let disabled_about_open: Vec<_> = about_nodes
+        .iter()
+        .filter(|n| n.role() == Role::Button && n.is_disabled() && n.label().is_some_and(|l| l.starts_with("Open")))
+        .collect();
+    assert!(disabled_about_open.is_empty(), "found disabled dead Open buttons in Preferences > About & Storage: {disabled_about_open:?}");
+    assert!(
+        about_nodes.iter().any(|n| n.role() == Role::Button && !n.is_disabled() && n.label() == Some("Open Guide")),
+        "Preferences > About & Storage should provide live Open Guide button"
+    );
+
+    // 7. Offline HTML User Guide uses AnimateStrike branding everywhere.
+    let guide_html = anicraft_guide::render_page(anicraft_guide::PAGES, 0);
+    assert!(guide_html.contains("AnimateStrike User Guide"), "offline guide HTML missing AnimateStrike title");
+    assert!(!guide_html.contains("AniCraft User Guide"), "offline guide HTML leaked AniCraft User Guide");
+    let redirect_html = anicraft_guide::redirect_page("index.html");
+    assert!(redirect_html.contains("AnimateStrike User Guide") && !redirect_html.contains("AniCraft User Guide"));
+}
+
+#[test]
+fn wcag_keyed_badge_and_control_hairline_contrasts_pass_every_palette() {
+    // Spotify Matte Neutral Dark (R == G == B) + PWDS Strike Orange (#F97316) invariants.
+    let g = theme::GRAPHITE;
+    for (role, c) in [
+        ("chrome", g.chrome),
+        ("pasteboard", g.pasteboard),
+        ("panel", g.panel),
+        ("panel_alt", g.panel_alt),
+        ("header", g.header),
+        ("hover", g.hover),
+        ("field", g.field),
+        ("border", g.border),
+        ("control_edge", g.control_edge),
+        ("separator", g.separator),
+        ("span_empty", g.span_empty),
+        ("text", g.text),
+        ("text_dim", g.text_dim),
+        ("text_faint", g.text_faint),
+        ("icon", g.icon),
+        ("icon_hot", g.icon_hot),
+    ] {
+        assert_eq!((c.r(), c.g(), c.b()), (c.r(), c.r(), c.r()), "Dark role `{role}` must be pure neutral R==G==B, got {c:?}");
+    }
+    assert_eq!(g.chrome, egui::Color32::from_rgb(0x00, 0x00, 0x00));
+    assert_eq!(g.pasteboard, egui::Color32::from_rgb(0x12, 0x12, 0x12));
+    assert_eq!(g.panel, egui::Color32::from_rgb(0x18, 0x18, 0x18));
+    assert_eq!(g.header, egui::Color32::from_rgb(0x24, 0x24, 0x24));
+    assert_eq!(g.hover, egui::Color32::from_rgb(0x28, 0x28, 0x28));
+    assert_eq!(g.accent, egui::Color32::from_rgb(0xf9, 0x73, 0x16), "Dark primary accent must be PWDS Strike Orange #F97316");
+    assert_eq!(g.on_fill, egui::Color32::from_rgb(0x00, 0x00, 0x00), "Text on #F97316 filled primary buttons must be pure black #000000");
+    assert!(theme::contrast(g.on_fill, g.accent) >= 7.0, "on_fill on Strike Orange must meet WCAG AAA (>= 7.0:1)");
+    assert_eq!(theme::LIGHT.accent, egui::Color32::from_rgb(0xc2, 0x41, 0x0c), "Light primary accent must be high-contrast Strike Orange #C2410C");
+
+    for (name, t) in [("Graphite", theme::GRAPHITE), ("Light", theme::LIGHT), ("HighContrast", theme::HIGH_CONTRAST)] {
+        // Motion Editor keyed_badge paints T.ink over T.tween_motion unconditionally.
+        let badge_ratio = theme::contrast(t.ink, t.tween_motion);
+        assert!(badge_ratio >= 4.5, "{name} keyed_badge ink on tween_motion = {badge_ratio:.2}:1 (needs >= 4.5:1)");
+        if t.control_hairline {
+            for (surface_name, bg) in [("panel", t.panel), ("panel_alt", t.panel_alt), ("header", t.header), ("field", t.field)] {
+                let r = theme::contrast(t.control_edge, bg);
+                assert!(r >= 3.0, "{name} control_edge on {surface_name} = {r:.2}:1 (needs >= 3.0:1)");
+            }
+        }
+    }
 }
 
 #[test]
@@ -146,7 +213,7 @@ fn document_lifecycle_create_draw_keyframe_tween_undo_redo_save_reopen_roundtrip
     assert_eq!((app.s.doc.stage.width, app.s.doc.stage.height, app.s.doc.stage.fps), (1280, 720, 24.0));
 
     // Draw vector rectangle and Bezier path, then insert keyframes and a classic tween.
-    assert!(app.run("draw.rect", json!({"x": 100, "y": 140, "w": 160, "h": 120, "fill": "#d12c68", "stroke": "#141720", "stroke_width": 2.0})).is_some());
+    assert!(app.run("draw.rect", json!({"x": 100, "y": 140, "w": 160, "h": 120, "fill": "#f97316", "stroke": "#121212", "stroke_width": 2.0})).is_some());
     assert!(app.run("draw.path", json!({"d": "M 320 140 Q 420 80 520 200", "stroke": "#2fa896", "stroke_width": 4.0})).is_some());
     assert!(app.run("timeline.insert_frame", json!({"count": 11})).is_some());
     assert!(app.run("timeline.goto", json!({"frame": 11})).is_some());
@@ -194,7 +261,7 @@ fn interactive_tools_library_array_and_ease_editor_roundtrip() {
     }
 
     // Create vector shape -> convert to Library symbol -> verify Library contains it.
-    assert!(app.run("draw.ellipse", json!({"x": 160, "y": 180, "w": 80, "h": 80, "fill": "#d12c68"})).is_some());
+    assert!(app.run("draw.ellipse", json!({"x": 160, "y": 180, "w": 80, "h": 80, "fill": "#f97316"})).is_some());
     assert!(app.run("modify.convert_to_symbol", json!({"name": "HeroBadge"})).is_some());
     assert!(app.s.doc.library.iter().any(|s| s.name == "HeroBadge"), "symbol added to Library");
 
@@ -276,13 +343,18 @@ fn compact_viewport_high_dpi_tools_rail_and_close_guard() {
     prefs.ui_scale = 1.5;
     app.set_prefs(&ctx, prefs);
 
-    // 960x600 physical at 150% scale => 640x400 logical points: tools rail MUST expose scroll
-    // affordance instead of silently clipping lower tools.
-    let nodes = step_frames(&ctx, &mut app, vec2(960.0 / 1.5, 600.0 / 1.5), 4);
-    assert!(
-        nodes.iter().any(|n| n.label() == Some("Scroll tools down")),
-        "compact viewport tools rail must expose visible overflow scroll affordance"
-    );
+    // 1280x752 physical at 150% scale => 853x501 logical points: both Tools rail and Timeline
+    // header MUST expose >= 24x24 overflow scroll affordances instead of silently clipping.
+    let nodes = step_frames(&ctx, &mut app, vec2(1280.0 / 1.5, 752.0 / 1.5), 4);
+    for expected in ["Scroll tools down", "Scroll timeline controls right"] {
+        let node = nodes
+            .iter()
+            .find(|n| n.label() == Some(expected))
+            .unwrap_or_else(|| panic!("compact/150%-DPI layout must expose '{expected}' overflow control"));
+        let b = node.bounds().expect("overflow control bounds");
+        let (w, h) = (b.x1 - b.x0, b.y1 - b.y0);
+        assert!(w >= 24.0 && h >= 24.0, "'{expected}' target too small ({w:.1}x{h:.1}, needs >= 24x24)");
+    }
 
     // Unsaved edit -> quit triggers clean close-guard modal -> Escape cancels and preserves work.
     assert!(app.run("draw.rect", json!({"x": 20, "y": 20, "w": 60, "h": 40})).is_some());

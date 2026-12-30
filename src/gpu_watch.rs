@@ -234,7 +234,7 @@ fn handoff(why: &str, window: WindowRecovery) -> ! {
             snapshot.flush();
         }
         (window.finish_session)();
-        let message = "AniCraft screenshot interrupted by graphics device loss. No new image was saved. Please retry the command."; // i18n-exempt: console diagnostic
+        let message = "AnimateStrike screenshot interrupted by graphics device loss. No new image was saved. Please retry the command."; // i18n-exempt: console diagnostic
         crate::startup::line(message);
         #[cfg(not(debug_assertions))]
         eprintln!("{message}");
@@ -397,7 +397,7 @@ fn with<R>(f: impl FnOnce(&mut Health) -> R) -> R {
 pub fn record_error(text: &str) {
     let n = with(|h| h.error(text));
     if n <= LOG_FIRST || n.is_multiple_of(LOG_EVERY) {
-        crate::startup::line(&format!("graphics error {n} (AniCraft carried on): {}", text.trim()));
+        crate::startup::line(&format!("graphics error {n} (AnimateStrike carried on): {}", text.trim()));
     }
 }
 

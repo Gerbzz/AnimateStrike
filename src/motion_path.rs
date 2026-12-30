@@ -427,7 +427,8 @@ pub fn menu(app: &mut App, ui: &mut egui::Ui) -> bool {
         let frame = shown.start + shown.offset + 1;
         match shown.pin(a) {
             Some(p) if shown.is_end(a) => {
-                ui.add_enabled(false, egui::Button::new(tr!("Pinned to Frame {frame}", frame = shown.start + p.frame + 1))).on_disabled_hover_text(tr!("The ends of a motion path are always pinned, to the first and last position keys"));
+                ui.label(crate::theme::text(crate::theme::Type::Caption, tr!("Pinned to Frame {frame}", frame = shown.start + p.frame + 1)))
+                    .on_hover_text(tr!("The ends of a motion path are always pinned, to the first and last position keys"));
             }
             Some(p) => {
                 if ui.button(tr!("Unpin from Frame {frame}", frame = shown.start + p.frame + 1)).on_hover_text(tr!("The point shapes the path only; its frame's X and Y keyframes go")).clicked() {

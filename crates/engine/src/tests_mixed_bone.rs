@@ -457,7 +457,7 @@ fn mixed_armatures_are_written_as_version_4() {
     let future = crate::format::FORMAT_VERSION + 1;
     let later = text.replacen("\"version\": 4", &format!("\"version\": {future}"), 1);
     let e = crate::format::from_json(&later).unwrap_err().to_string();
-    assert!(e.contains(&format!("file version {future} is newer than this AniCraft")), "{e}");
+    assert!(e.contains(&format!("file version {future} is newer than this AnimateStrike")), "{e}");
     // A mixed armature inside a symbol counts too.
     let (s, _) = character();
     let mut d = s.doc.clone();

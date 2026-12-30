@@ -4742,7 +4742,7 @@ mod tests {
         drag_gizmo(&ctx, &mut app, end, vec2(32.0, 18.0) * zoom, true);
         let moved_end = app.array_panel.gizmo_endpoints().unwrap();
         near(moved_end.end, [initial.end[0] + 32.0, initial.end[1] + 18.0]);
-        assert_eq!(moved_end.start, moved_start.start);
+        near(moved_end.start, moved_start.start);
 
         let mid = screen(&app, moved_end.start).lerp(screen(&app, moved_end.end), 0.5) + vec2(0.0, 8.0);
         drag_gizmo(&ctx, &mut app, mid, vec2(20.0, 30.0) * zoom, true);

@@ -121,7 +121,7 @@ pub fn menu(app: &mut App, ui: &mut egui::Ui, layer: LayerId) {
     let tl = app.s.timeline().clone();
     let Some(me) = tl.layer(layer) else { return };
     if !me.can_follow() {
-        ui.add_enabled(false, egui::Button::new(tr!("This kind of layer can't follow a parent")));
+        ui.label(crate::theme::text(crate::theme::Type::Caption, tr!("This kind of layer can't follow a parent")));
         return;
     }
     if menus::check_item(ui, tr!("No Parent"), me.rig_parent.is_none(), true) && me.rig_parent.is_some() {

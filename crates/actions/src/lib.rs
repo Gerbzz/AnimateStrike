@@ -607,8 +607,8 @@ impl SourceScript {
     pub fn compiled(&self) -> &CompileResult {
         self.compiled.0.get_or_init(|| match self.language {
             Language::ActionScript3 => as3::compile(&self.text),
-            Language::ActionScript1or2 => Err(vec![as3::Problem::whole("ActionScript 1.0 and 2.0 don't run; AniCraft runs a subset of ActionScript 3.0")]),
-            Language::Other => Err(vec![as3::Problem::whole("scripts in other languages don't run; AniCraft runs a subset of ActionScript 3.0")]),
+            Language::ActionScript1or2 => Err(vec![as3::Problem::whole("ActionScript 1.0 and 2.0 don't run; AnimateStrike runs a subset of ActionScript 3.0")]),
+            Language::Other => Err(vec![as3::Problem::whole("scripts in other languages don't run; AnimateStrike runs a subset of ActionScript 3.0")]),
         })
     }
 

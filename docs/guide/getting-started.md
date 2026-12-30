@@ -8,8 +8,8 @@ guide says plainly where something isn't there yet.
 
 ## Install AniCraft
 
-Download AniCraft from the
-[releases page on GitHub](https://github.com/storytold/AniCraft/releases). Each release
+Download AnimateStrike from the
+[releases page on GitHub](https://github.com/Gerbzz/AnimateStrike/releases). Each release
 lists every build, with a `SHA256SUMS.txt` file so you can check what you downloaded.
 
 | System | What to download | How to install |
@@ -53,7 +53,7 @@ There is also a web version that runs in a modern browser. Sound starts on your 
 through Web Audio. It can't export video or install plug-ins yet, and menu items that can't
 work there are dimmed and say why.
 
-To get newer versions later, choose **Help › Check for Updates…**.
+To get newer versions later, download the latest release from GitHub.
 
 ## A note on keys
 

@@ -937,9 +937,9 @@ mod tests {
             }
             assert_eq!((crate::theme::palette(), T.panel, ctx.theme() == egui::Theme::Dark), (palette, tokens.panel, tokens.dark));
         }
-        // Both Dark and Light controls carry a crisp hairline border.
+        // Both Dark and Light controls carry a crisp WCAG 1.4.11 control_edge hairline border.
         app.set_prefs(&ctx, crate::prefs::Prefs { theme: Palette::Light, theme_follows_system: Some(false), ..app.prefs.clone() });
-        assert_eq!(ctx.global_style().visuals.widgets.inactive.bg_stroke.color, LIGHT.border);
+        assert_eq!(ctx.global_style().visuals.widgets.inactive.bg_stroke.color, LIGHT.control_edge);
         crate::theme::apply_palette(&egui::Context::default(), Palette::Graphite);
     }
 
@@ -952,8 +952,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("anicraft-themes-shell-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a folder");
-        let plum = |accent: &str| format!(r##"{{"anicraft_theme": 1, "name": "Plum", "author": "Sam", "colors": {{"accent": "{accent}", "icon_accent": "#9a3ce04d"}}}}"##);
-        std::fs::write(dir.join("plum.json"), plum("#9a3ce0")).expect("written");
+        let plum = |accent: &str| format!(r##"{{"anicraft_theme": 1, "name": "Plum", "author": "Sam", "colors": {{"accent": "{accent}", "icon_accent": "#b86eff4d"}}}}"##);
+        std::fs::write(dir.join("plum.json"), plum("#b86eff")).expect("written");
         std::fs::write(dir.join("faint.json"), r##"{"anicraft_theme": 1, "name": "Faint", "colors": {"text_dim": "#666670"}}"##).expect("written");
         let folder = dir.clone();
         let (t, mut app, ctx) = tree(move |a, ctx| {
@@ -978,12 +978,12 @@ mod tests {
         let choose = |app: &mut App, ctx: &egui::Context, id: &str| app.set_prefs(ctx, crate::prefs::Prefs { theme_file: Some(id.into()), theme_follows_system: Some(false), ..app.prefs.clone() });
         choose(&mut app, &ctx, "plum");
         assert!(crate::theme::user_theme_active());
-        assert_eq!((T.accent, T.accent_end, T.panel), (role_colour(0x9a, 0x3c, 0xe0, 255), role_colour(0x9a, 0x3c, 0xe0, 255), GRAPHITE.panel));
+        assert_eq!((T.accent, T.accent_end, T.panel), (role_colour(0xb8, 0x6e, 0xff, 255), role_colour(0xb8, 0x6e, 0xff, 255), GRAPHITE.panel));
         assert_eq!(ctx.global_style().visuals.selection.stroke.color, T.accent);
         // The file changes; Reload shows it at once.
-        std::fs::write(dir.join("plum.json"), plum("#a13fe0")).expect("written");
+        std::fs::write(dir.join("plum.json"), plum("#c47eff")).expect("written");
         app.reload_themes(&ctx);
-        assert_eq!(T.accent, role_colour(0xa1, 0x3f, 0xe0, 255));
+        assert_eq!(T.accent, role_colour(0xc4, 0x7e, 0xff, 255));
         // The file breaks: nothing of it is applied, the built-in palette it was based on shows,
         // and the reason is said. The choice is kept, so mending the file brings it back.
         std::fs::write(dir.join("plum.json"), plum("#24242a")).expect("written");
@@ -992,9 +992,9 @@ mod tests {
         assert_eq!(*T, GRAPHITE);
         assert!(app.status.as_ref().is_some_and(|s| s.error), "the refusal is said");
         assert_eq!(app.prefs.theme_file.as_deref(), Some("plum"));
-        std::fs::write(dir.join("plum.json"), plum("#9a3ce0")).expect("written");
+        std::fs::write(dir.join("plum.json"), plum("#b86eff")).expect("written");
         app.reload_themes(&ctx);
-        assert!(crate::theme::user_theme_active() && T.accent == role_colour(0x9a, 0x3c, 0xe0, 255));
+        assert!(crate::theme::user_theme_active() && T.accent == role_colour(0xb8, 0x6e, 0xff, 255));
         // Export Current Theme writes every role of the look in use, and lists the file.
         app.export_theme(&ctx);
         let exported = crate::theme_file::read(&dir.join("my-theme.json")).expect("the export is a theme");

@@ -600,8 +600,17 @@ const EGUI_OWN: [&str; 15] = [
 /// A file's path, as a recent file's or a template's tooltip shows it (egui 0.37 hands a tooltip
 /// to screen readers as the control's description): data, not words to translate.
 fn is_file_path(name: &str) -> bool {
+    if name.ends_with('…') {
+        return false;
+    }
+    let bytes = name.as_bytes();
+    let abs_dir = (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/'))
+        || (name.starts_with('/') && name.len() > 1 && !name.contains(' '));
+    if abs_dir {
+        return true;
+    }
     let ext = std::path::Path::new(name).extension().and_then(|e| e.to_str());
-    name.contains(['/', '\\']) && !name.ends_with('…') && ext.is_some_and(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()))
+    name.contains(['/', '\\']) && ext.is_some_and(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 /// Names a screen reader would announce that are still plain English in the pseudo-locale,
@@ -626,7 +635,7 @@ fn screen() -> egui::RawInput {
 // AniCraft is a product identifier, not an untranslated English UI label. Keep the
 // exemption exact: a label like "AniCraft settings" must still be checked.
 fn pseudo_name_is_translated_or_exempt(name: &str) -> bool {
-    name.chars().any(pseudo::is_accented) || EGUI_OWN.contains(&name) || name == "AniCraft"
+    name.chars().any(pseudo::is_accented) || EGUI_OWN.contains(&name) || matches!(name, "AniCraft" | "AnimateStrike")
 }
 
 #[test]
@@ -658,6 +667,13 @@ fn plain_names(what: &str, app: &crate::app::App, nodes: Vec<(egui::accesskit::N
     // So are the names of documents opened from a file (their file names, in the Window menu).
     // An unsaved document's "Untitled" is ours, so it still has to be translated.
     doc_text.extend(crate::tabs::infos(app).into_iter().filter(|t| t.path.is_some()).map(|t| t.name));
+    for r in app.prefs.recent.entries() {
+        doc_text.insert(crate::recent::display_name(&r.path));
+        let folder = crate::recent::folder_name(&r.path);
+        if !folder.is_empty() {
+            doc_text.insert(folder);
+        }
+    }
     let mut found = BTreeSet::new();
     for (_, n) in nodes {
         for name in [n.label(), n.description()].into_iter().flatten() {

@@ -279,10 +279,10 @@ mod tests {
 
     #[test]
     fn a_small_theme_changes_only_the_roles_it_names() {
-        let t = theme(r##""name": " Plum ", "author": "Sam", "base": "dark", "colors": {"accent": "#9A3CE0", "span": "#2ad1b2", "stage_shadow": "#00000080"}"##).expect("a good theme");
+        let t = theme(r##""name": " Plum ", "author": "Sam", "base": "dark", "colors": {"accent": "#B86EFF", "span": "#2ad1b2", "stage_shadow": "#00000080"}"##).expect("a good theme");
         assert_eq!((t.name.as_deref(), t.author.as_deref(), t.base), (Some("Plum"), Some("Sam"), Palette::Graphite));
         let mut want = GRAPHITE;
-        want.accent = crate::theme::role_colour(0x9a, 0x3c, 0xe0, 255);
+        want.accent = crate::theme::role_colour(0xb8, 0x6e, 0xff, 255);
         want.accent_end = want.accent;
         want.span = crate::theme::role_colour(0x2a, 0xd1, 0xb2, 255);
         want.stage_shadow = crate::theme::role_colour(0, 0, 0, 0x80);
@@ -295,9 +295,9 @@ mod tests {
 
     #[test]
     fn an_accent_bar_is_flat_unless_the_theme_gives_it_another_end() {
-        let flat = theme(r##""colors": {"accent": "#9a3ce0"}"##).expect("flat");
+        let flat = theme(r##""colors": {"accent": "#b86eff"}"##).expect("flat");
         assert_eq!(flat.tokens.accent_end, flat.tokens.accent);
-        let graded = theme(r##""colors": {"accent": "#9a3ce0", "accent_end": "#d6336c"}"##).expect("graded");
+        let graded = theme(r##""colors": {"accent": "#b86eff", "accent_end": "#d6336c"}"##).expect("graded");
         assert_ne!(graded.tokens.accent_end, graded.tokens.accent);
     }
 
@@ -364,7 +364,7 @@ mod tests {
             assert_eq!(export("Mine", back.base, &back.tokens), text, "and writes the same file again");
         }
         // A changed theme too, with a see-through role and a hostile name.
-        let mut mine = theme(r##""colors": {"accent": "#9a3ce0", "accent_end": "#d6336c", "icon_accent": "#9a3ce04d", "cell_tint": "#ffffff10"}"##).expect("good");
+        let mut mine = theme(r##""colors": {"accent": "#b86eff", "accent_end": "#d6336c", "icon_accent": "#b86eff4d", "cell_tint": "#ffffff10"}"##).expect("good");
         mine.name = Some("A \"quoted\" \\ name".into());
         let back = parse(&export(mine.name.as_deref().unwrap_or(""), mine.base, &mine.tokens)).expect("reads back");
         assert_eq!((back.tokens, back.name), (mine.tokens, mine.name));
@@ -384,7 +384,7 @@ mod tests {
             }
             h
         }
-        assert_eq!([sum(&GRAPHITE), sum(&LIGHT), sum(&HIGH_CONTRAST)], [6935908603083869275, 1894466588300317391, 4288341231507623258]);
+        assert_eq!([sum(&GRAPHITE), sum(&LIGHT), sum(&HIGH_CONTRAST)], [3944406689786454943, 16813077490014246128, 4288341231507623258]);
         // The roles this ADR added draw nothing new in them: no icon fill, a flat accent bar.
         for (palette, tokens) in BUILT_IN {
             assert_eq!((tokens.icon_accent.a(), tokens.accent_end), (0, tokens.accent), "{palette:?}");
@@ -427,7 +427,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(Library::scan(&dir), Library::default(), "no folder: no themes");
         std::fs::create_dir_all(dir.join("sub.json")).expect("folder");
-        std::fs::write(dir.join("plum.json"), "\u{feff}{\"anicraft_theme\": 1, \"name\": \"Plum\", \"colors\": {\"accent\": \"#9a3ce0\"}}").expect("write");
+        std::fs::write(dir.join("plum.json"), "\u{feff}{\"anicraft_theme\": 1, \"name\": \"Plum\", \"colors\": {\"accent\": \"#b86eff\"}}").expect("write");
         std::fs::write(dir.join("broken.JSON"), "{").expect("write");
         std::fs::write(dir.join("faint.json"), r##"{"anicraft_theme": 1, "colors": {"text": "#55555c"}}"##).expect("write");
         std::fs::write(dir.join("notes.txt"), "not a theme").expect("write");

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What a result says when artwork was left out.
-pub const WARNING: &str = "the document holds more artwork than AniCraft draws in one frame, so some of it was left out (symbols nested many times over?)";
+pub const WARNING: &str = "the document holds more artwork than AnimateStrike draws in one frame, so some of it was left out (symbols nested many times over?)";
 
 /// Whether any frame one command evaluated was cut short. Shared by the threads that render a
 /// sequence's frames.

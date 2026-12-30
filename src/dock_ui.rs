@@ -57,8 +57,9 @@ pub fn fit_tabs(want: &[f32], room: f32) -> Vec<f32> {
 const EDGE: f32 = 0.22;
 /// A dock collapsed to icons: its strip's width (or height, above and below the stage).
 pub const STRIP: f32 = theme::TOOL_BUTTON + 8.0;
-/// The tools' bar: its width (or height) and its grip's.
-const BAR: f32 = theme::TOOL_BUTTON + 12.0;
+/// The tools' bar: its width (or height) and its grip's — sized to keep a dedicated 10 px
+/// scrollbar lane clear of 36 px tool buttons and hold 28 × 28 overflow chevrons at every DPI.
+const BAR: f32 = theme::TOOL_BUTTON + 24.0;
 const GRIP: f32 = 10.0;
 /// The narrowest a side dock goes: every panel is checked to draw inside it (ADR 0087).
 pub const MIN_SIDE: f32 = 200.0;

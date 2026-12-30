@@ -5082,9 +5082,9 @@ impl App {
             } else {
                 ui.label(tr!("Version {version} · {stage}", version = env!("ANICRAFT_BUILT_VERSION"), stage = crate::i18n::t(RELEASE_STAGE)));
             }
-            ui.label(tr!("2D vector animation studio (AnimateStrike, powered by the open-source AniCraft engine)."));
+            ui.label(tr!("2D vector animation studio for Bézier art, multi-layer timelines, IK rigging, and multi-format export."));
             ui.label(trn!("{n} engine command — all available headless via anicraft-cli.", "{n} engine commands — all available headless via anicraft-cli.", commands().len()));
-            ui.colored_label(T.text_dim, "Upstream engine: MIT OR Apache-2.0"); // i18n-exempt: licence identifiers
+            ui.colored_label(T.text_dim, tr!("License: MIT OR Apache-2.0 — see Help › Licenses & Notices"));
             ui.label(theme::text(theme::Type::Caption, tr!("Typefaces: {fonts}", fonts = theme::font_summary())));
         });
         crate::a11y::name_title_bar(&shown, title);
@@ -5453,14 +5453,14 @@ impl eframe::App for App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if stalled_shot {
-            eprintln!("AniCraft screenshot interrupted by a stalled surface. Please retry the command."); // i18n-exempt: console diagnostic
+            eprintln!("AnimateStrike screenshot interrupted by a stalled surface. Please retry the command."); // i18n-exempt: console diagnostic
             std::process::exit(1);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(shot) = &mut self.shot {
             let Some(image) = shot.captured.take() else {
                 if shot.output_required {
-                    eprintln!("AniCraft screenshot failed before a frame arrived. Please retry the command."); // i18n-exempt: console diagnostic
+                    eprintln!("AnimateStrike screenshot failed before a frame arrived. Please retry the command."); // i18n-exempt: console diagnostic
                     std::process::exit(1);
                 }
                 return;

@@ -2,7 +2,6 @@
 //! nothing below the shell uses the UI toolkit, and the workspace map in AGENTS.md matches the
 //! crates that exist.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Each crate's layer, as AGENTS.md documents it. The shell (`anicraft`, `src/`) is L5.

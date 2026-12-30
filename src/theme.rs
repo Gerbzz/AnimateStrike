@@ -133,48 +133,51 @@ pub struct Tokens {
 /// * **Round only where the thing is round**: keyframe dots, dials, onion-skin marks.
 pub const SQUARE: f32 = 0.0;
 
-/// The AnimateStrike studio dark palette (deep obsidian-slate chrome with Strike rose-crimson
-/// accent and harmonized timeline blocks), the default.
+/// The AnimateStrike studio dark palette: Spotify pure neutral matte charcoal (`R == G == B`)
+/// with PWDS Strike Orange (`#F97316`) accents and harmonized timeline blocks, the default.
 pub const GRAPHITE: Tokens = Tokens {
-    chrome: Color32::from_rgb(0x0f, 0x11, 0x17),
-    panel: Color32::from_rgb(0x16, 0x19, 0x22),
-    panel_alt: Color32::from_rgb(0x1d, 0x21, 0x2d),
-    header: Color32::from_rgb(0x26, 0x2b, 0x3a),
-    hover: Color32::from_rgb(0x32, 0x38, 0x4b),
-    active: Color32::from_rgb(0x44, 0x4c, 0x64),
-    on_active: Color32::WHITE,
-    icon: Color32::from_rgb(0xb8, 0xbf, 0xd1),
+    chrome: Color32::from_rgb(0x00, 0x00, 0x00),
+    panel: Color32::from_rgb(0x18, 0x18, 0x18),
+    panel_alt: Color32::from_rgb(0x1f, 0x1f, 0x1f),
+    header: Color32::from_rgb(0x24, 0x24, 0x24),
+    hover: Color32::from_rgb(0x28, 0x28, 0x28),
+    active: Color32::from_rgb(0xf9, 0x73, 0x16),
+    on_active: Color32::from_rgb(0x00, 0x00, 0x00),
+    icon: Color32::from_rgb(0xb3, 0xb3, 0xb3),
     icon_hot: Color32::WHITE,
     icon_accent: Color32::TRANSPARENT,
-    field: Color32::from_rgb(0x0b, 0x0d, 0x12),
-    border: Color32::from_rgb(0x56, 0x5e, 0x75),
-    control_edge: Color32::from_rgb(0x82, 0x8c, 0xa6),
-    separator: Color32::from_rgb(0x26, 0x2b, 0x39),
-    text: Color32::from_rgb(0xf1, 0xf3, 0xf8),
-    text_dim: Color32::from_rgb(0xc2, 0xc8, 0xd8),
-    // ≥ 4.5:1 on every surface including `hover` and `accent_dim`.
-    text_faint: Color32::from_rgb(0xa8, 0xb0, 0xc4),
-    accent: Color32::from_rgb(0xd1, 0x2c, 0x68),
-    accent_end: Color32::from_rgb(0xd1, 0x2c, 0x68),
-    accent_dim: Color32::from_rgb(0x3a, 0x18, 0x29),
-    accent_text: Color32::from_rgb(0xff, 0x85, 0xb0),
-    on_fill: Color32::WHITE,
-    ink: Color32::from_rgb(0x0b, 0x0d, 0x12),
-    pasteboard: Color32::from_rgb(0x22, 0x26, 0x33),
+    field: Color32::from_rgb(0x12, 0x12, 0x12),
+    border: Color32::from_rgb(0x33, 0x33, 0x33),
+    control_edge: Color32::from_rgb(0x76, 0x76, 0x76),
+    separator: Color32::from_rgb(0x2a, 0x2a, 0x2a),
+    text: Color32::from_rgb(0xff, 0xff, 0xff),
+    text_dim: Color32::from_rgb(0xb3, 0xb3, 0xb3),
+    // Pure neutral muted text, ≥ 4.5:1 on every surface including `hover` and `accent_dim`.
+    text_faint: Color32::from_rgb(0x9a, 0x9a, 0x9a),
+    accent: Color32::from_rgb(0xf9, 0x73, 0x16),
+    accent_end: Color32::from_rgb(0xf9, 0x73, 0x16),
+    // rgba(249, 115, 22, 0.16) composited over #181818 panel surface.
+    accent_dim: Color32::from_rgb(0x3c, 0x27, 0x18),
+    accent_text: Color32::from_rgb(0xfb, 0x92, 0x3c),
+    // Pure black on #F97316 primary buttons (7.49:1 WCAG AAA contrast).
+    on_fill: Color32::from_rgb(0x00, 0x00, 0x00),
+    ink: Color32::from_rgb(0x00, 0x00, 0x00),
+    pasteboard: Color32::from_rgb(0x12, 0x12, 0x12),
     stage_shadow: Color32::from_black_alpha(150),
     span: Color32::from_rgb(0x2f, 0xa8, 0x96),
-    span_empty: Color32::from_rgb(0x28, 0x2d, 0x3b),
-    row_active: Color32::from_rgb(0x23, 0x24, 0x36),
+    span_empty: Color32::from_rgb(0x28, 0x28, 0x28),
+    row_active: Color32::from_rgb(0x2a, 0x1f, 0x18),
     tween: Color32::from_rgb(0x95, 0x78, 0xe8),
     tween_shape: Color32::from_rgb(0xe3, 0x9e, 0x40),
     tween_motion: Color32::from_rgb(0x58, 0xb0, 0xe3),
     waveform: Color32::from_rgb(0x84, 0xc4, 0xf5),
-    tween_line: Color32::from_rgb(0x0b, 0x0d, 0x12),
+    tween_line: Color32::from_rgb(0x00, 0x00, 0x00),
     playhead: Color32::from_rgb(0xff, 0x5a, 0x4a),
-    selection: Color32::from_rgb(0xd1, 0x2c, 0x68),
-    danger: Color32::from_rgb(0xd1, 0x32, 0x2a),
+    // PWDS Strike Orange pressed (#EA580C): >= 3.5:1 on white stage and >= 4.9:1 on dark panels.
+    selection: Color32::from_rgb(0xea, 0x58, 0x0c),
+    danger: Color32::from_rgb(0xf8, 0x71, 0x71),
     error: Color32::from_rgb(0xff, 0x7a, 0x70),
-    ok: Color32::from_rgb(0x5c, 0xd8, 0x98),
+    ok: Color32::from_rgb(0x4a, 0xde, 0x80),
     hint_unplaced: Color32::from_rgb(0xff, 0x66, 0x92),
     hint_start: Color32::from_rgb(0xff, 0xc2, 0x47),
     hint_end: Color32::from_rgb(0x52, 0xe0, 0xa8),
@@ -268,47 +271,44 @@ const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
-/// The light look (ADR 0077): designed for daylight, not the dark one inverted. Cool paper greys
-/// a step apart (the frame darkest, raised surfaces lightest, fields white), near-black ink for
-/// text, hairlines on controls, soft shadows. Colour still goes where it means something, but in
-/// deeper mid-tones: the timeline's mint, violet, amber and sky blocks sit at 3:1 against the
-/// panels and keep dark marks at 4.5:1, the same rules Graphite meets.
+/// The light look (ADR 0077): clean neutral light surfaces (`R == G == B`) paired with
+/// high-contrast PWDS Strike Orange (`#C2410C` / `#9A3412`) for WCAG AA >= 4.5:1 on light paper.
 pub const LIGHT: Tokens = Tokens {
-    chrome: rgb(0xdfe2eb),
-    panel: rgb(0xedf0f6),
-    panel_alt: rgb(0xf7f8fc),
-    header: rgb(0xe1e5f0),
-    hover: rgb(0xd3d8e6),
-    active: rgb(0xf3d4e1),
-    on_active: rgb(0x520d28),
-    icon: rgb(0x454c5e),
-    icon_hot: rgb(0x11131a),
+    chrome: rgb(0xe0e0e0),
+    panel: rgb(0xf0f0f0),
+    panel_alt: rgb(0xf8f8f8),
+    header: rgb(0xe6e6e6),
+    hover: rgb(0xd8d8d8),
+    active: rgb(0xf97316),
+    on_active: rgb(0x000000),
+    icon: rgb(0x4a4a4a),
+    icon_hot: rgb(0x121212),
     icon_accent: Color32::TRANSPARENT,
     field: rgb(0xffffff),
-    border: rgb(0x8c96ad),
-    control_edge: rgb(0x6b7388),
-    separator: rgb(0xd4d9e6),
-    text: rgb(0x141720),
-    text_dim: rgb(0x3f4556),
-    text_faint: rgb(0x52596d),
-    accent: rgb(0xb8225a),
-    accent_end: rgb(0xb8225a),
-    accent_dim: rgb(0xf5d6e2),
-    accent_text: rgb(0x9a1849),
+    border: rgb(0xc8c8c8),
+    control_edge: rgb(0x6c6c6c),
+    separator: rgb(0xdcdcdc),
+    text: rgb(0x121212),
+    text_dim: rgb(0x4a4a4a),
+    text_faint: rgb(0x595959),
+    accent: rgb(0xc2410c),
+    accent_end: rgb(0xc2410c),
+    accent_dim: rgb(0xfde8d8),
+    accent_text: rgb(0x9a3412),
     on_fill: rgb(0xffffff),
-    ink: rgb(0x11131a),
-    pasteboard: rgb(0xcfd4e0),
+    ink: rgb(0x121212),
+    pasteboard: rgb(0xd4d4d4),
     stage_shadow: Color32::from_black_alpha(38),
     span: rgb(0x1c9481),
-    span_empty: rgb(0xd8dce8),
-    row_active: rgb(0xe7dce6),
+    span_empty: rgb(0xdfdfdf),
+    row_active: rgb(0xf2e6dc),
     tween: rgb(0x8b6fe8),
     tween_shape: rgb(0xbc7d1c),
     tween_motion: rgb(0x358ec7),
     waveform: rgb(0x1a5ba6),
-    tween_line: rgb(0x11131a),
+    tween_line: rgb(0x121212),
     playhead: rgb(0xe34539),
-    selection: rgb(0xb8225a),
+    selection: rgb(0xc2410c),
     danger: rgb(0xc22b24),
     error: rgb(0xb3241c),
     ok: rgb(0x126b3d),
@@ -348,8 +348,8 @@ pub enum Palette {
 impl Palette {
     /// The palettes Preferences offers, in the order it lists them: name and a one-line note.
     pub const ALL: [(Palette, &'static str, &'static str); 3] = [
-        (Palette::Graphite, tr_noop!("Dark (Obsidian)"), tr_noop!("Deep studio slate panels with AnimateStrike rose accents and crisp control edges.")),
-        (Palette::Light, tr_noop!("Light (Studio Paper)"), tr_noop!("Clean daylight drafting panels and dark ink text for bright rooms.")),
+        (Palette::Graphite, tr_noop!("Dark (Strike Charcoal)"), tr_noop!("Pure matte charcoal panels with PWDS Strike Orange accents and crisp control edges.")),
+        (Palette::Light, tr_noop!("Light (Neutral Paper)"), tr_noop!("Clean neutral light panels with high-contrast Strike Orange accents for bright rooms.")),
         (Palette::HighContrast, tr_noop!("High contrast"), tr_noop!("White text on black, a yellow focus and selection colour, outlined controls.")),
     ];
 
@@ -715,6 +715,12 @@ pub fn shortfalls(t: &Tokens, standard: Standard) -> Vec<Shortfall> {
         need("control_edge on field".into(), t.control_edge, t.field, 3.0, 3.0, false);
         need("control_edge on header".into(), t.control_edge, t.header, 3.0, 3.0, false);
     }
+    if t.control_hairline {
+        // WCAG 1.4.11: resting hairline borders on inputs and buttons (`control_edge`) stay >= 3.0:1
+        // on every control surface while layout dividers (`border`) remain sleek neutral hairlines.
+        need("control_edge on header".into(), t.control_edge, t.header, 3.0, 3.0, false);
+        need("control_edge on field".into(), t.control_edge, t.field, 3.0, 3.0, false);
+    }
     out
 }
 
@@ -808,11 +814,10 @@ fn restyle(ctx: &egui::Context, t: Tokens) {
     // Separators and group frames: the layout lines.
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, t.border);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, t.text_dim);
-    // Buttons are flat fills at rest; no border on every button (a hairline in the light look).
-    let rest = if t.control_outline {
+    // Interactive buttons and fields carry a crisp 1 px `control_edge` hairline (>= 3:1 WCAG 1.4.11)
+    // while region dividers stay subtle neutral `border` hairlines.
+    let rest = if t.control_outline || t.control_hairline {
         Stroke::new(1.0, t.control_edge)
-    } else if t.control_hairline {
-        Stroke::new(1.0, t.border)
     } else {
         Stroke::NONE
     };
@@ -825,7 +830,7 @@ fn restyle(ctx: &egui::Context, t: Tokens) {
     v.widgets.hovered.bg_stroke = if t.control_outline {
         Stroke::new(1.0, t.text)
     } else if t.control_hairline {
-        Stroke::new(1.0, t.control_edge)
+        Stroke::new(1.0, t.text_dim)
     } else {
         Stroke::NONE
     };
@@ -892,7 +897,14 @@ fn scroll_bars() -> egui::style::ScrollStyle {
 /// laid over it. A lane of its own would push everything below it down whenever the row's
 /// contents changed width.
 pub fn toolbar_scroll_bars(ui: &mut egui::Ui) {
-    ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
+    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+        dormant_handle_opacity: 0.42,
+        dormant_background_opacity: 0.12,
+        active_handle_opacity: 0.72,
+        interact_handle_opacity: 0.92,
+        handle_min_length: TARGET,
+        ..egui::style::ScrollStyle::floating()
+    };
 }
 
 mod craft_fonts {
@@ -960,10 +972,10 @@ mod georgian_face_tests {
 /// Which typefaces are active (for About and diagnostics), in the interface language.
 pub fn font_summary() -> String {
     match (craft_fonts::UI_FONT, craft_fonts::MONO_FONT) {
-        (Some(_), Some(_)) => tr!("Inter + JetBrains Mono (craft-fonts, {size} KB)", size = craft_fonts::CRAFT_FONT_BYTES / 1024),
+        (Some(_), Some(_)) => tr!("Inter + JetBrains Mono (bundled, {size} KB)", size = craft_fonts::CRAFT_FONT_BYTES / 1024),
         (Some(_), None) => tr!("Inter + Hack (fallback)").into(),
         (None, Some(_)) => tr!("Ubuntu (fallback) + JetBrains Mono").into(),
-        (None, None) => tr!("Ubuntu + Hack (built-in defaults; build with CRAFT_FONTS_DIR for Inter + JetBrains Mono)").into(),
+        (None, None) => tr!("Ubuntu + Hack (built-in defaults)").into(),
     }
 }
 

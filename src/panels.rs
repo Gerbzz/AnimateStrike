@@ -105,10 +105,10 @@ pub(crate) fn tools_aligned(app: &mut App, ui: &mut egui::Ui, flow: ToolFlow, al
             let pending_id = overflow_id.with("pending_off");
             let (mut can_up, mut can_down): (bool, bool) = ui.ctx().data(|d| d.get_temp(overflow_id).unwrap_or((false, false)));
             let pending_off: Option<f32> = ui.ctx().data_mut(|d| d.remove_temp(pending_id));
-            let arrow_h = 18.0f32;
+            let arrow_h = TARGET;
             let footer_h = 2.0 * (TOOL_BUTTON + gap.y) + 6.0;
             let room_for_arrows = ui.available_height() >= footer_h + TOOL_BUTTON + (arrow_h + gap.y) + 10.0;
-            // Place the compact up/down overflow bar below the scroll area (never above it) so
+            // Place the up/down overflow bar below the scroll area (never above it) so
             // scrolling off the top never shifts tool buttons under the user's pointer.
             let show_bar = room_for_arrows && (can_up || can_down);
             let bar_h = if show_bar { arrow_h + gap.y } else { 0.0 };
@@ -121,7 +121,9 @@ pub(crate) fn tools_aligned(app: &mut App, ui: &mut egui::Ui, flow: ToolFlow, al
                 sa = sa.vertical_scroll_offset(target_off);
             }
             let out = sa.show(ui, |ui| {
-                egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 0)).show(ui, |ui| ui.vertical_centered(|ui| items(app, ui)));
+                // Keep 4 px margins inside the scrolling lane so the dedicated 10 px scrollbar
+                // never overlaps 36 px tool buttons at any DPI scale.
+                egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0)).show(ui, |ui| ui.vertical_centered(|ui| items(app, ui)));
             });
             let max_off = (out.content_size.y - out.inner_rect.height()).max(0.0);
             let off = out.state.clamped_offset().y.clamp(0.0, max_off);
@@ -129,16 +131,19 @@ pub(crate) fn tools_aligned(app: &mut App, ui: &mut egui::Ui, flow: ToolFlow, al
             can_down = max_off > 1.0 && off < max_off - 1.0;
             if show_bar {
                 let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), arrow_h), Sense::hover());
-                let half = (strip.width() * 0.5).floor();
-                let up_r = Rect::from_min_max(strip.left_top(), pos2(strip.left() + half, strip.bottom()));
-                let dn_r = Rect::from_min_max(pos2(strip.left() + half, strip.top()), strip.right_bottom());
+                let inset = 1.0;
+                let center_gap = 2.0;
+                let btn_w = ((strip.width() - 2.0 * inset - center_gap) * 0.5).max(24.0);
+                let up_r = Rect::from_min_size(pos2(strip.left() + inset, strip.top()), vec2(btn_w, arrow_h));
+                let dn_r = Rect::from_min_size(pos2(up_r.right() + center_gap, strip.top()), vec2(btn_w, arrow_h));
                 let up_resp = ui.interact(up_r, overflow_id.with("up"), if can_up { Sense::click() } else { Sense::hover() });
-                if can_up && up_resp.hovered() {
-                    ui.painter().rect_filled(up_r, T.rc(), T.hover);
+                if can_up {
+                    ui.painter().rect_filled(up_r, T.rc(), if up_resp.hovered() { T.hover } else { T.panel_alt });
+                    ui.painter().rect_stroke(up_r, T.rc(), Stroke::new(1.0, if up_resp.hovered() { T.text_dim } else { T.control_edge }), StrokeKind::Inside);
                 }
                 icons::paint(
                     ui.painter(),
-                    Rect::from_center_size(up_r.center(), vec2(11.0, 11.0)),
+                    Rect::from_center_size(up_r.center(), vec2(12.0, 12.0)),
                     Icon::ChevronUp,
                     if !can_up { T.text_faint } else if up_resp.hovered() { T.icon_hot } else { T.icon },
                 );
@@ -149,12 +154,13 @@ pub(crate) fn tools_aligned(app: &mut App, ui: &mut egui::Ui, flow: ToolFlow, al
                     ui.ctx().request_repaint();
                 }
                 let dn_resp = ui.interact(dn_r, overflow_id.with("dn"), if can_down { Sense::click() } else { Sense::hover() });
-                if can_down && dn_resp.hovered() {
-                    ui.painter().rect_filled(dn_r, T.rc(), T.hover);
+                if can_down {
+                    ui.painter().rect_filled(dn_r, T.rc(), if dn_resp.hovered() { T.hover } else { T.panel_alt });
+                    ui.painter().rect_stroke(dn_r, T.rc(), Stroke::new(1.0, if dn_resp.hovered() { T.text_dim } else { T.control_edge }), StrokeKind::Inside);
                 }
                 icons::paint(
                     ui.painter(),
-                    Rect::from_center_size(dn_r.center(), vec2(11.0, 11.0)),
+                    Rect::from_center_size(dn_r.center(), vec2(12.0, 12.0)),
                     Icon::ChevronDown,
                     if !can_down { T.text_faint } else if dn_resp.hovered() { T.icon_hot } else { T.icon },
                 );
@@ -169,7 +175,7 @@ pub(crate) fn tools_aligned(app: &mut App, ui: &mut egui::Ui, flow: ToolFlow, al
                 d.insert_temp(overflow_id, (can_up, can_down));
             });
             ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0, T.separator));
-            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 0)).show(ui, |ui| ui.vertical_centered(|ui| tool_footer(app, ui)));
+            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0)).show(ui, |ui| ui.vertical_centered(|ui| tool_footer(app, ui)));
         }
         ToolFlow::Row => {
             let width = (ui.available_width() - 2.0 * (TOOL_BUTTON + gap.x) - 4.0).max(0.0);
@@ -618,7 +624,7 @@ pub fn status_bar(app: &mut App, ui: &mut egui::Ui) {
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let msg = app.status.as_ref().filter(|s| s.error || now - s.at < 8.0 || s.at == 0.0);
                 let (line, colour) = match msg {
-                    Some(s) => (s.text.as_str(), if s.error { T.error } else { T.ok }),
+                    Some(s) => (s.text.as_str(), if s.error { T.error } else { T.text_dim }),
                     None => (crate::i18n::t(app.tool.hint()), color(Type::Label)),
                 };
                 let r = ui.add(egui::Label::new(text(Type::Label, line).color(colour)).truncate());

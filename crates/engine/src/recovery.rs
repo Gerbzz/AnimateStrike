@@ -392,7 +392,7 @@ pub fn find(dir: &Path, id: &str) -> Result<Entry> {
 fn find_document(dir: &Path, id: &str) -> Result<(PathBuf, u64)> {
     check_id(id)?;
     if is_live(dir, id) {
-        return Err(EngineError::State("that document is open in another AniCraft window; it is still being autosaved there".into()));
+        return Err(EngineError::State("that document is open in another AnimateStrike window; it is still being autosaved there".into()));
     }
     let document = document_path(dir, id);
     let ours = has_recovery_marker(dir, id);

@@ -8,7 +8,7 @@ Verifies:
   2. Rust headless UI/engine E2E smoke tests (`e2e_smoke_tests`), design-system
      contrast/token tests (`guidelines_tests`), and AccessKit audits (`a11y`).
   3. Clean native Windows GUI launch of `anicraft.exe --screenshot` across
-     Start Screen, Dark Obsidian / Light / High-Contrast workspaces, Motion Editor
+     Start Screen, Spotify Matte Dark + Strike Orange / Light / High-Contrast workspaces, Motion Editor
      (Dark + Light), Preferences, Publish Settings, App Folders & Files, Command
      Palette, Keyboard Shortcuts, and 150% DPI scale — asserting valid non-blank
      PNG frames and zero fatal errors.
@@ -178,7 +178,7 @@ try {
     $docPath = Join-Path $exportsDir "smoke.anicraft"
     & $CliExe new --out $docPath --width 1280 --height 720 --fps 24 | Out-Null
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $docPath)) { throw "anicraft-cli new failed" }
-    & $CliExe exec $docPath draw.rect '{\"x\":120,\"y\":120,\"w\":240,\"h\":160,\"fill\":\"#d12c68\"}' --save $docPath --in-place | Out-Null
+    & $CliExe exec $docPath draw.rect '{\"x\":120,\"y\":120,\"w\":240,\"h\":160,\"fill\":\"#f97316\"}' --save $docPath --in-place | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "anicraft-cli exec draw.rect failed" }
     $infoJson = (& $CliExe info $docPath) -join "`n"
     if ($LASTEXITCODE -ne 0 -or -not ($infoJson -match "1280")) { throw "anicraft-cli info verification failed" }

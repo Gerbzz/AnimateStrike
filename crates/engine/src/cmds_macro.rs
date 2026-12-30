@@ -109,7 +109,7 @@ impl Macro {
                 if let Some(v) = o.get("version") {
                     let v = v.as_u64().ok_or_else(|| EngineError::Format("a saved command's version is a whole number".into()))?;
                     if v > VERSION {
-                        return Err(EngineError::Format(format!("this saved command was made by a newer AniCraft (version {v}); update AniCraft to run it")));
+                        return Err(EngineError::Format(format!("this saved command was made by a newer AnimateStrike (version {v}); update AnimateStrike to run it")));
                     }
                 }
                 o.get("steps").and_then(Value::as_array).ok_or_else(|| EngineError::Format("a saved command has a \"steps\" list".into()))?

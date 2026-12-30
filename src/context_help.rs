@@ -86,7 +86,6 @@ pub enum Dialog {
     AudioKeys,
     LipSync,
     Recover,
-    Updates,
     ManageWorkspaces,
     SaveAsCommand,
     ManageSavedCommands,
@@ -95,7 +94,7 @@ pub enum Dialog {
 }
 
 impl Dialog {
-    pub const ALL: [Dialog; 32] = [
+    pub const ALL: [Dialog; 31] = [
         Dialog::Preferences,
         Dialog::Shortcuts,
         Dialog::Licenses,
@@ -122,7 +121,6 @@ impl Dialog {
         Dialog::AudioKeys,
         Dialog::LipSync,
         Dialog::Recover,
-        Dialog::Updates,
         Dialog::ManageWorkspaces,
         Dialog::SaveAsCommand,
         Dialog::ManageSavedCommands,
@@ -159,7 +157,7 @@ impl Dialog {
             Dialog::ManageWorkspaces => "manage_workspaces",
             Dialog::SaveAsCommand => "save_as_command",
             Dialog::ManageSavedCommands => "manage_saved_commands",
-            Dialog::Updates | Dialog::PluginSettings | Dialog::AudioKeys | Dialog::LipSync | Dialog::Palette | Dialog::CloseUnsaved => return None,
+            Dialog::PluginSettings | Dialog::AudioKeys | Dialog::LipSync | Dialog::Palette | Dialog::CloseUnsaved => return None,
         })
     }
 
@@ -190,7 +188,6 @@ impl Dialog {
             Dialog::AudioKeys => "images-and-sound.md#convert-audio-to-keyframes",
             Dialog::LipSync => "images-and-sound.md#auto-lip-sync",
             Dialog::Recover => "getting-started.md#autosave-and-crash-recovery",
-            Dialog::Updates => "getting-started.md#install-anicraft",
             Dialog::ManageWorkspaces => "workspace.md#workspaces",
             Dialog::SaveAsCommand => "saved-commands.md#saving-steps-as-a-command",
             Dialog::ManageSavedCommands => "saved-commands.md#managing-saved-commands",

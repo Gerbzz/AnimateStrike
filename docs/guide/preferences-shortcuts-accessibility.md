@@ -1,6 +1,6 @@
 # Preferences, shortcuts, accessibility and languages
 
-This chapter shows how to make AniCraft yours: its preferences, your own keyboard shortcuts, the
+This chapter shows how to make AnimateStrike yours: its preferences, your own keyboard shortcuts, the
 command palette, working with the keyboard or a screen reader, and the interface language.
 
 On macOS, press ⌘ where this guide says Ctrl, and ⌥ where it says Alt.
@@ -8,7 +8,7 @@ On macOS, press ⌘ where this guide says Ctrl, and ⌥ where it says Alt.
 ## Preferences
 
 Open Preferences with **Edit › Preferences…** (**Ctrl+U**) on Windows and Linux. On macOS the
-window is called Settings and lives in the application menu: **AniCraft › Settings…** (**⌘,**,
+window is called Settings and lives in the application menu: **AnimateStrike › Settings…** (**⌘,**,
 and **⌘U** works too).
 
 There is no OK button. Every change shows at once, and **Esc** closes the window. The line at the
@@ -20,15 +20,15 @@ bottom says which system you are on and where your settings are kept.
 
 * **Language**: the language of menus, panels and dialogs. See
   [Interface languages](#interface-languages) below.
-* **Theme**: **Dark (Graphite)** (the default, which still switches to High contrast while
-  your computer asks for more contrast), **Follow system**, **Light** or **High contrast**.
+* **Theme**: **Dark (Strike Charcoal)** (the default, which still switches to High contrast while
+  your computer asks for more contrast), **Follow system**, **Light (Neutral Paper)** or **High contrast**.
   Follow system is light or dark as your computer's apps are, and switches to High
   contrast while your computer asks for more contrast; it changes within a few seconds of your
   system, without a restart. The note under it says what your system is set to right now. A theme
   you pick by hand stays whatever the system says, and every theme applies as soon as you click it.
   Themes you made or downloaded are listed under these: see [Themes of your own](#themes-of-your-own).
-  * **Dark (Graphite)**: graphite panels, with colour where it means something.
-  * **Light**: light grey panels and near-black text, for bright rooms and for eyes that find dark
+  * **Dark (Strike Charcoal)**: pure neutral matte charcoal panels with PWDS Strike Orange accents, and colour where it means something.
+  * **Light (Neutral Paper)**: clean neutral light panels with high-contrast Strike Orange accents and near-black text, for bright rooms and for eyes that find dark
     interfaces hard to read. Timeline blocks keep their colours (mint artwork, violet classic
     tweens, amber shape tweens, sky-blue motion tweens) in deeper tones that stand out on light
     grey.
@@ -68,6 +68,7 @@ A theme only needs the colours it changes. This one is complete:
     "header": "#352833",
     "hover": "#453441",
     "active": "#5a4354",
+    "on_active": "#ffffff",
     "field": "#150f13",
     "border": "#44333f",
     "text": "#f2e9ee",
@@ -351,7 +352,7 @@ still in English for now.
 Today AniCraft's interface is in English only. Translations come from the Craft family's shared
 translation catalogues, which don't have an AniCraft catalogue yet; Preferences says so when your
 build has no other languages. If you would like to translate AniCraft, open an issue on
-[GitHub](https://github.com/storytold/AniCraft/issues).
+[GitHub](https://github.com/Gerbzz/AnimateStrike/issues).
 
 To start in a language for one run, without saving it, use `anicraft --lang <code>` (for example
 `--lang de`), or `--lang auto` for the system language.

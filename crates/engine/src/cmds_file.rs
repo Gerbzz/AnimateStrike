@@ -449,7 +449,7 @@ pub(crate) fn import_to_stage(s: &mut Session, p: &Value) -> Result<Value> {
     let (width, height, mut layers, bitmap, report_summary, skipped, missing_fonts) = if ext.as_deref() == Some("svg") {
         let drawing = anicraft_svg::import(&bytes).map_err(|e| EngineError::Format(format!("{}: {e}", path.display())))?;
         if drawing.is_empty() {
-            return Err(EngineError::State(format!("{} has no shapes AniCraft can import yet. {}", path.display(), drawing.report.summary())));
+            return Err(EngineError::State(format!("{} has no shapes AnimateStrike can import yet. {}", path.display(), drawing.report.summary())));
         }
         let summary = drawing.report.summary();
         let (w, h, rpt) = (drawing.width, drawing.height, drawing.report);
@@ -468,7 +468,7 @@ pub(crate) fn import_to_stage(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         let drawing = import_image(s, &path, bytes)?;
         if drawing.is_empty() {
-            return Err(EngineError::State(format!("{} has no shapes AniCraft can import yet. {}", path.display(), drawing.report.summary())));
+            return Err(EngineError::State(format!("{} has no shapes AnimateStrike can import yet. {}", path.display(), drawing.report.summary())));
         }
         let summary = drawing.report.summary();
         let (w, h, rpt) = (drawing.width, drawing.height, drawing.report);
@@ -672,7 +672,7 @@ pub(crate) fn read_svg(path: &std::path::Path) -> Result<anicraft_svg::SvgImport
     }
     let drawing = anicraft_svg::import(&crate::vfs::read(path)?).map_err(|e| EngineError::Format(format!("{}: {e}", path.display())))?;
     if drawing.is_empty() {
-        return Err(EngineError::State(format!("{} has no shapes AniCraft can import yet. {}", path.display(), drawing.report.summary())));
+        return Err(EngineError::State(format!("{} has no shapes AnimateStrike can import yet. {}", path.display(), drawing.report.summary())));
     }
     Ok(drawing)
 }
@@ -943,7 +943,7 @@ fn export_video(s: &mut Session, p: &Value) -> Result<Value> {
         .stderr(std::process::Stdio::piped());
     let mut child = crate::video::spawn(&mut command).map_err(|e| {
         EngineError::State(format!(
-            "AniCraft makes video with ffmpeg, which could not be started ({e}). Install it from ffmpeg.org, or point ANICRAFT_FFMPEG at it."
+            "AnimateStrike makes video with ffmpeg, which could not be started ({e}). Install it from ffmpeg.org, or point ANICRAFT_FFMPEG at it."
         ))
     })?;
     // Read ffmpeg's messages as they come, so a full pipe never stalls it.

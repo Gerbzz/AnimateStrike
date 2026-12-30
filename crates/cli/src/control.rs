@@ -594,7 +594,7 @@ impl Bridge {
         if v.get("ok").and_then(Value::as_bool) == Some(true) {
             return Ok(v.get("result").cloned().unwrap_or(Value::Null));
         }
-        let error = v.get("error").and_then(Value::as_str).unwrap_or("AniCraft refused the request").to_string();
+        let error = v.get("error").and_then(Value::as_str).unwrap_or("AnimateStrike refused the request").to_string();
         if v.get("id").is_some_and(Value::is_null) || error.starts_with("missing token") || error.starts_with("wrong token") {
             // The app closes the connection after these (an old token: AniCraft was restarted
             // and control.json has the new one by the next call).
@@ -610,7 +610,7 @@ impl Bridge {
             let hello = self.round_trip(token, "hello", json!({}))?;
             if hello.get("protocol").and_then(Value::as_u64).unwrap_or(0) < 2 {
                 self.conn = None;
-                return Err(BridgeError::NotRunning("The AniCraft window that is open is an older version, which can't keep an assistant inside its automation roots. Update AniCraft (Help > Check for Updates), start it again, then try again.".into()));
+                return Err(BridgeError::NotRunning("The AnimateStrike window that is open is an older version, which can't keep an assistant inside its automation roots. Update AnimateStrike to a newer release, start it again, then try again.".into()));
             }
             if let Some(c) = self.conn.as_mut() {
                 c.applies_roots = true;
@@ -636,7 +636,7 @@ impl Bridge {
 }
 
 /// The bridge's instructions: the same tools, acting on the person's open window.
-pub const BRIDGE_INSTRUCTIONS: &str = "AniCraft is a 2D animation studio, and these tools act on the AniCraft window the person \
+pub const BRIDGE_INSTRUCTIONS: &str = "AnimateStrike is a 2D animation studio, and these tools act on the AnimateStrike window the person \
 has open: every edit appears there immediately and can be undone with Ctrl+Z (or edit.undo). Every edit is a command: call \
 anicraft_commands to find one (filter by words such as 'tween' or 'export'), then anicraft_run with its id and params, or \
 anicraft_run_script for several in order. Frames in params are 0-based. Commands act on the current scene, layer, frame and \

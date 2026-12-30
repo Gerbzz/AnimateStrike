@@ -456,7 +456,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
 
 /// Search, sort, and the panel's menu.
 fn toolbar(app: &mut App, ui: &mut egui::Ui) {
-    let search = ui.add(egui::TextEdit::singleline(&mut app.library.filter).hint_text(tr!("Search")).desired_width(ui.available_width()));
+    let search = ui.add(egui::TextEdit::singleline(&mut app.library.filter).hint_text(tr!("Search")).desired_width((ui.available_width() - 4.0).max(crate::theme::MIN_FIELD)));
     search.set_name(tr!("Search the Library"));
     ui.horizontal_wrapped(|ui| {
         ui.label(text(Type::Label, tr!("Sort")));
@@ -528,7 +528,7 @@ fn list_ui(app: &mut App, ui: &mut egui::Ui, list: &[Row], unused: &HashSet<Libr
                 p.rect_filled(r, T.rc(), if selected { T.accent_dim } else { T.hover });
             }
             if selected {
-                crate::theme::accent_bar(p, Rect::from_min_size(r.left_top(), vec2(3.0, r.height())));
+                p.rect_stroke(r, T.rc(), Stroke::new(1.0, T.accent), StrokeKind::Inside);
             }
             let indent = 6.0 + row.depth as f32 * 14.0;
             let chevron = Rect::from_center_size(pos2(r.left() + indent + 6.0, r.center().y), vec2(12.0, 12.0));

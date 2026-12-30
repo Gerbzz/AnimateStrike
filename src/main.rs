@@ -470,13 +470,13 @@ fn refusal_dialog(flavor: build_flavor::BuildFlavor, desktop_session: bool, maco
 /// show it on. macOS gets the console line only (`refusal_dialog`).
 #[cfg(not(target_arch = "wasm32"))]
 fn report_launch_profile_error(error: &str) {
-    eprintln!("AniCraft launch profile: {error}");
+    eprintln!("AnimateStrike launch profile: {error}");
     let desktop_session = cfg!(windows)
         || cfg!(target_os = "macos")
         || (cfg!(target_os = "linux") && ["DISPLAY", "WAYLAND_DISPLAY"].into_iter().any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty())));
     if refusal_dialog(build_flavor::COMPILED, desktop_session, cfg!(target_os = "macos")) {
         if let Err(error) = initialize_nightly_process_identity() {
-            eprintln!("AniCraft launch profile: {error}");
+            eprintln!("AnimateStrike launch profile: {error}");
             return;
         }
         let _ = rfd::MessageDialog::new()
@@ -543,13 +543,13 @@ fn main() -> eframe::Result {
     // Wait before even probing the launch profile: the original still owns its profile,
     // logs and recovery copies. Check the individual locks once the profile is known.
     let failed_backend = startup::wait_for_failed_window().map_err(|error| {
-        eprintln!("AniCraft could not start graphics recovery: {error}"); // i18n-exempt: console diagnostic
+        eprintln!("AnimateStrike could not start graphics recovery: {error}"); // i18n-exempt: console diagnostic
         eframe::Error::AppCreation(error.into())
     })?;
     let Some(arguments) = prepare_launch() else { return Ok(()) };
     if failed_backend.is_some() {
         startup::wait_for_recovery_copies(startup::HANDOFF_TIMEOUT).map_err(|error| {
-            eprintln!("AniCraft could not resume graphics recovery: {error}"); // i18n-exempt: console diagnostic
+            eprintln!("AnimateStrike could not resume graphics recovery: {error}"); // i18n-exempt: console diagnostic
             eframe::Error::AppCreation(error.into())
         })?;
     }
@@ -575,11 +575,11 @@ fn main() -> eframe::Result {
                 words.push(word);
             }
             // After `--` every word is a file: one that is not Unicode is said and skipped.
-            Err(what) if after_delimiter => eprintln!("AniCraft could not read a file name on the command line: {what:?}"), // i18n-exempt: a console message
+            Err(what) if after_delimiter => eprintln!("AnimateStrike could not read a file name on the command line: {what:?}"), // i18n-exempt: a console message
             // Before it the word could be an option or its value: dropping it would hand the next
             // word to the wrong option (a file name read as `--screenshot`'s output, say).
             Err(what) => {
-                eprintln!("AniCraft cannot read an option or its value that is not Unicode: {what:?}"); // i18n-exempt: a console message
+                eprintln!("AnimateStrike cannot read an option or its value that is not Unicode: {what:?}"); // i18n-exempt: a console message
                 std::process::exit(2);
             }
         }
@@ -605,7 +605,7 @@ fn main() -> eframe::Result {
             // used, 1 with the reason when it is refused.
             match theme_file::read(&file) {
                 Ok(t) => {
-                    println!("{}: a theme AniCraft can use (base: {})", file.display(), theme_file::base_name(t.base)); // i18n-exempt: a console message
+                    println!("{}: a theme AnimateStrike can use (base: {})", file.display(), theme_file::base_name(t.base)); // i18n-exempt: a console message
                     for n in &t.notes {
                         println!("  low contrast, not refused: {} is {:.2}:1 (3:1 or more reads better)", n.pair, n.ratio); // i18n-exempt: a console message
                     }

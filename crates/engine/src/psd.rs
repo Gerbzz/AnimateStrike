@@ -112,7 +112,7 @@ fn import_with_budget(s: &mut Session, path: &std::path::Path, bytes: &[u8], bud
     }
 
     if layers.is_empty() {
-        return Err(EngineError::State(format!("{} has no layers AniCraft can import.", path.display())));
+        return Err(EngineError::State(format!("{} has no layers AnimateStrike can import.", path.display())));
     }
 
     let last_bitmap = collector.bitmaps.last().map(|b| b.id.0);

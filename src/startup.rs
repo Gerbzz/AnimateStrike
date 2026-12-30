@@ -380,7 +380,7 @@ fn bounded_wait(timeout: std::time::Duration, wait: impl FnOnce() -> std::io::Re
             std::sync::mpsc::RecvTimeoutError::Timeout => std::io::ErrorKind::TimedOut,
             std::sync::mpsc::RecvTimeoutError::Disconnected => std::io::ErrorKind::BrokenPipe,
         };
-        std::io::Error::new(kind, format!("graphics recovery handoff: {error}. Reopen AniCraft to recover your work.")) // i18n-exempt: startup diagnostic
+        std::io::Error::new(kind, format!("graphics recovery handoff: {error}. Reopen AnimateStrike to recover your work.")) // i18n-exempt: startup diagnostic
     })?
 }
 

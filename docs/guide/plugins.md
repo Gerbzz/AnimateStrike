@@ -201,7 +201,7 @@ Plug-ins can be written in any language that compiles to WebAssembly. The AniCra
 has a small Rust kit and four complete sample plug-ins: Star Field (a generator), Jitter
 Selection (a selection effect), Plain Text Frames (an export format) and Stepped Eases (eases). The plug-in interface, the manifest that describes a plug-in's
 settings, the exact limits and the frame-script requests are documented in
-[the plug-in API on GitHub](https://github.com/storytold/AniCraft/blob/main/docs/plugins.md).
+[the plug-in API on GitHub](https://github.com/Gerbzz/AnimateStrike/blob/main/docs/plugins.md).
 
 You can test a plug-in without installing it: point AniCraft at a folder of `.wasm` files with
 the `ANICRAFT_PLUGINS` environment variable, then use **Commands › Reload Plug-ins** after each

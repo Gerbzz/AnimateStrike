@@ -235,14 +235,14 @@ fn chrome(pages: &[Page], root: &str, title: &str, current: Option<usize>, main:
     };
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{t} · AniCraft User Guide</title>\n<link rel=\"stylesheet\" href=\"{root}{STYLESHEET}\">\n{index}</head>\n<body data-page=\"{page}\">\n\
+         <title>{t} · AnimateStrike User Guide</title>\n<link rel=\"stylesheet\" href=\"{root}{STYLESHEET}\">\n{index}</head>\n<body data-page=\"{page}\">\n\
          <a class=\"skip\" href=\"#content\">Skip to the chapter</a>\n\
-         <header class=\"top\"><a href=\"{root}index.html\">AniCraft User Guide</a> <span class=\"version\">{VERSION}</span>\
+         <header class=\"top\"><a href=\"{root}index.html\">AnimateStrike User Guide</a> <span class=\"version\">{VERSION}</span>\
          <form class=\"search\" role=\"search\" action=\"{root}{SEARCH_PAGE}\" method=\"get\"><label for=\"q\">Search</label> \
          <input id=\"q\" name=\"q\" type=\"search\" placeholder=\"Search the guide ( / )\" autocomplete=\"off\" spellcheck=\"false\"{field}></form></header>\n\
          <div class=\"layout\">\n<nav class=\"toc\" aria-label=\"Chapters\">\n<ol>\n{toc}</ol>\n</nav>\n\
          <main id=\"content\">\n{main}</main>\n</div>\n\
-         <footer>AniCraft {VERSION} · MIT OR Apache-2.0 · AniCraft is not affiliated with or endorsed by Adobe.</footer>\n\
+         <footer>AnimateStrike {VERSION} · MIT OR Apache-2.0 · AnimateStrike is not affiliated with or endorsed by Adobe.</footer>\n\
          <script src=\"{root}{SEARCH_SCRIPT}\"></script>\n</body>\n</html>\n",
         t = escape(title),
     )
@@ -281,7 +281,7 @@ pub fn redirect_page(target: &str) -> String {
     let t = escape(target);
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\" content=\"0; url={t}\">\n\
-         <title>AniCraft User Guide</title>\n</head>\n<body>\n<p><a href=\"{t}\">Open the AniCraft User Guide</a></p>\n</body>\n</html>\n"
+         <title>AnimateStrike User Guide</title>\n</head>\n<body>\n<p><a href=\"{t}\">Open the AnimateStrike User Guide</a></p>\n</body>\n</html>\n"
     )
 }
 

@@ -149,8 +149,8 @@ fn grid_window(app: &mut App, ctx: &egui::Context) {
                 crate::theme::checkbox(ui, &mut d.snap, tr!("Snap to grid"));
             });
         });
-        form_row(ui, FORM_LABEL_DIALOG, tr!("Spacing ↔"), |ui| spacing_field(ui, &mut d.spacing_x, tr!("Horizontal spacing")));
-        form_row(ui, FORM_LABEL_DIALOG, tr!("Spacing ↕"), |ui| spacing_field(ui, &mut d.spacing_y, tr!("Vertical spacing")));
+        form_row(ui, FORM_LABEL_DIALOG, tr!("Horizontal spacing"), |ui| spacing_field(ui, &mut d.spacing_x, tr!("Horizontal spacing")));
+        form_row(ui, FORM_LABEL_DIALOG, tr!("Vertical spacing"), |ui| spacing_field(ui, &mut d.spacing_y, tr!("Vertical spacing")));
         form_row(ui, FORM_LABEL_DIALOG, tr!("Snap accuracy"), |ui| accuracy_combo(ui, "grid_accuracy", &mut d.accuracy, &Accuracy::ALL));
         (ok, cancel) = buttons(ui);
     });

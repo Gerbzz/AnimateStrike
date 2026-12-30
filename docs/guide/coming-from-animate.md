@@ -157,7 +157,7 @@ Press **J** for Object Drawing to draw shapes that stay separate. Scripts and th
 draw objects unless told otherwise.
 
 This behaviour was rebuilt to match Animate closely, and the remaining differences are tracked in
-issue 42 on [GitHub issues](https://github.com/storytold/AniCraft/issues). Variable-width
+issue 42 on [GitHub issues](https://github.com/Gerbzz/AnimateStrike/issues). Variable-width
 strokes merge too: a piece cut from one keeps the widths it had there.
 
 ### Classic, motion and shape tweens
@@ -229,4 +229,4 @@ Besides the tools and keys above, these are still to come:
 * SWF, AIR and other runtime targets.
 
 The project's roadmap on GitHub keeps an honest, up-to-date list. If something you rely on is
-missing, tell us on [GitHub issues](https://github.com/storytold/AniCraft/issues).
+missing, tell us on [GitHub issues](https://github.com/Gerbzz/AnimateStrike/issues).

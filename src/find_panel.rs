@@ -477,7 +477,7 @@ fn results_list(app: &mut App, ui: &mut egui::Ui, list: &[Hit]) {
                 p.rect_filled(r, T.rc(), if on { T.accent_dim } else { T.hover });
             }
             if on {
-                crate::theme::accent_bar(p, Rect::from_min_size(r.left_top(), vec2(3.0, r.height())));
+                p.rect_stroke(r, T.rc(), egui::Stroke::new(1.0, T.accent), egui::StrokeKind::Inside);
             }
             // What was found (the text around a match), then where.
             let what = match kind {
