@@ -352,7 +352,7 @@ impl Output for Device {
             cpal::SampleFormat::I16 => build::<i16>(&device, config, shared, failed, base),
             cpal::SampleFormat::U16 => build::<u16>(&device, config, shared, failed, base),
             cpal::SampleFormat::I32 => build::<i32>(&device, config, shared, failed, base),
-            other => return Err(tr!("the sound device wants {format} samples, which AniCraft doesn't write yet", format = format!("{other:?}"))),
+            other => return Err(tr!("the sound device wants {format} samples, which AnimateStrike doesn't write yet", format = format!("{other:?}"))),
         }
         .map_err(|e| tr!("could not start sound ({error})", error = e))?;
         stream.play().map_err(|e| tr!("could not start sound ({error})", error = e))?;
@@ -361,7 +361,7 @@ impl Output for Device {
 
     #[cfg(not(sound_output))]
     fn open(&mut self, _: &Arc<Mutex<Shared>>, _: &Arc<AtomicBool>) -> Result<(Box<dyn Any>, u32), String> {
-        Err(if cfg!(target_arch = "wasm32") { tr!("the web version of AniCraft has no sound output yet").into() } else { tr!("this build of AniCraft has no sound output").into() })
+        Err(if cfg!(target_arch = "wasm32") { tr!("the web version of AnimateStrike has no sound output yet").into() } else { tr!("this build of AnimateStrike has no sound output").into() })
     }
 
     fn now(&self) -> f64 {

@@ -373,7 +373,7 @@ fn note_left_out(app: &mut App) {
     }
     let cut = app.s.display_list().left_out;
     if cut && !app.left_out_said {
-        app.status_err(tr!("Some artwork on this frame is left out: it holds more than AniCraft draws at once. Nothing is lost. Look for symbols nested many times over."));
+        app.status_err(tr!("Some artwork on this frame is left out: it holds more than AnimateStrike draws at once. Nothing is lost. Look for symbols nested many times over."));
     }
     app.left_out_said = cut;
 }
@@ -1978,10 +1978,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     }
 
-    // zoom badge
-    let badge = format!("{:.0}%", st_zoom * ppp * 100.0);
-    painter.text(canvas.right_bottom() + vec2(-10.0, -8.0), egui::Align2::RIGHT_BOTTOM, badge, crate::theme::font(crate::theme::Type::Data), T.text_dim);
-    // Last, so the focus ring is drawn over the artwork.
+    // Last, so the focus ring is drawn over the artwork. (Zoom lives in the top-right edit bar.)
     let selected = app.s.selection.len();
     let on = app.s.selected_layers().len();
     let (tool, frame) = (crate::i18n::t(app.tool.label()), app.s.frame + 1);

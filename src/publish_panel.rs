@@ -279,8 +279,10 @@ fn settings_window(app: &mut App, ctx: &egui::Context) {
         return;
     }
     let mut open = true;
+    let id = egui::Id::unique("publish_settings");
+    crate::windows::scrim(ctx, id);
     let at = ctx.content_rect().center() - egui::vec2(330.0, 260.0);
-    let shown = crate::windows::new(ctx, tr!("Publish Settings")).id(egui::Id::unique("publish_settings")).open(&mut open).default_pos(at).default_width(660.0).resizable(true).collapsible(false).show(ctx, |ui| settings(app, ui));
+    let shown = crate::windows::new(ctx, tr!("Publish Settings")).id(id).open(&mut open).default_pos(at).default_width(660.0).resizable(true).collapsible(false).show(ctx, |ui| settings(app, ui));
     crate::a11y::name_title_bar(&shown, tr!("Publish Settings"));
     if !open {
         app.publish.open = false;
@@ -492,7 +494,7 @@ fn options(app: &mut App, ui: &mut egui::Ui, f: PublishFormat) {
             range_row(app, ui, f, p.video.range);
             scale_row(app, ui, f, p.video.scale);
             check(app, ui, f, "audio", p.video.audio, tr!("Include sound"), tr!("The movie's sounds: Opus in WebM, AAC in MP4"));
-            form_note(ui, FORM_LABEL_DIALOG, text(Type::Caption, tr!("End the name in .webm (VP9) or .mp4 (H.264). AniCraft uses the ffmpeg on this computer.")));
+            form_note(ui, FORM_LABEL_DIALOG, text(Type::Caption, tr!("End the name in .webm (VP9) or .mp4 (H.264). AnimateStrike uses the ffmpeg on this computer.")));
         }
         PublishFormat::Lottie => {
             range_row(app, ui, f, p.lottie.range);

@@ -689,7 +689,11 @@ fn band_header(ui: &mut egui::Ui, side: Side, g: &Group, rect: Rect, first_group
     p.rect_filled(rect, theme::SQUARE, T.panel_alt);
     p.line_segment([rect.left_top(), rect.right_top()], Stroke::new(1.0, T.border));
     p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, T.border));
-    crate::theme::accent_bar(&p, Rect::from_min_size(rect.left_top() + vec2(0.0, 1.0), vec2(3.0, rect.height() - 1.0)));
+    // Accent indicator ONLY on the single dock panel group that currently holds focus —
+    // never stacked repetitive bars on every unfocused dock band.
+    if crate::a11y::focused_region(ui.ctx()) == Some(region(shown)) {
+        crate::theme::accent_bar(&p, Rect::from_min_size(rect.left_top(), vec2(rect.width(), 2.0)));
+    }
     // Fold: the group keeps only its header, giving the others its room.
     let chevron = Rect::from_center_size(pos2(rect.left() + 17.0, rect.center().y), vec2(22.0, 22.0));
     let resp = ui.interact(chevron, Id::unique(("dock_fold", shown.id())), Sense::click());
@@ -1202,7 +1206,7 @@ fn flyout(app: &mut App, ctx: &egui::Context, auto: (f32, f32), layout: &Layout,
         ui.painter().rect_stroke(rect, theme::SQUARE, Stroke::new(1.0, T.border), StrokeKind::Inside);
         let header = Rect::from_min_size(rect.min, vec2(rect.width(), BAND_H));
         ui.painter().rect_filled(header, theme::SQUARE, T.panel_alt);
-        crate::theme::accent_bar(ui.painter(), Rect::from_min_size(header.left_top(), vec2(3.0, header.height())));
+        crate::theme::accent_bar(ui.painter(), Rect::from_min_size(header.left_top(), vec2(header.width(), 2.0)));
         let title = crate::i18n::t(p.label());
         let galley = ui.painter().layout_no_wrap(title.to_string(), font(Type::Heading), theme::color(Type::Heading));
         let tr = Rect::from_min_max(header.min + vec2(12.0, 0.0), pos2(header.right() - 2.0 * MENU_W - 6.0, header.bottom()));

@@ -149,7 +149,10 @@ fn every_dot_is_a_named_button_and_its_menu_picks_the_parent_without_a_pointer()
     let hand = named(&nodes, "Parent of Hand: none").map(|n| n.0).expect("the dot");
     frame(&ctx, &mut app, vec![request(hand, Action::Click)]);
     let nodes = settle(&ctx, &mut app);
-    assert!(named(&nodes, "✔ No Parent").is_some(), "the menu is open, No Parent ticked");
+    assert!(
+        named(&nodes, "No Parent").is_some_and(|(_, n)| n.toggled() == Some(egui::accesskit::Toggled::True)),
+        "the menu is open, No Parent ticked"
+    );
     let pick = named(&nodes, "Forearm").map(|n| n.0).expect("the forearm is offered");
     frame(&ctx, &mut app, vec![request(pick, Action::Click)]);
     let nodes = settle(&ctx, &mut app);

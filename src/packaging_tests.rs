@@ -30,22 +30,33 @@ fn desktop_value(entry: &str, key: &str) -> Option<String> {
     entry.lines().find_map(|l| l.strip_prefix(&format!("{key}=")).map(str::to_string))
 }
 
+fn env_pkg_id() -> String {
+    read("packaging/env.sh")
+        .lines()
+        .find_map(|l| l.strip_prefix("export APP_ID="))
+        .expect("packaging/env.sh exports APP_ID")
+        .trim()
+        .to_string()
+}
+
 #[test]
 fn one_app_id_everywhere() {
-    let linux = format!("packaging/linux/{APP_ID}");
+    assert_eq!(APP_ID, crate::brand::APP_ID, "platform APP_ID must match AnimateStrike brand identity");
+    let pkg_id = env_pkg_id();
+    let linux = format!("packaging/linux/{pkg_id}");
     let desktop = read(&format!("{linux}.desktop"));
-    assert_eq!(desktop_value(&desktop, "StartupWMClass").as_deref(), Some(APP_ID), "the window's app id must match the desktop entry");
-    assert_eq!(desktop_value(&desktop, "Icon").as_deref(), Some(APP_ID));
+    assert_eq!(desktop_value(&desktop, "StartupWMClass").as_deref(), Some(pkg_id.as_str()), "the window's app id must match the desktop entry");
+    assert_eq!(desktop_value(&desktop, "Icon").as_deref(), Some(pkg_id.as_str()));
     let metainfo = read(&format!("{linux}.metainfo.xml.in"));
-    assert!(metainfo.contains(&format!("<id>{APP_ID}</id>")));
-    assert!(metainfo.contains(&format!("<launchable type=\"desktop-id\">{APP_ID}.desktop</launchable>")));
-    assert!(read(&format!("{linux}.mime.xml")).contains(&format!("<icon name=\"{APP_ID}\"/>")));
-    for manifest in [format!("packaging/linux/flatpak/{APP_ID}.yml"), format!("packaging/linux/flatpak/{APP_ID}.bundle.yml")] {
-        assert!(read(&manifest).lines().any(|l| l == format!("id: {APP_ID}")), "{manifest}");
+    assert!(metainfo.contains(&format!("<id>{pkg_id}</id>")));
+    assert!(metainfo.contains(&format!("<launchable type=\"desktop-id\">{pkg_id}.desktop</launchable>")));
+    assert!(read(&format!("{linux}.mime.xml")).contains(&format!("<icon name=\"{pkg_id}\"/>")));
+    for manifest in [format!("packaging/linux/flatpak/{pkg_id}.yml"), format!("packaging/linux/flatpak/{pkg_id}.bundle.yml")] {
+        assert!(read(&manifest).lines().any(|l| l == format!("id: {pkg_id}")), "{manifest}");
     }
-    assert!(read("packaging/env.sh").contains(&format!("export APP_ID={APP_ID}\n")));
+    assert!(read("packaging/env.sh").contains(&format!("export APP_ID={pkg_id}\n")));
     let plist = read("packaging/macos/Info.plist.in");
-    assert_eq!(plist_string(&plist, "CFBundleIdentifier").as_deref(), Some(APP_ID));
+    assert_eq!(plist_string(&plist, "CFBundleIdentifier").as_deref(), Some(pkg_id.as_str()));
     assert!(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/branding/AnimateStrike.png").is_file());
 }
 
@@ -53,10 +64,11 @@ fn one_app_id_everywhere() {
 fn every_openable_document_type_is_registered() {
     let (_, extensions) = filters("file.open");
     assert!(extensions.contains(&"anicraft"));
+    let pkg_id = env_pkg_id();
     let wxs = read("packaging/windows/anicraft.wxs");
     let plist = read("packaging/macos/Info.plist.in");
-    let mime = read(&format!("packaging/linux/{APP_ID}.mime.xml"));
-    let desktop_types = desktop_value(&read(&format!("packaging/linux/{APP_ID}.desktop")), "MimeType").unwrap_or_default();
+    let mime = read(&format!("packaging/linux/{pkg_id}.mime.xml"));
+    let desktop_types = desktop_value(&read(&format!("packaging/linux/{pkg_id}.desktop")), "MimeType").unwrap_or_default();
     for ext in extensions.iter().filter(|e| !OPENED_NOT_CLAIMED.contains(e)) {
         assert!(wxs.contains(&format!("SupportedTypes\" Name=\".{ext}\"")), "Windows: .{ext} is not in Open with");
         assert!(plist.contains(&format!("<array><string>{ext}</string></array>")), "macOS: .{ext} has no type declaration");

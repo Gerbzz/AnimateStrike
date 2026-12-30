@@ -323,7 +323,7 @@ pub fn tick(app: &mut App, ctx: &egui::Context) {
             }
             Outcome::Failed { error, .. } => {
                 if !app.recovery.doc.failed {
-                    app.status_err(tr!("Autosave failed: {error}. Save your work to be safe; AniCraft will keep trying.", error = error));
+                    app.status_err(tr!("Autosave failed: {error}. Save your work to be safe; AnimateStrike will keep trying.", error = error));
                 }
                 app.recovery.doc.failed = true;
                 app.recovery.doc.written = None;
@@ -441,8 +441,8 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         .show(ctx, |ui| {
             ui.set_width(520.0);
             let lead = trn!(
-                "AniCraft didn't close properly last time. This document had changes that weren't saved:",
-                "AniCraft didn't close properly last time. These documents had changes that weren't saved:",
+                "AnimateStrike didn't close properly last time. This document had changes that weren't saved:",
+                "AnimateStrike didn't close properly last time. These documents had changes that weren't saved:",
                 n
             );
             ui.label(text(Type::Body, lead).color(T.text_dim));

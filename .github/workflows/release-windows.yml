@@ -49,9 +49,12 @@ jobs:
           cargo build --release --locked -p anicraft -p anicraft-cli --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit code $LASTEXITCODE" }
 
-      - name: Verify PE headers and CLI smoke test
+      - name: Verify PE headers, embedded fonts, and CLI/GUI smoke tests
         run: |
           $binDir = 'target\x86_64-pc-windows-msvc\release'
+          foreach ($font in @('assets\fonts\Inter-Regular.ttf', 'assets\fonts\JetBrainsMono-Regular.ttf')) {
+            if (-not (Test-Path -LiteralPath $font)) { throw "Missing vendored font: $font" }
+          }
           function Get-PeHeader([string] $Path) {
             $bytes = [System.IO.File]::ReadAllBytes($Path)
             $pe = [BitConverter]::ToInt32($bytes, 0x3C)
@@ -70,6 +73,8 @@ jobs:
           }
           & (Join-Path $binDir 'anicraft-cli.exe') --version
           if ($LASTEXITCODE -ne 0) { throw "anicraft-cli --version failed" }
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\e2e-smoke.ps1 -BinDir $binDir -SkipBuild -SkipTests
+          if ($LASTEXITCODE -ne 0) { throw "e2e-smoke.ps1 failed" }
 
       - name: Stage portable bundle
         run: |

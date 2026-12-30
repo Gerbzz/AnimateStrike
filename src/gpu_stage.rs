@@ -309,7 +309,7 @@ impl GpuStage {
 /// The status bar's words for a notice.
 pub fn notice_text(n: &Notice) -> String {
     match n {
-        Notice::Stopped { retry_in: Some(s) } => tr!("The graphics card stopped drawing the stage, so the CPU draws it now; AniCraft tries the graphics card again in {seconds} s.", seconds = s.round() as u32),
+        Notice::Stopped { retry_in: Some(s) } => tr!("The graphics card stopped drawing the stage, so the CPU draws it now; AnimateStrike tries the graphics card again in {seconds} s.", seconds = s.round() as u32),
         Notice::Stopped { retry_in: None } => tr!("The graphics card stopped drawing the stage, so the CPU draws it for the rest of this session.").into(),
         Notice::Back => tr!("The graphics card draws the stage again.").into(),
     }

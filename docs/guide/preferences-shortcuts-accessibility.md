@@ -72,7 +72,7 @@ A theme only needs the colours it changes. This one is complete:
     "border": "#44333f",
     "text": "#f2e9ee",
     "text_dim": "#c2b1bb",
-    "text_faint": "#a8959f",
+    "text_faint": "#bcb0b6",
     "icon": "#c9b6c0",
     "icon_accent": "#d6336c59",
     "accent": "#d6336c",

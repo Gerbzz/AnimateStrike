@@ -97,7 +97,7 @@ pub struct Plan {
 /// Why a file can't go there, in the interface language.
 fn refusal(kind: DropKind, start: bool) -> String {
     match kind {
-        DropKind::Unsupported => tr!("AniCraft opens .anicraft, .fla and .xfl documents and Lottie animations, and imports SVG drawings, PNG, JPEG, BMP, WebP and GIF images, and WAV, Ogg and MP3 sounds").into(),
+        DropKind::Unsupported => tr!("AnimateStrike opens .anicraft, .fla and .xfl documents and Lottie animations, and imports SVG drawings, PNG, JPEG, BMP, WebP and GIF images, and WAV, Ogg and MP3 sounds").into(),
         _ if start => tr!("Open or create a document first, then drop drawings, images and sounds on its stage").into(),
         _ => tr!("Drop drawings, images and sounds on the stage or a layer's frame to place them, or on the Library to add them").into(),
     }
@@ -110,7 +110,7 @@ pub fn plan(files: &[PathBuf], spot: Spot) -> Plan {
     if let Some(doc) = files.iter().find(|f| kind_of(f) == DropKind::Document) {
         out.open = Some(doc.clone());
         for f in files.iter().filter(|f| *f != doc) {
-            out.left_out.push((f.clone(), tr!("AniCraft opens one document at a time; drop the others on their own").into()));
+            out.left_out.push((f.clone(), tr!("AnimateStrike opens one document at a time; drop the others on their own").into()));
         }
         return out;
     }

@@ -209,9 +209,11 @@ fn dialog(app: &mut App, ctx: &egui::Context) {
     let mut changed = false;
     let (mut ok, mut cancel) = (false, false);
     let id = egui::Id::unique("plugin_dialog");
-    // Beside the stage, with no dimming, so the preview stays in view.
+    // Beside the stage with no dimming so the live preview stays clear, framed with a crisp
+    // elevated border so the modal never floats invisibly over bright stage artwork.
     let area = egui::Modal::default_area(id).anchor(egui::Align2::RIGHT_TOP, [-10.0, 96.0]);
-    egui::Modal::new(id).area(area).backdrop_color(egui::Color32::TRANSPARENT).show(ctx, |ui| {
+    let frame = egui::Frame::window(&ctx.global_style()).fill(T.panel_alt).stroke(egui::Stroke::new(1.5, T.control_edge));
+    egui::Modal::new(id).area(area).frame(frame).backdrop_color(egui::Color32::TRANSPARENT).show(ctx, |ui| {
         ui.set_width(340.0);
         ui.label(text(Type::Title, m.name.clone()));
         let by = [m.author.as_str(), m.version.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · ");
@@ -356,7 +358,7 @@ fn manager(app: &mut App, ctx: &egui::Context) {
                 action = Some(("show", f.display().to_string()));
             }
         });
-        ui.label(text(Type::Caption, tr!("Plug-ins run sandboxed: they can change the open document through AniCraft's commands, never your files. An export format only reads the frames; AniCraft writes its file.")));
+        ui.label(text(Type::Caption, tr!("Plug-ins run sandboxed: they can change the open document through AnimateStrike's commands, never your files. An export format only reads the frames; AnimateStrike writes its file.")));
     });
     a11y::name_title_bar(&shown, title);
     app.show_plugins = open;

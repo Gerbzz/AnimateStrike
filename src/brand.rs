@@ -5,10 +5,11 @@
 //! from the approved PWDS / AnimateStrike branding assets.
 
 /// Product display name shown in window titles, menus, About, and Start Screen.
-pub const APP_NAME: &str = "AnimateStrike";
+pub const APP_NAME: &str = "AnimateStrike"; // i18n-exempt: brand name
 
 /// Product display name for nightly builds, if ever built.
-pub const APP_NAME_NIGHTLY: &str = "AnimateStrike Nightly";
+#[allow(dead_code)]
+pub const APP_NAME_NIGHTLY: &str = "AnimateStrike Nightly"; // i18n-exempt: brand name
 
 /// Application identifier (Wayland app_id, X11 class, Windows AUMID, bundle ID).
 pub const APP_ID: &str = "com.pwds.animatestrike";
@@ -21,7 +22,7 @@ pub const APP_ID_NIGHTLY: &str = "com.pwds.animatestrike.nightly-v1";
 pub const APP_ID_NIGHTLY_PACKAGE: &str = "com.pwds.animatestrike.nightly";
 
 /// Directory name under `%APPDATA%` (Windows) and `~/Library/Application Support` (macOS).
-pub const DATA_DIR_NAME: &str = "AnimateStrike";
+pub const DATA_DIR_NAME: &str = "AnimateStrike"; // i18n-exempt: brand folder name
 
 /// Directory name under `$XDG_CONFIG_HOME` / `$XDG_CACHE_HOME` on Linux/BSD.
 pub const LINUX_DATA_DIR_NAME: &str = "animatestrike";

@@ -84,18 +84,52 @@ pub fn system_high_contrast() -> Option<bool> {
 }
 
 /// What the system says about how interfaces should look (ADR 0064, ADR 0077), for Preferences ›
-/// Appearance › Follow system. Each part is `None` where this system doesn't say.
+/// Appearance › Follow system and OS Reduce Motion. Each part is `None` where this system doesn't say.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SystemLook {
     /// More contrast asked for ([`system_high_contrast`]).
     pub high_contrast: Option<bool>,
     /// Dark mode on ([`system_dark_mode`]); `Some(false)`: light.
     pub dark: Option<bool>,
+    /// Reduce motion asked for ([`system_reduced_motion`]).
+    pub reduced_motion: Option<bool>,
 }
 
-/// Asks the system for both parts of its look. Can block for a moment: call it off the UI thread.
+/// Asks the system for its look and motion settings. Can block for a moment: call it off the UI thread.
 pub fn system_look() -> SystemLook {
-    SystemLook { high_contrast: system_high_contrast(), dark: system_dark_mode() }
+    SystemLook { high_contrast: system_high_contrast(), dark: system_dark_mode(), reduced_motion: system_reduced_motion() }
+}
+
+/// Whether the system asks for reduced UI motion: Windows' `MinAnimate` / Visual Effects,
+/// macOS' Reduce Motion, Linux's `enable-animations`, or the browser's `prefers-reduced-motion: reduce`.
+pub fn system_reduced_motion() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        if let Ok(key) = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(r"Control Panel\Desktop\WindowMetrics") // i18n-exempt: a registry path
+            && let Ok(val) = key.get_value::<String, _>("MinAnimate") // i18n-exempt: a registry value name
+        {
+            return Some(val.trim() == "0");
+        }
+        None
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("defaults").args(["read", "com.apple.universalaccess", "reduceMotion"]).output().ok()?; // i18n-exempt: a command line
+        Some(String::from_utf8_lossy(&out.stdout).trim() == "1")
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()?.match_media("(prefers-reduced-motion: reduce)").ok()??.matches().into() // i18n-exempt: a media query
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_arch = "wasm32")))]
+    {
+        let out = std::process::Command::new("gsettings").args(["get", "org.gnome.desktop.interface", "enable-animations"]).output().ok().filter(|o| o.status.success())?; // i18n-exempt: a command line
+        match String::from_utf8_lossy(&out.stdout).trim() {
+            "false" => Some(true),
+            "true" => Some(false),
+            _ => None,
+        }
+    }
 }
 
 /// Whether the system's apps are set to dark (ADR 0077): Windows' "default app mode"
@@ -1139,7 +1173,7 @@ pub fn filters(cmd: &str) -> (&'static str, &'static [&'static str]) {
         "swatch.export" => (tr_noop!("Swatch file"), &["json"]),
         "swatch.import" => (tr_noop!("Swatch file or GIMP palette"), &["json", "gpl"]),
         "data.import_table" => (tr_noop!("Data table (CSV, TSV or JSON)"), &["csv", "tsv", "tab", "txt", "json"]),
-        _ => (tr_noop!("AniCraft document"), &["anicraft"]),
+        _ => (tr_noop!("AnimateStrike document"), &["anicraft"]),
     }
 }
 
@@ -1461,7 +1495,7 @@ mod profile_tests {
         assert_eq!(identity(), LaunchIdentity::Stable);
         assert!(stable_services_allowed());
         assert_eq!(app_id(), APP_ID);
-        assert_eq!(name(), "AniCraft");
+        assert_eq!(name(), "AnimateStrike");
     }
 }
 

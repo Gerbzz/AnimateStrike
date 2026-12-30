@@ -96,6 +96,10 @@ fn discover() -> Option<PathBuf> {
         return Some(PathBuf::from(d));
     }
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR")?);
+    let vendored = manifest.join("assets").join("fonts");
+    if vendored.is_dir() {
+        return Some(vendored);
+    }
     let mut dir = manifest.parent().map(Path::to_path_buf);
     for _ in 0..4 {
         let Some(d) = dir else { break };

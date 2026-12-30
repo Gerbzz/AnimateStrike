@@ -257,7 +257,7 @@ fn handoff(why: &str, window: WindowRecovery) -> ! {
             std::process::exit(i32::from(failures != 0));
         }
         Err(error) => {
-            crate::startup::give_up(&tr!("The graphics device was lost and AniCraft could not restart: {error}", error = error));
+            crate::startup::give_up(&tr!("The graphics device was lost and AnimateStrike could not restart: {error}", error = error));
             std::process::exit(1);
         }
     }
@@ -550,7 +550,7 @@ pub fn tick(app: &mut crate::app::App, ctx: &egui::Context) {
         ctx.request_repaint_after(Duration::from_millis(500));
     }
     if news.error.is_some() && news.gone.is_none() && app.shot.is_none() && notice_due(ctx.input(|i| i.time)) {
-        app.status_err(tr!("The graphics driver reported a problem; AniCraft carried on and autosaved your work (the details are in anicraft.log)."));
+        app.status_err(tr!("The graphics driver reported a problem; AnimateStrike carried on and autosaved your work (the details are in anicraft.log)."));
     }
     let Some(why) = news.gone else { return };
     crate::startup::line(&format!("closing the window to open it again another way ({why})"));

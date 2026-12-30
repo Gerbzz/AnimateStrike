@@ -15,7 +15,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
+pub(crate) enum Mode {
     Linear,
     Grid,
     Radial,
@@ -292,7 +292,7 @@ impl State {
         self.active.as_ref().map(|active| active.mode)
     }
 
-    fn select_mode(&mut self, s: &mut Session, mode: Option<Mode>) {
+    pub(crate) fn select_mode(&mut self, s: &mut Session, mode: Option<Mode>) {
         self.check_draft(s);
         if mode == self.mode() {
             return;
@@ -397,7 +397,7 @@ impl State {
         Ok(())
     }
 
-    fn finish(&mut self, s: &mut Session, commit: bool) {
+    pub(crate) fn finish(&mut self, s: &mut Session, commit: bool) {
         if commit && self.error.is_some() {
             return;
         }
@@ -766,8 +766,19 @@ pub(crate) fn show_timeline_modal(app: &mut App, ctx: &egui::Context) {
             egui::vec2(ui.available_width(), target),
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
-                cancel = ui.add_sized([target, target], egui::Button::new(text(Type::Label, "×")))
-                    .named(tr!("Close")).on_hover_text(tr!("Close")).clicked();
+                let (close_rect, close_resp) = ui.allocate_exact_size(egui::vec2(target, target), egui::Sense::click());
+                let close_hot = close_resp.hovered() || close_resp.has_focus();
+                if close_hot {
+                    ui.painter().rect_filled(close_rect, crate::theme::T.rc(), crate::theme::T.hover);
+                }
+                crate::icons::paint(
+                    ui.painter(),
+                    egui::Rect::from_center_size(close_rect.center(), egui::vec2(14.0, 14.0)),
+                    crate::icons::Icon::Close,
+                    if close_hot { crate::theme::T.icon_hot } else { crate::theme::T.icon },
+                );
+                crate::a11y::focus_ring(ui, &close_resp);
+                cancel = close_resp.named(tr!("Close")).on_hover_text(tr!("Close")).clicked();
                 let title = tr!("Create Timeline Animation");
                 title_motion = ui.add_sized(
                     [ui.available_width(), target],
@@ -1265,7 +1276,6 @@ pub fn panel(app: &mut App, ui: &mut Ui) {
                     ui.selectable_value(&mut mode, Some(Mode::Grid), tr!("Grid"));
                     ui.selectable_value(&mut mode, Some(Mode::Radial), tr!("Radial"));
                 });
-                ui.add_enabled(false, egui::Button::selectable(false, tr!("Along Path")));
             })
             .response
             .named(tr!("Array type"));
@@ -4991,7 +5001,7 @@ mod tests {
         click(&ctx, &mut app, &combo(&idle, "None"));
         assert!(egui::Popup::is_any_open(&ctx), "the Array type dropdown opened");
         let choices = nodes(&ctx, &mut app);
-        assert!(named(&choices, "Along Path").is_disabled());
+        assert!(!choices.iter().any(|(_, n)| n.label() == Some("Along Path")), "no disabled unimplemented Along Path stub");
         let grid = named(&choices, "Grid");
         assert!(!grid.is_disabled());
         click(&ctx, &mut app, &grid);

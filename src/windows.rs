@@ -27,6 +27,15 @@ pub fn new(ctx: &egui::Context, title: impl Into<egui::WidgetText>) -> egui::Win
     egui::Window::new(title).constrain_to(work_area(ctx))
 }
 
+/// Paints a subtle darkened backdrop scrim over the work area below the menu bar so modal and
+/// focus dialogs lift cleanly off bright stage artwork. Uses `Order::Middle` before the dialog
+/// is drawn so the dialog itself sits cleanly on top while menus stay on `Order::Foreground`.
+pub fn scrim(ctx: &egui::Context, id: egui::Id) {
+    let area = work_area(ctx);
+    let layer = egui::LayerId::new(egui::Order::Middle, id.with("backdrop_scrim"));
+    ctx.layer_painter(layer).rect_filled(area, crate::theme::SQUARE, crate::theme::modal_backdrop());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

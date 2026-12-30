@@ -67,7 +67,7 @@ impl WindowBackend {
     /// The choice's name and what it is for, as Preferences lists it (English keys).
     pub fn describe(self) -> (&'static str, &'static str) {
         match self {
-            WindowBackend::Auto => (tr_noop!("Automatic"), tr_noop!("AniCraft tries the best way for this computer first, and the next one if a way doesn't work.")),
+            WindowBackend::Auto => (tr_noop!("Automatic"), tr_noop!("AnimateStrike tries the best way for this computer first, and the next one if a way doesn't work.")),
             WindowBackend::Vulkan => (tr_noop!("Vulkan"), tr_noop!("Try this if the window flickers or goes black with another choice.")),
             WindowBackend::Dx12 => (tr_noop!("DirectX 12"), tr_noop!("Windows' own graphics: try this if the window flickers or goes black with another choice.")),
             WindowBackend::Metal => (tr_noop!("Metal"), tr_noop!("The Mac's own graphics.")),
@@ -219,6 +219,12 @@ pub struct Prefs {
     /// The offer to add an AppImage to the applications menu was answered (ADR 0094): it is
     /// made once; Preferences › About adds or removes the entry any time.
     pub desktop_offered: bool,
+    /// Show developer render / cache / memory diagnostics in the status bar (`View › Performance Diagnostics`).
+    pub show_diagnostics: bool,
+    /// Reduce UI motion transitions: `None` follows the OS Reduce Motion setting, `Some(true)` forces
+    /// reduced motion on, `Some(false)` keeps standard subtle transitions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reduce_motion: Option<bool>,
     /// Persisted look fields held aside while `--theme` / `--scale` overrides them for this run.
     #[serde(skip)]
     pub(crate) run_only_look: RunOnlyLook,
@@ -300,6 +306,8 @@ impl Default for Prefs {
             sound_muted: false,
             audio_scrubbing: true,
             desktop_offered: false,
+            show_diagnostics: false,
+            reduce_motion: None,
             run_only_look: RunOnlyLook::default(),
         }
     }
@@ -543,7 +551,7 @@ mod tests {
     fn the_theme_follows_the_system_unless_one_was_chosen() {
         use crate::platform::SystemLook;
         use crate::theme::Palette;
-        let look = |high_contrast, dark| SystemLook { high_contrast, dark };
+        let look = |high_contrast, dark| SystemLook { high_contrast, dark, reduced_motion: None };
         // New installs, and files that kept the default: dark, but high contrast when the system
         // asks for more contrast; a light system doesn't turn the editor light (#266).
         for p in [Prefs::default(), Prefs::from_json(r#"{"theme": "Graphite"}"#)] {

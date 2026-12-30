@@ -578,13 +578,13 @@ pub(crate) fn parse(args: &[OsString]) -> Result<Cli, clap::Error> {
             if roots != (true, true) && (roots != (false, false) || !mcp.live()) {
                 return Err(usage_error(
                     "mcp",
-                    "mcp needs both --automation-read-root and --automation-write-root (they are required unless agents are on and mcp serves the open window: in AniCraft, Preferences › Agents › Let AI agents use this window; with the suite's AI-MCP flag, the ArtCraft Launcher's Settings › AI agents)",
+                    "mcp needs both --automation-read-root and --automation-write-root (they are required unless agents are on and mcp serves the open window: in AnimateStrike, Preferences › Agents › Let AI agents use this window)",
                 ));
             }
             if mcp.when_closed.is_some() && !mcp.live() {
                 return Err(usage_error(
                     "mcp",
-                    "--when-closed is for the open window: it takes no --headless, document, --sample or --plugins, and needs agents on (in AniCraft, Preferences › Agents › Let AI agents use this window; with the suite's AI-MCP flag, the ArtCraft Launcher's Settings › AI agents)",
+                    "--when-closed is for the open window: it takes no --headless, document, --sample or --plugins, and needs agents on (in AnimateStrike, Preferences › Agents › Let AI agents use this window)",
                 ));
             }
             if let Some(target) = &mcp.bridge {

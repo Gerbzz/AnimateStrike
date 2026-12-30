@@ -184,7 +184,7 @@ pub fn section(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) -> Rect {
                         act = Some(("file.new_from_template", json!({"path": t.path.display().to_string()})));
                     }
                     if let Some(f) = &folder
-                        && ui.small_button(tr!("Delete")).named(&tr!("Delete template {name}", name = t.name)).on_hover_text(tr!("Delete this template and its picture (asks first)")).clicked()
+                        && ui.add(egui::Button::new(tr!("Delete")).min_size(vec2(0.0, crate::theme::TARGET))).named(&tr!("Delete template {name}", name = t.name)).on_hover_text(tr!("Delete this template and its picture (asks first)")).clicked()
                     {
                         act = Some(("file.delete_template", json!({"folder": f.display().to_string(), "category": t.category, "name": t.name})));
                     }

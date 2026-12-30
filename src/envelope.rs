@@ -188,7 +188,7 @@ fn body(app: &mut App, ed: &mut EnvelopeEditor, ui: &mut egui::Ui, t: &Target) {
         if crate::timeline::icon_button(ui, tr!("Play the sound with this envelope"), None, Icon::Play).clicked() {
             preview(app, t);
         }
-        if ui.small_button(tr!("Stop")).on_hover_text(tr!("Stop the preview")).clicked() {
+        if ui.add(egui::Button::new(tr!("Stop")).min_size(vec2(0.0, crate::theme::TARGET))).on_hover_text(tr!("Stop the preview")).clicked() {
             app.sound.stop();
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -201,14 +201,14 @@ fn body(app: &mut App, ed: &mut EnvelopeEditor, ui: &mut egui::Ui, t: &Target) {
             ui.add_space(8.0);
             let total = total_seconds(t, &pts);
             let shown = ed.window.unwrap_or(total);
-            if ui.small_button(tr!("Fit")).on_hover_text(tr!("Show the whole sound")).named(tr!("Zoom to fit")).clicked() {
+            if ui.add(egui::Button::new(tr!("Fit")).min_size(vec2(0.0, crate::theme::TARGET))).on_hover_text(tr!("Show the whole sound")).named(tr!("Zoom to fit")).clicked() {
                 ed.window = None;
                 ed.from = 0.0;
             }
-            if ui.small_button("+").on_hover_text(tr!("Zoom in")).named(tr!("Zoom in")).clicked() {
+            if crate::timeline::icon_button(ui, tr!("Zoom in"), None, Icon::Plus).clicked() {
                 ed.window = Some((shown * 0.5).max(1.0 / f64::from(fps) / 4.0));
             }
-            if ui.small_button("−").on_hover_text(tr!("Zoom out")).named(tr!("Zoom out")).clicked() {
+            if crate::timeline::icon_button(ui, tr!("Zoom out"), None, Icon::Minus).clicked() {
                 let w = shown * 2.0;
                 ed.window = if w >= total { None } else { Some(w) };
             }

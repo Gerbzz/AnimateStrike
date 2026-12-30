@@ -892,7 +892,7 @@ mod tests {
     fn the_palette_follows_the_system_contrast_setting_in_the_same_frame() {
         use crate::platform::SystemLook;
         use crate::theme::Palette;
-        let look = |high_contrast, dark| SystemLook { high_contrast, dark };
+        let look = |high_contrast, dark| SystemLook { high_contrast, dark, reduced_motion: None };
         let (_, mut app, ctx) = tree(|_, _| {});
         app.set_system_look(&ctx, look(Some(true), Some(true)));
         let followed = crate::theme::palette();
@@ -937,7 +937,7 @@ mod tests {
             }
             assert_eq!((crate::theme::palette(), T.panel, ctx.theme() == egui::Theme::Dark), (palette, tokens.panel, tokens.dark));
         }
-        // The light look's controls carry their hairline; Graphite's stay flat.
+        // Both Dark and Light controls carry a crisp hairline border.
         app.set_prefs(&ctx, crate::prefs::Prefs { theme: Palette::Light, theme_follows_system: Some(false), ..app.prefs.clone() });
         assert_eq!(ctx.global_style().visuals.widgets.inactive.bg_stroke.color, LIGHT.border);
         crate::theme::apply_palette(&egui::Context::default(), Palette::Graphite);

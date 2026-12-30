@@ -133,64 +133,65 @@ pub struct Tokens {
 /// * **Round only where the thing is round**: keyframe dots, dials, onion-skin marks.
 pub const SQUARE: f32 = 0.0;
 
-/// The graphite look (ADR 0008), the default.
+/// The AnimateStrike studio dark palette (deep obsidian-slate chrome with Strike rose-crimson
+/// accent and harmonized timeline blocks), the default.
 pub const GRAPHITE: Tokens = Tokens {
-    chrome: Color32::from_rgb(0x13, 0x13, 0x16),
-    panel: Color32::from_rgb(0x1b, 0x1b, 0x1f),
-    panel_alt: Color32::from_rgb(0x22, 0x22, 0x27),
-    header: Color32::from_rgb(0x2c, 0x2c, 0x32),
-    hover: Color32::from_rgb(0x3a, 0x3a, 0x42),
-    active: Color32::from_rgb(0x4a, 0x4a, 0x53),
+    chrome: Color32::from_rgb(0x0f, 0x11, 0x17),
+    panel: Color32::from_rgb(0x16, 0x19, 0x22),
+    panel_alt: Color32::from_rgb(0x1d, 0x21, 0x2d),
+    header: Color32::from_rgb(0x26, 0x2b, 0x3a),
+    hover: Color32::from_rgb(0x32, 0x38, 0x4b),
+    active: Color32::from_rgb(0x44, 0x4c, 0x64),
     on_active: Color32::WHITE,
-    icon: Color32::from_rgb(0xb4, 0xb4, 0xbc),
+    icon: Color32::from_rgb(0xb8, 0xbf, 0xd1),
     icon_hot: Color32::WHITE,
     icon_accent: Color32::TRANSPARENT,
-    field: Color32::from_rgb(0x0e, 0x0e, 0x11),
-    border: Color32::from_rgb(0x36, 0x36, 0x3e),
-    control_edge: Color32::from_rgb(0x78, 0x78, 0x82),
-    separator: Color32::from_rgb(0x26, 0x26, 0x2c),
-    text: Color32::from_rgb(0xee, 0xee, 0xf0),
-    text_dim: Color32::from_rgb(0xb0, 0xb0, 0xb8),
-    // ≥ 4.5:1 on every surface up to `header`, so even hints stay readable.
-    text_faint: Color32::from_rgb(0x98, 0x98, 0xa2),
-    accent: Color32::from_rgb(0x2e, 0x66, 0xf0),
-    accent_end: Color32::from_rgb(0x2e, 0x66, 0xf0),
-    accent_dim: Color32::from_rgb(0x1f, 0x35, 0x70),
-    accent_text: Color32::from_rgb(0x6f, 0x97, 0xff),
+    field: Color32::from_rgb(0x0b, 0x0d, 0x12),
+    border: Color32::from_rgb(0x56, 0x5e, 0x75),
+    control_edge: Color32::from_rgb(0x82, 0x8c, 0xa6),
+    separator: Color32::from_rgb(0x26, 0x2b, 0x39),
+    text: Color32::from_rgb(0xf1, 0xf3, 0xf8),
+    text_dim: Color32::from_rgb(0xc2, 0xc8, 0xd8),
+    // ≥ 4.5:1 on every surface including `hover` and `accent_dim`.
+    text_faint: Color32::from_rgb(0xa8, 0xb0, 0xc4),
+    accent: Color32::from_rgb(0xd1, 0x2c, 0x68),
+    accent_end: Color32::from_rgb(0xd1, 0x2c, 0x68),
+    accent_dim: Color32::from_rgb(0x3a, 0x18, 0x29),
+    accent_text: Color32::from_rgb(0xff, 0x85, 0xb0),
     on_fill: Color32::WHITE,
-    ink: Color32::from_rgb(0x0e, 0x0e, 0x10),
-    pasteboard: Color32::from_rgb(0x2a, 0x2a, 0x30),
+    ink: Color32::from_rgb(0x0b, 0x0d, 0x12),
+    pasteboard: Color32::from_rgb(0x22, 0x26, 0x33),
     stage_shadow: Color32::from_black_alpha(150),
-    span: Color32::from_rgb(0x22, 0xc7, 0xa9),
-    span_empty: Color32::from_rgb(0x2e, 0x2e, 0x35),
-    row_active: Color32::from_rgb(0x24, 0x27, 0x33),
-    tween: Color32::from_rgb(0x8a, 0x5c, 0xff),
-    tween_shape: Color32::from_rgb(0xf2, 0xa1, 0x3b),
-    tween_motion: Color32::from_rgb(0x4c, 0xb8, 0xf5),
-    waveform: Color32::from_rgb(0x7c, 0xc4, 0xff),
-    tween_line: Color32::from_rgb(0x0e, 0x0e, 0x10),
-    playhead: Color32::from_rgb(0xff, 0x4d, 0x3d),
-    selection: Color32::from_rgb(0x2e, 0x66, 0xf0),
-    danger: Color32::from_rgb(0xd8, 0x34, 0x2a),
-    error: Color32::from_rgb(0xff, 0x6e, 0x60),
-    ok: Color32::from_rgb(0x5f, 0xe0, 0x9a),
-    hint_unplaced: Color32::from_rgb(0xff, 0x5c, 0x8a),
-    hint_start: Color32::from_rgb(0xff, 0xc2, 0x3d),
-    hint_end: Color32::from_rgb(0x4f, 0xe3, 0xa8),
-    onion_past: Color32::from_rgb(0x4f, 0x8d, 0xff),
-    onion_future: Color32::from_rgb(0x4c, 0xd0, 0x7d),
+    span: Color32::from_rgb(0x2f, 0xa8, 0x96),
+    span_empty: Color32::from_rgb(0x28, 0x2d, 0x3b),
+    row_active: Color32::from_rgb(0x23, 0x24, 0x36),
+    tween: Color32::from_rgb(0x95, 0x78, 0xe8),
+    tween_shape: Color32::from_rgb(0xe3, 0x9e, 0x40),
+    tween_motion: Color32::from_rgb(0x58, 0xb0, 0xe3),
+    waveform: Color32::from_rgb(0x84, 0xc4, 0xf5),
+    tween_line: Color32::from_rgb(0x0b, 0x0d, 0x12),
+    playhead: Color32::from_rgb(0xff, 0x5a, 0x4a),
+    selection: Color32::from_rgb(0xd1, 0x2c, 0x68),
+    danger: Color32::from_rgb(0xd1, 0x32, 0x2a),
+    error: Color32::from_rgb(0xff, 0x7a, 0x70),
+    ok: Color32::from_rgb(0x5c, 0xd8, 0x98),
+    hint_unplaced: Color32::from_rgb(0xff, 0x66, 0x92),
+    hint_start: Color32::from_rgb(0xff, 0xc2, 0x47),
+    hint_end: Color32::from_rgb(0x52, 0xe0, 0xa8),
+    onion_past: Color32::from_rgb(0x58, 0x94, 0xff),
+    onion_future: Color32::from_rgb(0x4c, 0xd0, 0x84),
     slice_guide: Color32::from_rgb(0xd9, 0x3c, 0xc4),
-    hit_area: Color32::from_rgb(0x1f, 0xc8, 0x8c),
-    kind_graphic: Color32::from_rgb(0x22, 0xc7, 0xa9),
-    kind_movie_clip: Color32::from_rgb(0x5a, 0x8f, 0xff),
-    kind_button: Color32::from_rgb(0xff, 0xb5, 0x3d),
+    hit_area: Color32::from_rgb(0x22, 0xc4, 0x8c),
+    kind_graphic: Color32::from_rgb(0x2f, 0xa8, 0x96),
+    kind_movie_clip: Color32::from_rgb(0x63, 0x96, 0xff),
+    kind_button: Color32::from_rgb(0xf0, 0xb0, 0x42),
     control_outline: false,
     dark: true,
-    control_hairline: false,
-    cell_tint: Color32::from_rgba_premultiplied(6, 6, 6, 6),
-    stage_edge: Color32::from_black_alpha(160),
-    window_shadow: 150,
-    popup_shadow: 130,
+    control_hairline: true,
+    cell_tint: Color32::from_rgba_premultiplied(7, 7, 7, 7),
+    stage_edge: Color32::from_black_alpha(165),
+    window_shadow: 165,
+    popup_shadow: 140,
     radius_control: 3,
     radius_menu: 6,
     radius_window: 10,
@@ -273,61 +274,61 @@ const fn rgb(hex: u32) -> Color32 {
 /// deeper mid-tones: the timeline's mint, violet, amber and sky blocks sit at 3:1 against the
 /// panels and keep dark marks at 4.5:1, the same rules Graphite meets.
 pub const LIGHT: Tokens = Tokens {
-    chrome: rgb(0xe1e1e6),
-    panel: rgb(0xf0f0f3),
-    panel_alt: rgb(0xf8f8fa),
-    header: rgb(0xe3e3e8),
-    hover: rgb(0xd5d5dc),
-    active: rgb(0xd0dcfa),
-    on_active: rgb(0x0b1f5c),
-    icon: rgb(0x4c4c56),
-    icon_hot: rgb(0x101014),
+    chrome: rgb(0xdfe2eb),
+    panel: rgb(0xedf0f6),
+    panel_alt: rgb(0xf7f8fc),
+    header: rgb(0xe1e5f0),
+    hover: rgb(0xd3d8e6),
+    active: rgb(0xf3d4e1),
+    on_active: rgb(0x520d28),
+    icon: rgb(0x454c5e),
+    icon_hot: rgb(0x11131a),
     icon_accent: Color32::TRANSPARENT,
     field: rgb(0xffffff),
-    border: rgb(0xc9c9d1),
-    control_edge: rgb(0x7a7a85),
-    separator: rgb(0xdfdfe5),
-    text: rgb(0x17171b),
-    text_dim: rgb(0x44444d),
-    text_faint: rgb(0x5c5c66),
-    accent: rgb(0x2457e0),
-    accent_end: rgb(0x2457e0),
-    accent_dim: rgb(0xd3dffb),
-    accent_text: rgb(0x1d4ccc),
+    border: rgb(0x8c96ad),
+    control_edge: rgb(0x6b7388),
+    separator: rgb(0xd4d9e6),
+    text: rgb(0x141720),
+    text_dim: rgb(0x3f4556),
+    text_faint: rgb(0x52596d),
+    accent: rgb(0xb8225a),
+    accent_end: rgb(0xb8225a),
+    accent_dim: rgb(0xf5d6e2),
+    accent_text: rgb(0x9a1849),
     on_fill: rgb(0xffffff),
-    ink: rgb(0x101014),
-    pasteboard: rgb(0xd2d2d9),
-    stage_shadow: Color32::from_black_alpha(34),
-    span: rgb(0x15957d),
-    span_empty: rgb(0xdbdbe2),
-    row_active: rgb(0xe2e8f7),
-    tween: rgb(0x8f6cf5),
-    tween_shape: rgb(0xb97a12),
-    tween_motion: rgb(0x2e8fcf),
-    waveform: rgb(0x1a5ca8),
-    tween_line: rgb(0x101014),
-    playhead: rgb(0xe8463a),
-    selection: rgb(0x2457e0),
-    danger: rgb(0xc42e26),
-    error: rgb(0xb8261c),
-    ok: rgb(0x126e3e),
-    hint_unplaced: rgb(0xf05582),
-    hint_start: rgb(0xf2a51f),
-    hint_end: rgb(0x2fc88c),
+    ink: rgb(0x11131a),
+    pasteboard: rgb(0xcfd4e0),
+    stage_shadow: Color32::from_black_alpha(38),
+    span: rgb(0x1c9481),
+    span_empty: rgb(0xd8dce8),
+    row_active: rgb(0xe7dce6),
+    tween: rgb(0x8b6fe8),
+    tween_shape: rgb(0xbc7d1c),
+    tween_motion: rgb(0x358ec7),
+    waveform: rgb(0x1a5ba6),
+    tween_line: rgb(0x11131a),
+    playhead: rgb(0xe34539),
+    selection: rgb(0xb8225a),
+    danger: rgb(0xc22b24),
+    error: rgb(0xb3241c),
+    ok: rgb(0x126b3d),
+    hint_unplaced: rgb(0xed5582),
+    hint_start: rgb(0xeda024),
+    hint_end: rgb(0x2fc48c),
     onion_past: rgb(0x2f6ce6),
     onion_future: rgb(0x1f9a50),
     slice_guide: rgb(0xc42fb0),
     hit_area: rgb(0x13b07a),
-    kind_graphic: rgb(0x128a74),
+    kind_graphic: rgb(0x168a77),
     kind_movie_clip: rgb(0x2f62d8),
     kind_button: rgb(0xb06c08),
     control_outline: false,
     dark: false,
     control_hairline: true,
     cell_tint: Color32::from_black_alpha(9),
-    stage_edge: Color32::from_black_alpha(70),
-    window_shadow: 46,
-    popup_shadow: 40,
+    stage_edge: Color32::from_black_alpha(76),
+    window_shadow: 54,
+    popup_shadow: 44,
     radius_control: 3,
     radius_menu: 6,
     radius_window: 10,
@@ -347,8 +348,8 @@ pub enum Palette {
 impl Palette {
     /// The palettes Preferences offers, in the order it lists them: name and a one-line note.
     pub const ALL: [(Palette, &'static str, &'static str); 3] = [
-        (Palette::Graphite, tr_noop!("Dark (Graphite)"), tr_noop!("The standard dark look: graphite panels, colour where it means something.")),
-        (Palette::Light, tr_noop!("Light"), tr_noop!("Light grey panels and dark text, for bright rooms and eyes that find dark interfaces hard.")),
+        (Palette::Graphite, tr_noop!("Dark (Obsidian)"), tr_noop!("Deep studio slate panels with AnimateStrike rose accents and crisp control edges.")),
+        (Palette::Light, tr_noop!("Light (Studio Paper)"), tr_noop!("Clean daylight drafting panels and dark ink text for bright rooms.")),
         (Palette::HighContrast, tr_noop!("High contrast"), tr_noop!("White text on black, a yellow focus and selection colour, outlined controls.")),
     ];
 
@@ -656,8 +657,11 @@ pub fn shortfalls(t: &Tokens, standard: Standard) -> Vec<Shortfall> {
         need(format!("ok on {s}"), t.ok, bg, 4.5, 4.5, true);
     }
     need("text on hover".into(), t.text, t.hover, 4.5, 4.5, true);
-    // A selected row.
+    need("text_faint on hover".into(), t.text_faint, t.hover, 4.5, 4.5, true);
+    // A selected row (Command Palette shortcuts, Scene counts, Motion Editor rows).
     need("text on accent_dim".into(), t.text, t.accent_dim, 4.5, 4.5, true);
+    need("text_faint on accent_dim".into(), t.text_faint, t.accent_dim, 4.5, 4.5, true);
+    need("accent_text on accent_dim".into(), t.accent_text, t.accent_dim, 4.5, 4.5, true);
     // Text, and the marks drawn across the timeline grid while dragging frames (the drop outline,
     // a span's new end), on the active row.
     need("text on row_active".into(), t.text, t.row_active, 4.5, 4.5, true);
@@ -818,7 +822,13 @@ fn restyle(ctx: &egui::Context, t: Tokens) {
     v.widgets.inactive.fg_stroke = Stroke::new(1.5, t.text);
     v.widgets.hovered.weak_bg_fill = t.hover;
     v.widgets.hovered.bg_fill = t.hover;
-    v.widgets.hovered.bg_stroke = if t.control_outline { Stroke::new(1.0, t.text) } else { Stroke::NONE };
+    v.widgets.hovered.bg_stroke = if t.control_outline {
+        Stroke::new(1.0, t.text)
+    } else if t.control_hairline {
+        Stroke::new(1.0, t.control_edge)
+    } else {
+        Stroke::NONE
+    };
     v.widgets.hovered.fg_stroke = Stroke::new(1.5, t.text);
     // Pressed and keyboard-focused widgets (egui styles focus as "active"): a visible ring.
     v.widgets.active.weak_bg_fill = t.accent_dim;
@@ -1234,7 +1244,6 @@ fn section_content<R>(ui: &mut egui::Ui, style: Section, title: &str, detail: Op
             p.rect_filled(rect, SQUARE, if hot { T.header } else { T.panel_alt });
             p.line_segment([rect.left_top(), rect.right_top()], Stroke::new(1.0, T.border));
             p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, T.border));
-            accent_bar(p, egui::Rect::from_min_size(rect.left_top() + vec2(0.0, 1.0), vec2(3.0, rect.height() - 1.0)));
         }
         Section::Rule => {
             if hot {
@@ -1349,6 +1358,26 @@ pub const HIT_AREA_ALPHA: f32 = 0.35;
 /// Opacity of the faint picture left behind at the press position while a selection is dragged
 /// (#586, #592): clear enough to align against, faint enough to stay behind the live artwork.
 pub const MOVE_GHOST_ALPHA: f32 = 0.30;
+
+/// Translucent backdrop scrim behind focus dialogs (Preferences, Shortcuts, Publish Settings,
+/// Command Palette) so floating windows lift cleanly off bright stage artwork.
+pub fn modal_backdrop() -> Color32 {
+    if T.control_outline {
+        Color32::from_black_alpha(180)
+    } else if T.dark {
+        Color32::from_black_alpha(118)
+    } else {
+        Color32::from_black_alpha(72)
+    }
+}
+
+/// Applies the OS / user Reduce Motion preference to egui's UI transition duration.
+pub fn apply_reduced_motion(ctx: &egui::Context, reduced: bool) {
+    let duration = if reduced { 0.0 } else { 0.083 };
+    ctx.all_styles_mut(|s| {
+        s.animation_time = duration;
+    });
+}
 
 /// The tint and opacity a button's hit area is drawn in (ADR 0057).
 pub fn hit_area() -> (anicraft_engine::doc::Rgba, f32) {

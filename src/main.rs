@@ -271,7 +271,7 @@ fn run(attempt: startup::Attempt, files: &[PathBuf], options: WindowOptions, reo
             // The previous Nightly session did not finish, or this window cannot record its own:
             // said once, in the status bar, as the recovery notes are.
             if nightly.previous_unclean {
-                a.status_err(tr!("The previous AniCraft Nightly session did not finish normally. The start-up log in Preferences › About says what it did last; no report has been sent."));
+                a.status_err(tr!("The previous AnimateStrike Nightly session did not finish normally. The start-up log in Preferences › About says what it did last; no report has been sent."));
                 // The status bar holds one line, and a document's own report below replaces this one
                 // before the first frame: only a start with nothing to add counts as having said it.
                 if matches!(report, Opened::Quiet) {
@@ -279,7 +279,7 @@ fn run(attempt: startup::Attempt, files: &[PathBuf], options: WindowOptions, reo
                 }
             } else if nightly.health_warning {
                 a.status_err(tr!(
-                    "AniCraft Nightly could not record its session health in its profile. You can still edit, but an abnormal exit is not noticed."
+                    "AnimateStrike Nightly could not record its session health in its profile. You can still edit, but an abnormal exit is not noticed."
                 ));
             }
             // macOS has no return path from run_native. A screenshot can also exit
@@ -312,7 +312,7 @@ fn run(attempt: startup::Attempt, files: &[PathBuf], options: WindowOptions, reo
             a.open_panel(view);
             match report {
                 // An imported document says what came across, as opening it from the menu does.
-                Opened::Imported(r) => a.status_ok(tr!("{report} Save to keep it as an AniCraft document.", report = r)),
+                Opened::Imported(r) => a.status_ok(tr!("{report} Save to keep it as an AnimateStrike document.", report = r)),
                 Opened::Failed(name, e) => a.status_err(tr!("Could not open {name}: {e}", name = name, e = e)),
                 Opened::Quiet => {}
             }
@@ -480,7 +480,7 @@ fn report_launch_profile_error(error: &str) {
             return;
         }
         let _ = rfd::MessageDialog::new()
-            .set_title(tr!("AniCraft Nightly"))
+            .set_title(tr!("AnimateStrike Nightly"))
             .set_description(error)
             .set_level(rfd::MessageLevel::Error)
             .set_buttons(rfd::MessageButtons::Ok)
@@ -854,6 +854,8 @@ mod ink;
 mod zoom_tests;
 #[cfg(test)]
 mod stage_budget_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod e2e_smoke_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod refusal_dialog_tests {

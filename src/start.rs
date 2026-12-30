@@ -100,24 +100,39 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn header(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
-    ui.horizontal(|ui| {
-        ui.add(egui::Image::new((crate::app::app_mark(ctx).id(), vec2(44.0, 44.0))));
-        ui.add_space(8.0);
-        ui.vertical(|ui| {
-            ui.label(text(Type::Title, crate::platform::name()));
-            if crate::platform::stable_services_allowed() {
-                ui.label(text(Type::Caption, tr!("Version {version} · {stage}", version = env!("ANICRAFT_BUILT_VERSION"), stage = crate::i18n::t(crate::app::RELEASE_STAGE))));
-            } else {
-                ui.label(text(Type::Caption, tr!("Version {version}", version = env!("ANICRAFT_BUILT_VERSION"))));
-            }
+    let fps = app.start.as_ref().map_or(24.0, |s| s.fps);
+    egui::Frame::NONE
+        .fill(T.panel)
+        .stroke(Stroke::new(1.0, T.border))
+        .corner_radius(T.rc())
+        .inner_margin(egui::Margin::symmetric(18, 14))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.add(egui::Image::new((crate::app::app_mark(ctx).id(), vec2(52.0, 52.0))));
+                ui.add_space(12.0);
+                ui.vertical(|ui| {
+                    ui.label(text(Type::Title, crate::platform::name()));
+                    if crate::platform::stable_services_allowed() {
+                        ui.label(text(Type::Label, tr!("2D Vector Animation Studio · Version {version}", version = env!("ANICRAFT_BUILT_VERSION"))).color(T.text_dim));
+                    } else {
+                        ui.label(text(Type::Label, tr!("2D Vector Animation Studio · Version {version}", version = env!("ANICRAFT_BUILT_VERSION"))).color(T.text_dim));
+                    }
+                    ui.label(text(Type::Caption, tr!("Draw Bézier art, keyframe multi-layer timelines, rig IK bones, and export anywhere.")));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let back = ui.add(egui::Button::new(tr!("Back to the document")).shortcut_text(text(Type::Key, "Esc")).min_size(vec2(0.0, TARGET + 4.0))); // i18n-exempt: a key name
+                    if back.on_hover_text(tr!("The document that is open stays as it is")).clicked() {
+                        app.start = None;
+                    }
+                    let primary = egui::Button::new(text(Type::Body, tr!("New HD Animation")).color(T.on_fill).strong())
+                        .fill(T.accent)
+                        .min_size(vec2(0.0, TARGET + 4.0));
+                    if ui.add(primary).on_hover_text(tr!("Start a new 1280 × 720 animation right away")).clicked() {
+                        app.request("file.new", new_params(1280, 720, fps));
+                    }
+                });
+            });
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let back = ui.add(egui::Button::new(tr!("Back to the document")).shortcut_text(text(Type::Key, "Esc"))); // i18n-exempt: a key name
-            if back.on_hover_text(tr!("The document that is open stays as it is")).clicked() {
-                app.start = None;
-            }
-        });
-    });
 }
 
 /// A preset tile: the stage's shape drawn to scale, its name and size.
@@ -173,7 +188,7 @@ fn new_column(app: &mut App, ui: &mut egui::Ui) {
             .response
             .set_name(tr!("Frame rate"));
         ui.add_space(8.0);
-        create = ui.add(egui::Button::new(tr!("Create")).min_size(vec2(0.0, TARGET))).clicked();
+        create = ui.add(egui::Button::new(text(Type::Body, tr!("Create")).color(T.on_fill).strong()).fill(T.accent).min_size(vec2(84.0, TARGET))).clicked();
     });
     ui.label(text(Type::Caption, tr!("The frame rate is for every new document made here. Change the size later in Modify › Document Settings.")));
     let (w, h, f) = (st.width, st.height, st.fps);
@@ -186,14 +201,14 @@ fn open_column(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.label(text(Type::Heading, tr!("Open")));
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        if ui.add(egui::Button::new(tr!("Open…")).min_size(vec2(0.0, TARGET))).on_hover_text(tr!("An AniCraft document, or an Animate .fla or .xfl")).clicked() {
+        if ui.add(egui::Button::new(tr!("Open…")).min_size(vec2(0.0, TARGET))).on_hover_text(tr!("An AnimateStrike (.anicraft) document, or an Animate .fla or .xfl")).clicked() {
             app.invoke("file.open");
         }
-        if ui.add(egui::Button::new(tr!("Sample animation")).min_size(vec2(0.0, TARGET))).on_hover_text(tr!("A short animation to look at and take apart")).clicked() {
+        if ui.add(egui::Button::new(tr!("Explore sample animation")).min_size(vec2(0.0, TARGET))).on_hover_text(tr!("Open a built-in bouncing-ball animation to play, scrub, and inspect")).clicked() {
             app.request("file.new_sample", json!({}));
         }
     });
-    ui.label(text(Type::Caption, tr!("Or drop a document anywhere on this window.")));
+    ui.label(text(Type::Caption, tr!("Or drop a document anywhere on this window. New here? Open the sample and press Enter to play.")));
     ui.add_space(14.0);
     ui.label(text(Type::Heading, tr!("Recent")));
     ui.add_space(6.0);
@@ -245,34 +260,36 @@ fn card(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context, i: usize, e: &ani
         }
         let c = if missing { T.text_dim } else { color(Type::Body) };
         ui.add(egui::Label::new(text(Type::Body, name.clone()).color(c)).truncate());
-        ui.horizontal(|ui| {
-            let note = if missing { tr!("Missing").to_string() } else if e.pinned { tr!("Pinned").to_string() } else { crate::recent::folder_name(&e.path) };
-            ui.add(egui::Label::new(text(if missing || e.pinned { Type::Caption } else { Type::Path }, note).color(T.text_dim)).truncate());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if missing {
-                    if ui.small_button(tr!("Remove")).on_hover_text(tr!("Take it off the list")).clicked() {
-                        *act = Some(("prefs.recent_remove", json!({"index": i})));
-                    }
-                } else if ui.small_button(if e.pinned { tr!("Unpin") } else { tr!("Pin") }).on_hover_text(if e.pinned { tr!("Let it move down the list again") } else { tr!("Keep it at the top of the list") }).clicked() {
-                    *act = Some(("prefs.recent_pin", json!({"index": i})));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if missing {
+                if ui.add(egui::Button::new(tr!("Remove")).min_size(vec2(0.0, TARGET))).on_hover_text(tr!("Take it off the list")).clicked() {
+                    *act = Some(("prefs.recent_remove", json!({"index": i})));
                 }
+            } else if ui.add(egui::Button::new(if e.pinned { tr!("Unpin") } else { tr!("Pin") }).min_size(vec2(0.0, TARGET))).on_hover_text(if e.pinned { tr!("Let it move down the list again") } else { tr!("Keep it at the top of the list") }).clicked() {
+                *act = Some(("prefs.recent_pin", json!({"index": i})));
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let note = if missing { tr!("Missing").to_string() } else if e.pinned { tr!("Pinned").to_string() } else { crate::recent::folder_name(&e.path) };
+                ui.add(egui::Label::new(text(if missing || e.pinned { Type::Caption } else { Type::Path }, note).color(T.text_dim)).truncate());
             });
         });
     });
 }
 
 fn footer(app: &mut App, ui: &mut egui::Ui) {
+    ui.add_space(4.0);
     ui.separator();
+    ui.add_space(4.0);
     ui.horizontal(|ui| {
         let mut on = app.prefs.start_screen;
-        if crate::theme::checkbox(ui, &mut on, tr!("Show this screen when AniCraft starts")).changed() {
+        if crate::theme::checkbox(ui, &mut on, tr!("Show this screen when AnimateStrike starts")).changed() {
             let mut p = app.prefs.clone();
             p.start_screen = on;
             let ctx = ui.ctx().clone();
             app.set_prefs(&ctx, p);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(text(Type::Caption, tr!("File › Start Screen brings it back")));
+            ui.label(text(Type::Caption, tr!("Ctrl+K opens Command Palette · F1 opens help · File › Start Screen returns here")));
         });
     });
 }

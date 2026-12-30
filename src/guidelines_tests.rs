@@ -108,7 +108,7 @@ fn palette_meets_contrast_and_target_minimums() {
     }
     let lum = |c: egui::Color32| contrast(c, egui::Color32::BLACK);
     assert!(lum(LIGHT.field) >= lum(LIGHT.panel_alt) && lum(LIGHT.panel_alt) > lum(LIGHT.panel) && lum(LIGHT.panel) > lum(LIGHT.chrome), "light surfaces step down from fields to the frame");
-    const { assert!(LIGHT.control_hairline && !GRAPHITE.control_hairline, "light controls carry a hairline") };
+    const { assert!(LIGHT.control_hairline && GRAPHITE.control_hairline, "both dark and light controls carry a visible hairline") };
     // Every palette the preferences offer is checked, once each.
     assert!(Palette::ALL.iter().all(|(p, _, _)| matches!(p, Palette::Graphite | Palette::HighContrast | Palette::Light)));
     for p in [Palette::Graphite, Palette::Light, Palette::HighContrast] {

@@ -917,7 +917,7 @@ pub(crate) fn bar(app: &mut App, ui: &mut egui::Ui) -> Vec<Act> {
             }
             let place = match (&t.path, &t.imported) {
                 (Some(path), _) => path.display().to_string(),
-                (None, Some(from)) => tr!("Imported from {path}. Saving makes a new AniCraft document; the original is never changed.", path = from.display().to_string()),
+                (None, Some(from)) => tr!("Imported from {path}. Saving makes a new AnimateStrike document; the original is never changed.", path = from.display().to_string()),
                 (None, None) => tr!("Not saved yet").to_string(),
             };
             let tip = if cut { format!("{}\n{place}", t.name) } else { place };

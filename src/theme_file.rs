@@ -64,7 +64,7 @@ impl Refusal {
             Refusal::TooLarge => tr!("The file is larger than {size} KB, so it is not a theme.", size = MAX_BYTES / 1024),
             Refusal::NotJson(e) => tr!("The file is not valid JSON: {e}", e = e),
             Refusal::NotATheme => tr!("The file has no \"anicraft_theme\" number, so it is not a theme.").into(),
-            Refusal::Newer(v) => tr!("The theme is in format {theirs}; this AniCraft reads format {ours}. Update AniCraft to use it.", theirs = v, ours = FORMAT),
+            Refusal::Newer(v) => tr!("The theme is in format {theirs}; this AnimateStrike reads format {ours}. Update AnimateStrike to use it.", theirs = v, ours = FORMAT),
             Refusal::UnknownKey(k) => tr!("\"{key}\" is not part of a theme file.", key = k),
             Refusal::BadText(k) => tr!("\"{key}\" must be a short line of text, up to {max} characters.", key = k, max = MAX_NAME),
             Refusal::BadBase(b) => tr!("The base \"{base}\" is not one of \"dark\", \"light\" or \"high-contrast\".", base = b),
@@ -384,7 +384,7 @@ mod tests {
             }
             h
         }
-        assert_eq!([sum(&GRAPHITE), sum(&LIGHT), sum(&HIGH_CONTRAST)], [18055272439377304835, 17569161940681386332, 4288341231507623258]);
+        assert_eq!([sum(&GRAPHITE), sum(&LIGHT), sum(&HIGH_CONTRAST)], [6935908603083869275, 1894466588300317391, 4288341231507623258]);
         // The roles this ADR added draw nothing new in them: no icon fill, a flat accent bar.
         for (palette, tokens) in BUILT_IN {
             assert_eq!((tokens.icon_accent.a(), tokens.accent_end), (0, tokens.accent), "{palette:?}");

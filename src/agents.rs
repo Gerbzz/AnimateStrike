@@ -95,7 +95,7 @@ impl Agents {
     /// `anicraft-cli mcp` reads it; the link follows at the next frame. Nothing changes when it
     /// can't be saved, and the error says why.
     pub fn set_connect_agents(&mut self, on: bool) -> Result<(), String> {
-        let Some(dir) = self.settings_dir.as_deref() else { return Err(tr!("AniCraft has no settings folder.").to_string()) };
+        let Some(dir) = self.settings_dir.as_deref() else { return Err(tr!("AnimateStrike has no settings folder.").to_string()) };
         cli_agents::save_connect_agents(dir, on)?;
         let saved = cli_agents::read_saved(dir);
         self.settings = saved.settings;

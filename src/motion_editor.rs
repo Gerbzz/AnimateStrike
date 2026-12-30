@@ -320,7 +320,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
         painter.text(pos2(row.left() + 12.0 + indent, row.center().y), Align2::LEFT_CENTER, label, font(Type::Body), if track.is_some() { T.text } else { T.text_dim });
         if track.is_some() {
-            painter.text(pos2(row.left() + 84.0, row.center().y), Align2::LEFT_CENTER, tr!("keyed"), font(Type::Caption), T.tween_motion);
+            keyed_badge(&painter, pos2(row.left() + 84.0, row.center().y));
         }
         let rr = ui.interact(row, ui.scope_id().with(("me_row", p.key())), Sense::click());
         // Named with its filter for screen readers and tips ("Blur: Blur X").
@@ -551,7 +551,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     if matches!(p, Property::X | Property::Y) && pins.len() > 2 {
-        gp.text(pos2(graph.right() - 8.0, graph.bottom() - 6.0), Align2::RIGHT_BOTTOM, tr!("Blue keys are pinned motion path points: drag one to move its point"), font(Type::Caption), T.tween_motion);
+        gp.text(pos2(graph.right() - 8.0, graph.bottom() - 6.0), Align2::RIGHT_BOTTOM, tr!("Blue keys are pinned motion path points: drag one to move its point"), font(Type::Caption), T.accent_text);
     }
 
     // ---- graph interaction -------------------------------------------------------------------
@@ -774,7 +774,7 @@ fn colour_row(app: &mut App, ui: &mut egui::Ui, painter: &egui::Painter, row: Re
     let name = colour_name(c);
     painter.text(pos2(row.left() + 26.0, row.center().y), Align2::LEFT_CENTER, &name, font(Type::Body), if any_track { T.text } else { T.text_dim });
     if any_track {
-        painter.text(pos2(row.left() + 84.0, row.center().y), Align2::LEFT_CENTER, tr!("keyed"), font(Type::Caption), T.tween_motion);
+        keyed_badge(painter, pos2(row.left() + 84.0, row.center().y));
     }
     let key = format!("filter.{slot}.{}", c.key());
     let full = tr!("{filter}: {colour}", filter = crate::i18n::t(filter_name(target, slot)), colour = name);
@@ -911,6 +911,17 @@ fn diamond(p: &egui::Painter, c: Pos2, r: f32, fill: Color32, stroke: Stroke) {
     p.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)], fill, stroke));
 }
 
+/// A compact pill badge for keyed properties (`T.ink` on `T.tween_motion` guarantees >= 4.5:1
+/// WCAG AA contrast across Dark, Light, High Contrast, and user themes).
+fn keyed_badge(p: &egui::Painter, left_center: Pos2) {
+    let fg = if T.dark { T.ink } else { T.on_fill };
+    let galley = p.layout_no_wrap(tr!("keyed").to_string(), font(Type::Caption), fg);
+    let size = vec2(galley.rect.width() + 10.0, galley.rect.height() + 3.0);
+    let pill = Rect::from_min_size(pos2(left_center.x - 2.0, left_center.y - size.y * 0.5), size);
+    p.rect_filled(pill, T.rc(), T.tween_motion);
+    p.galley(pos2(pill.left() + 5.0, pill.center().y - galley.rect.height() * 0.5), galley, fg);
+}
+
 /// The ease of the selected segment, and the tween's own actions.
 #[allow(clippy::too_many_arguments)]
 fn footer(app: &mut App, ui: &mut egui::Ui, body: Rect, track: Option<&Track>, sel_key: Option<u32>, start: u32, rows: &[Property], label: &str, keep_area: bool) {
@@ -936,7 +947,7 @@ fn footer(app: &mut App, ui: &mut egui::Ui, body: Rect, track: Option<&Track>, s
                 Some(crate::ease_editor::Picked::Edit) => crate::ease_editor::open_motion(app, start + f, p),
                 None => {}
             }
-            if ui.button("✎").on_hover_text(tr!("Edit Ease…")).named(tr!("Edit Ease…")).clicked() {
+            if crate::timeline::icon_button(ui, tr!("Edit Ease…"), None, crate::icons::Icon::Pencil).clicked() {
                 crate::ease_editor::open_motion(app, start + f, p);
             }
             if ui.button(tr!("Same for all")).on_hover_text(tr!("Give every property's segment at this frame this ease")).clicked() {

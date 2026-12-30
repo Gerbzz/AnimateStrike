@@ -62,7 +62,7 @@ fn start_at(app: &mut App, ctx: &egui::Context, port: u16, file: Option<PathBuf>
     let server = match control::listen(port, token.clone(), Arc::new(move || wake_ctx.request_repaint())) {
         Ok(s) => s,
         Err(e) => {
-            app.status_err(tr!("Remote control is off: port {port} is in use or not allowed ({reason}). Is another AniCraft already open with remote control?", port = port, reason = e));
+            app.status_err(tr!("Remote control is off: port {port} is in use or not allowed ({reason}). Is another AnimateStrike already open with remote control?", port = port, reason = e));
             return;
         }
     };

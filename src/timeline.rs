@@ -13,9 +13,9 @@ use std::sync::Arc;
 /// The narrowest the layer column goes, and the least room kept for frames beside it.
 const MIN_LAYER_W: f32 = *crate::prefs::LAYER_W_RANGE.start();
 const MIN_FRAMES_W: f32 = 40.0;
-/// Rows are click targets (≥ `theme::TARGET`).
-const ROW_H: f32 = TARGET;
-const RULER_H: f32 = 24.0;
+/// Rows are click targets (≥ `theme::TARGET`, with room for full-size `TARGET` layer toggles).
+const ROW_H: f32 = 30.0;
+const RULER_H: f32 = TARGET;
 /// Frame cell width at 100 % zoom, and the zoom range (Ctrl+wheel over the frames, or the
 /// slider in the timeline header).
 pub const CELL_DEFAULT: f32 = 12.0;
@@ -112,8 +112,8 @@ fn row_at(h: &[f32], first: usize, dy: f32) -> usize {
     }
     h.len().saturating_sub(1)
 }
-/// Eye / lock / outline toggles: square targets in each layer row.
-const TOGGLE: f32 = 24.0;
+/// Eye / lock / outline toggles: full `TARGET` square targets in each layer row.
+const TOGGLE: f32 = TARGET;
 /// Indent per folder or mask level in the layer list.
 const INDENT: f32 = 14.0;
 /// The selected-artwork square after a layer's name (points).
@@ -448,31 +448,38 @@ pub fn icon_button_wide(ui: &mut egui::Ui, tip: &str, on: Option<bool>, icon: Ic
     resp.on_hover_text(tip)
 }
 
+/// Compact 1px vertical chunk divider for dense toolbar headers without wasting horizontal budget.
+fn chunk_divider(ui: &mut egui::Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(5.0, TARGET), Sense::hover());
+    ui.painter().vline(r.center().x, r.top() + 5.0..=r.bottom() - 5.0, Stroke::new(1.0, T.border));
+}
+
 fn transport(app: &mut App, ui: &mut egui::Ui) {
     // Named with the keys in effect (the user may have changed them).
     let step = |app: &mut App, ui: &mut egui::Ui, name: &str, id: &str, icon: Icon| {
-        if icon_button(ui, &a11y::with_key(name, app.keymap.primary(id)), None, icon).clicked() {
+        if icon_button_wide(ui, &a11y::with_key(name, app.keymap.primary(id)), None, icon, TARGET).clicked() {
             app.run(id, json!({}));
         }
     };
     step(app, ui, tr!("First frame"), "timeline.first_frame", Icon::First);
     step(app, ui, tr!("Previous frame"), "timeline.prev_frame", Icon::Prev);
     let playing = app.playing;
-    if icon_button(ui, &a11y::with_key(tr!("Play / Stop"), Some("Enter")), Some(playing), if playing { Icon::Pause } else { Icon::Play }).clicked() {
+    if icon_button_wide(ui, &a11y::with_key(tr!("Play / Stop"), Some("Enter")), Some(playing), if playing { Icon::Pause } else { Icon::Play }, TARGET).clicked() {
         app.toggle_play();
     }
     step(app, ui, tr!("Next frame"), "timeline.next_frame", Icon::Next);
     step(app, ui, tr!("Last frame"), "timeline.last_frame", Icon::Last);
     let looping = app.looping;
-    if icon_button(ui, tr!("Loop playback"), Some(looping), Icon::Loop).clicked() {
+    if icon_button_wide(ui, tr!("Loop playback"), Some(looping), Icon::Loop, TARGET).clicked() {
         app.looping = !app.looping;
     }
+    chunk_divider(ui);
     volume(app, ui);
     crate::onion::buttons(app, ui);
     // Add Camera, as Animate has it on the timeline: on while the scene has a camera; a click
     // then takes it away (asking first when the camera moves; undoable).
     let has = app.s.timeline().camera_layer().is_some();
-    if icon_button(ui, if has { tr!("Remove camera") } else { tr!("Add camera") }, Some(has), Icon::Camera).clicked() {
+    if icon_button_wide(ui, if has { tr!("Remove camera") } else { tr!("Add camera") }, Some(has), Icon::Camera, TARGET).clicked() {
         if has {
             app.request("camera.remove", json!({}));
         } else if app.run("camera.add", json!({})).is_some() {
@@ -489,7 +496,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
 fn volume(app: &mut App, ui: &mut egui::Ui) {
     let muted = app.prefs.sound_muted;
     let tip = if muted { tr!("Unmute sounds") } else { tr!("Mute sounds (while you work; exports keep their sound)") };
-    if icon_button(ui, tip, Some(muted), if muted { Icon::SoundOff } else { Icon::Sound }).clicked() {
+    if icon_button_wide(ui, tip, Some(muted), if muted { Icon::SoundOff } else { Icon::Sound }, TARGET).clicked() {
         app.prefs.sound_muted = !muted;
         app.save_prefs();
     }
@@ -674,8 +681,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     painter.rect_filled(ruler, 0.0, T.panel_alt);
     painter.rect_filled(Rect::from_min_max(body.left_top(), pos2(grid.left(), ruler.bottom())), 0.0, T.panel_alt);
     let header_side = TOGGLE.min(RULER_H);
+    let toggle_stride = TOGGLE + 1.0;
     let all_layers_head =
-        |k: f32| Rect::from_center_size(pos2(grid.left() - 16.0 - k * (TOGGLE + 2.0), ruler.center().y), vec2(header_side, header_side));
+        |k: f32| Rect::from_center_size(pos2(grid.left() - 16.0 - k * toggle_stride, ruler.center().y), vec2(header_side, header_side));
     let eye_left = all_layers_head(2.0).left();
     // Drop the "Layers" heading when it would push the toggles into the all-layers eye (#653).
     let heading_galley = painter.layout_no_wrap(tr!("Layers").to_string(), font(Type::Heading), color(Type::Heading));
@@ -688,11 +696,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     // The parenting view's toggle sits beside the heading (or at the left edge when narrow), as
     // in Animate (ADR 0113).
-    let toggle_left = if show_heading { heading.right() + 8.0 } else { body.left() + 6.0 };
+    let toggle_left = if show_heading { heading.right() + 8.0 } else { body.left() + 2.0 };
     let parent_toggle = Rect::from_center_size(pos2(toggle_left + header_side * 0.5, ruler.center().y), vec2(header_side, header_side));
     crate::parenting::head_toggle(app, ui, &painter, parent_toggle);
     // View Only the Active Layer (#529), after it: the other rows go until it is clicked again.
-    let only_toggle = parent_toggle.translate(vec2(header_side + 2.0, 0.0));
+    let only_gap = if show_heading { 2.0 } else { 1.0 };
+    let only_toggle = parent_toggle.translate(vec2(header_side + only_gap, 0.0));
     {
         let on = app.tl_only_active;
         let r = ui.interact(only_toggle, ui.scope_id().with("only_active_layer"), Sense::click());
@@ -816,7 +825,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         // Left of the leftmost toggle any row of this timeline has: eye, lock, outline and onion,
         // a speaker when a layer has sounds, the camera's attach toggle when there is a camera.
         let most = 3.0 + f32::from(u8::from(tl_now.layers.iter().any(|l| l.has_sounds()))) + f32::from(u8::from(tl_now.camera_layer().is_some() && app.s.editing.is_empty()));
-        crate::parenting::Column::new(&tl_now, grid.left() - 16.0 - most * (TOGGLE + 2.0) - TOGGLE * 0.5 - 4.0)
+        crate::parenting::Column::new(&tl_now, grid.left() - 16.0 - most * toggle_stride - TOGGLE * 0.5 - 4.0)
     });
     let mut parent_dots: Vec<crate::parenting::Dot> = Vec::new();
     let mut next_y = rows_top;
@@ -872,7 +881,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
         // Onion / eye / lock / outline toggles, right to left from the outline square: square
         // targets with a hover fill (smaller on short rows).
-        let toggle = |k: f32| Rect::from_center_size(pos2(left.right() - 16.0 - k * (TOGGLE + 2.0), left.center().y), vec2(tg, tg));
+        let toggle = |k: f32| Rect::from_center_size(pos2(left.right() - 16.0 - k * toggle_stride, left.center().y), vec2(tg, tg));
         let (eye, lock, outl) = (toggle(2.0), toggle(1.0), toggle(0.0));
         // The camera has no artwork to outline or onion-skin: its row has the eye (camera on or
         // off) and lock. A folder has no frames to onion-skin.
@@ -2163,53 +2172,60 @@ fn parse_fps(s: &str) -> Option<f64> {
 }
 
 fn header(app: &mut App, ui: &mut egui::Ui) {
+    ui.spacing_mut().item_spacing.x = 4.0;
     transport(app, ui);
-    ui.add_space(4.0);
+    chunk_divider(ui);
     let fps = app.s.doc.stage.fps;
     let f = app.s.frame;
-    // Fixed-width readouts: digits stay put while the playhead moves.
+    // Fixed-width readouts inside a crisp recessed studio timecode capsule: digits stay put
+    // while the playhead moves and chunk cleanly away from transport and keyframe buttons.
     let digits = app.s.frame_count().max(f + 1).to_string().len().max(3);
-    // The current frame is a field (#462): click it and type a frame to go there, or drag it to
-    // scrub. A number past the end goes to the last frame, as in Animate.
     let mut go = f + 1;
-    let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 2.0);
-    let field = ui
-        .scope(|ui| {
-            // No wider than the readout it replaces: the header has no room to spare.
-            let face = font(Type::DataLarge);
-            ui.spacing_mut().button_padding.x = FIELD_PAD;
-            ui.spacing_mut().interact_size.x = digits as f32 * face.size * 0.62 + 2.0 * FIELD_PAD;
-            ui.style_mut().override_font_id = Some(face);
-            ui.visuals_mut().override_text_color = Some(T.accent_text);
-            // A playhead on an empty cell past the last frame (a click there, #567) is shown as
-            // it is: clamping it into the range would count as an edit and pull the playhead back,
-            // dropping the cell's selection.
-            ui.add(egui::DragValue::new(&mut go).range(1..=app.s.frame_count().max(1)).clamp_existing_to_range(false).speed(0.25))
-        })
-        .inner
-        .named(tr!("Current frame"))
-        .on_hover_text(tr!("Current frame: click to type the frame to go to, or drag to scrub"));
-    if field.changed()
+    let mut rate = fps;
+    let mut go_changed = false;
+    let mut rate_changed = false;
+    egui::Frame::NONE
+        .fill(T.field)
+        .stroke(Stroke::new(1.0, T.border))
+        .corner_radius(T.rc())
+        .inner_margin(egui::Margin::symmetric(4, 1))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                let field = ui
+                    .scope(|ui| {
+                        let face = font(Type::DataLarge);
+                        ui.spacing_mut().button_padding.x = FIELD_PAD;
+                        ui.spacing_mut().interact_size.x = digits as f32 * face.size * 0.62 + 2.0 * FIELD_PAD;
+                        ui.style_mut().override_font_id = Some(face);
+                        ui.visuals_mut().override_text_color = Some(T.accent_text);
+                        ui.add(egui::DragValue::new(&mut go).range(1..=app.s.frame_count().max(1)).clamp_existing_to_range(false).speed(0.25))
+                    })
+                    .inner
+                    .named(tr!("Current frame"))
+                    .on_hover_text(tr!("Current frame: click to type the frame to go to, or drag to scrub"));
+                go_changed = field.changed();
+                let fps_field = with_type(ui, Type::Data, |ui| {
+                    ui.spacing_mut().button_padding.x = FIELD_PAD;
+                    ui.spacing_mut().interact_size.x = 0.0;
+                    ui.add(egui::DragValue::new(&mut rate).custom_formatter(|v, _| fps_label(v as f32)).custom_parser(parse_fps).speed(0.1).range(1.0..=120.0))
+                })
+                .named(tr!("Frame rate"))
+                .on_hover_text(tr!("Frame rate: click to type frames per second, or drag"));
+                rate_changed = fps_field.changed();
+                ui.label(text(Type::Data, format!("{:>6.2} s", f as f32 / fps.max(1.0))).color(T.text_dim)).on_hover_text(tr!("Time at the playhead"));
+            });
+        });
+    if go_changed
         && let Some(to) = go.checked_sub(1).filter(|to| *to != f)
     {
         app.playing = false;
         app.run("timeline.goto", json!({"frame": playhead_target(to, app.s.frame_count())}));
     }
-    // And so is the frame rate (#461): the same value as the document's in Properties.
-    let mut rate = fps;
-    let field = with_type(ui, Type::Data, |ui| {
-        ui.spacing_mut().button_padding.x = FIELD_PAD;
-        ui.spacing_mut().interact_size.x = 0.0;
-        ui.add(egui::DragValue::new(&mut rate).custom_formatter(|v, _| fps_label(v as f32)).custom_parser(parse_fps).speed(0.1).range(1.0..=120.0))
-    })
-        .named(tr!("Frame rate"))
-        .on_hover_text(tr!("Frame rate: click to type frames per second, or drag"));
-    ui.spacing_mut().item_spacing.x = gap;
-    if field.changed() && rate != fps {
+    if rate_changed && rate != fps {
         crate::panels::live(app, tr_noop!("Frame rate"), "doc.set_stage", json!({"fps": rate}));
     }
-    ui.label(text(Type::Data, format!("{:>6.2} s", f as f32 / fps.max(1.0))).color(T.text_dim)).on_hover_text(tr!("Time at the playhead"));
-    ui.separator();
+    chunk_divider(ui);
     // Through `invoke`, so the buttons act on the frame selection like the keys do. Icons (the
     // timeline's own marks, each with a plus) keep the header narrow; the name and the key
     // stay in the tooltip and the accessible name (#240).
@@ -2222,10 +2238,11 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
             Some(k) => format!("{name} ({k})"),
             None => name.to_string(),
         };
-        if icon_button(ui, &tip, None, icon).clicked() {
+        if icon_button_wide(ui, &tip, None, icon, TARGET).clicked() {
             app.invoke(id);
         }
     }
+    chunk_divider(ui);
     let here = app.s.active_layer().and_then(|l| l.keyframe_at(app.s.frame));
     let in_tween = here.and_then(|k| k.tween.clone());
     let in_motion = here.is_some_and(|k| k.motion.is_some());

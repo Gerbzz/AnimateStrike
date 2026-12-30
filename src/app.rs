@@ -1131,7 +1131,7 @@ impl App {
         app.apply_prefs(ctx);
         crate::brushtool::restore(&mut app);
         app.decode_sounds();
-        app.status_ok(tr!("Welcome to AniCraft. Press Enter to play the sample animation."));
+        app.status_ok(tr!("Welcome to AnimateStrike. Press Enter to play the sample animation."));
         if let Some(e) = recovery_err {
             app.status_err(e);
         }
@@ -1338,6 +1338,8 @@ impl App {
             }
         }
         crate::onion::refresh_colors(self);
+        let reduced = self.prefs.reduce_motion.unwrap_or_else(|| self.system_look.reduced_motion.unwrap_or(false));
+        theme::apply_reduced_motion(ctx, reduced);
         ctx.request_repaint();
     }
 
@@ -1345,7 +1347,7 @@ impl App {
     /// holds now, in the same frame.
     pub fn reload_themes(&mut self, ctx: &egui::Context) {
         let Some(dir) = self.themes_dir.clone() else {
-            self.status_err(tr!("This copy of AniCraft has no themes folder"));
+            self.status_err(tr!("This copy of AnimateStrike has no themes folder"));
             return;
         };
         self.themes = crate::theme_file::Library::scan(&dir);
@@ -1367,7 +1369,7 @@ impl App {
     /// isn't there yet.
     pub fn open_themes_folder(&mut self) {
         let Some(dir) = self.themes_dir.clone() else {
-            self.status_err(tr!("This copy of AniCraft has no themes folder"));
+            self.status_err(tr!("This copy of AnimateStrike has no themes folder"));
             return;
         };
         match std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| platform::open_folder(&dir)) {
@@ -1380,7 +1382,7 @@ impl App {
     /// written to the themes folder as a file to start a theme from. It is listed at once.
     pub fn export_theme(&mut self, ctx: &egui::Context) {
         let Some(dir) = self.themes_dir.clone() else {
-            self.status_err(tr!("This copy of AniCraft has no themes folder"));
+            self.status_err(tr!("This copy of AnimateStrike has no themes folder"));
             return;
         };
         let base = theme::palette();
@@ -1608,8 +1610,10 @@ impl App {
             return;
         }
         let before = self.prefs.palette(self.system_look);
+        let before_rm = self.prefs.reduce_motion.unwrap_or_else(|| self.system_look.reduced_motion.unwrap_or(false));
         self.system_look = v;
-        if self.prefs.palette(v) != before {
+        let after_rm = self.prefs.reduce_motion.unwrap_or_else(|| v.reduced_motion.unwrap_or(false));
+        if self.prefs.palette(v) != before || after_rm != before_rm {
             self.apply_theme(ctx);
         }
     }
@@ -1655,7 +1659,7 @@ impl App {
             .output()
             .is_ok_and(|o| o.status.success());
         if !made {
-            self.status_err(tr!("AniCraft reads video with ffmpeg, which is not on this computer: install it from ffmpeg.org."));
+            self.status_err(tr!("AnimateStrike reads video with ffmpeg, which is not on this computer: install it from ffmpeg.org."));
             return;
         }
         self.perform_here("file.import_video", json!({"path": clip.display().to_string(), "mode": "reference"}));
@@ -1808,8 +1812,6 @@ impl App {
                 let last = self.s.doc.scenes.len().saturating_sub(1);
                 self.run("scene.select", json!({"scene": last}));
             }
-            #[cfg(not(target_arch = "wasm32"))]
-            Some("updates") => self.updates.request(),
             Some("files") => self.show_files = true,
             Some("tabs") => crate::tabs::sample(self),
             Some("start") => {
@@ -3954,7 +3956,7 @@ impl App {
                 match v.get("report").and_then(Value::as_str) {
                     // An imported file: say what came across and what didn't, and that saving
                     // makes a new .anicraft document.
-                    Some(r) => self.status_ok(tr!("{report} Save to keep it as an AniCraft document.", report = r)),
+                    Some(r) => self.status_ok(tr!("{report} Save to keep it as an AnimateStrike document.", report = r)),
                     None => match v["template"].as_str() {
                         Some(t) => self.status_ok(tr!("New document from the template “{name}”", name = crate::i18n::t_dyn(t))),
                         None => self.status_ok(if id == "file.open" || id == "file.open_recent" { tr!("Opened") } else { tr!("New document") }),
@@ -4538,7 +4540,7 @@ impl App {
         if !self.system_clipboard {
             return false;
         }
-        let own = !self.s.clipboard.is_empty() && platform::clipboard_text().is_some_and(|t| t == tr!("Copied from AniCraft"));
+        let own = !self.s.clipboard.is_empty() && platform::clipboard_text().is_some_and(|t| t == tr!("Copied from AnimateStrike"));
         if own {
             return false;
         }
@@ -5063,9 +5065,14 @@ impl App {
 
     fn about_window(&mut self, ctx: &egui::Context) {
         let mut open = self.show_about;
+        if !open {
+            return;
+        }
+        let id = egui::Id::unique("about_window");
+        crate::windows::scrim(ctx, id);
         let nightly = !crate::platform::stable_services_allowed();
         let title = if nightly { tr!("About AnimateStrike Nightly") } else { tr!("About AnimateStrike") };
-        let shown = crate::windows::new(ctx, title).id(egui::Id::unique("about_window")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+        let shown = crate::windows::new(ctx, title).id(id).open(&mut open).collapsible(false).resizable(false).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).show(ctx, |ui| {
             ui.add(egui::Image::new((app_mark(ctx).id(), egui::vec2(64.0, 64.0))));
             ui.heading(crate::platform::name());
             if nightly {
@@ -5081,52 +5088,153 @@ impl App {
             ui.label(theme::text(theme::Type::Caption, tr!("Typefaces: {fonts}", fonts = theme::font_summary())));
         });
         crate::a11y::name_title_bar(&shown, title);
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            open = false;
+        }
         self.show_about = open;
     }
 
-    /// Help › Project Files: where the docs, source and saved files live, with buttons to open them.
+    /// Help › App Folders & Files: real runtime user folders (settings, autosave, logs, plug-ins,
+    /// templates, saved commands, themes, offline user guide) and the current document — zero
+    /// compile-time developer paths or dead disabled buttons in shipped builds.
     fn files_window(&mut self, ctx: &egui::Context) {
         let mut open = self.show_files;
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let entries: [(&str, PathBuf); 11] = [
-            (tr!("Project folder"), root.clone()),
-            (tr!("Requirements & technology"), root.join("docs").join("requirements.md")),
-            (tr!("Architecture philosophy"), root.join("docs").join("architecture.md")),
-            (tr!("Roadmap"), root.join("docs").join("roadmap.md")),
-            (tr!("Performance & budgets"), root.join("docs").join("performance.md")),
-            (tr!("Decision records (ADRs)"), root.join("docs").join("adr")),
-            (tr!("Legal compliance"), root.join("docs").join("legal").join("compliance.md")),
-            ("README", root.join("README.md")),
-            (tr!("Engine crates (source)"), root.join("crates")),
-            (tr!("Desktop app (source)"), root.join("src")),
-            (tr!("Screenshots"), root.join("shots")),
-        ];
+        if !open {
+            return;
+        }
+        let id = egui::Id::unique("files_window");
+        crate::windows::scrim(ctx, id);
+        let mut entries: Vec<(String, PathBuf, bool)> = platform::places()
+            .into_iter()
+            .filter_map(|(label, path)| {
+                let p = path?;
+                let is_guide = label == "User guide";
+                Some((crate::i18n::t(label).to_string(), p, is_guide))
+            })
+            .collect();
+        if let Some(themes) = self.themes_dir.clone().or_else(platform::themes_dir) {
+            entries.push((tr!("Themes").to_string(), themes, false));
+        }
         let mut opened: Option<Result<(), String>> = None;
-        let shown = crate::windows::new(ctx, tr!("Project Files")).id(egui::Id::unique("files_window")).open(&mut open).collapsible(false).resizable(false).default_width(620.0).show(ctx, |ui| {
-            ui.label(theme::text(theme::Type::Label, tr!("Where AnimateStrike's documents and files are on this computer")));
-            ui.add_space(4.0);
-            egui::Grid::new("files").num_columns(3).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
-                for (label, path) in &entries {
-                    ui.label(theme::text(theme::Type::Body, *label).strong());
-                    ui.label(theme::text(theme::Type::Path, path.display().to_string()).color(if path.exists() { T.text } else { T.text_faint }));
-                    if ui.add_enabled(path.exists(), egui::Button::new(tr!("Open"))).named(&tr!("Open {label}", label = label)).clicked() {
-                        opened = Some(open_in_system(path));
+        let mut open_guide = false;
+        let mut save_doc = false;
+        let mut reveal_doc: Option<PathBuf> = None;
+        let doc_path = self.s.path.clone();
+        let title = tr!("App Folders & Files");
+        let shown = crate::windows::new(ctx, title)
+            .id(id)
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
+            .default_width(680.0)
+            .show(ctx, |ui| {
+                ui.set_width(660.0);
+                ui.label(theme::text(theme::Type::Label, tr!("Where AnimateStrike keeps settings, recovery copies, templates, plug-ins, and the offline guide")));
+                ui.add_space(8.0);
+                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                    let row_w = ui.available_width();
+                    let label_w = 128.0f32;
+                    let btn_w = 96.0f32;
+                    let path_w = (row_w - label_w - btn_w - 28.0).max(200.0);
+                    for (idx, (label, path, is_guide)) in entries.iter().enumerate() {
+                        let fill = if idx % 2 == 0 { T.panel } else { T.panel_alt };
+                        egui::Frame::NONE
+                            .fill(fill)
+                            .corner_radius(T.rc())
+                            .inner_margin(egui::Margin::symmetric(8, 4))
+                            .show(ui, |ui| {
+                                ui.set_width(row_w - 16.0);
+                                ui.horizontal(|ui| {
+                                    ui.allocate_ui_with_layout(egui::vec2(label_w, theme::TARGET), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                        ui.add(egui::Label::new(theme::text(theme::Type::Body, label.as_str()).strong()).truncate());
+                                    });
+                                    let path_str = path.display().to_string();
+                                    ui.allocate_ui_with_layout(egui::vec2(path_w, theme::TARGET), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                        ui.add(egui::Label::new(theme::text(theme::Type::Path, path_str.clone()).color(T.text_dim)).truncate())
+                                            .on_hover_text(path_str);
+                                    });
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        let btn_label = if *is_guide { tr!("Open Guide") } else { tr!("Open") };
+                                        if ui.add_sized([btn_w, theme::TARGET], egui::Button::new(btn_label)).named(&tr!("Open {label}", label = label)).clicked() {
+                                            if *is_guide {
+                                                open_guide = true;
+                                            } else {
+                                                opened = Some(
+                                                    std::fs::create_dir_all(path)
+                                                        .map_err(|e| e.to_string())
+                                                        .and_then(|()| open_in_system(path)),
+                                                );
+                                            }
+                                        }
+                                    });
+                                });
+                            });
                     }
-                    ui.end_row();
-                }
-                let doc = self.s.path.as_ref().map_or_else(|| tr!("not saved yet (File › Save)").to_string(), |p| p.display().to_string());
-                ui.label(theme::text(theme::Type::Body, tr!("Current document")).strong());
-                ui.label(theme::text(theme::Type::Path, doc));
-                ui.end_row();
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.add_space(4.0);
+                    egui::Frame::NONE
+                        .fill(T.panel)
+                        .corner_radius(T.rc())
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .show(ui, |ui| {
+                            ui.set_width(row_w - 16.0);
+                            ui.horizontal(|ui| {
+                                ui.allocate_ui_with_layout(egui::vec2(label_w, theme::TARGET), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    ui.add(egui::Label::new(theme::text(theme::Type::Body, tr!("Current document")).strong()).truncate());
+                                });
+                                match &doc_path {
+                                    Some(p) => {
+                                        let ps = p.display().to_string();
+                                        ui.allocate_ui_with_layout(egui::vec2(path_w, theme::TARGET), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                            ui.add(egui::Label::new(theme::text(theme::Type::Path, ps.clone())).truncate())
+                                                .on_hover_text(ps);
+                                        });
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if ui.add_sized([btn_w, theme::TARGET], egui::Button::new(tr!("Show"))).named(tr!("Show current document in folder")).clicked() {
+                                                reveal_doc = Some(p.clone());
+                                            }
+                                        });
+                                    }
+                                    None => {
+                                        ui.allocate_ui_with_layout(egui::vec2(path_w, theme::TARGET), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                            ui.add(egui::Label::new(theme::text(theme::Type::Caption, tr!("Not saved yet"))).truncate());
+                                        });
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if ui.add_sized([btn_w, theme::TARGET], egui::Button::new(tr!("Save…"))).named(tr!("Save current document")).clicked() {
+                                                save_doc = true;
+                                            }
+                                        });
+                                    }
+                                }
+                            });
+                        });
+                });
+                ui.add_space(6.0);
+                ui.label(theme::text(theme::Type::Caption, tr!("Missing app folders are created automatically when you open them.")));
             });
-            ui.add_space(4.0);
-            ui.label(theme::text(theme::Type::Caption, tr!("Saved documents and exports go where you type in the save box; a plain name lands in the folder AniCraft was started from.")));
-        });
-        crate::a11y::name_title_bar(&shown, tr!("Project Files"));
-        match opened {
-            Some(Err(e)) => self.status_err(e),
-            Some(Ok(())) => self.status_ok(tr!("Opened in your system's file viewer")),
-            None => {}
+        crate::a11y::name_title_bar(&shown, title);
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            open = false;
+        }
+        if open_guide {
+            self.open_user_guide();
+        } else if save_doc {
+            open = false;
+            self.invoke("file.save_as");
+        } else if let Some(p) = reveal_doc {
+            match platform::reveal_in_folder(&p) {
+                Ok(()) => self.status_ok(tr!("Opened in your system's file viewer")),
+                Err(e) => self.status_err(e),
+            }
+        } else {
+            match opened {
+                Some(Err(e)) => self.status_err(e),
+                Some(Ok(())) => self.status_ok(tr!("Opened in your system's file viewer")),
+                None => {}
+            }
         }
         self.show_files = open;
     }
@@ -5662,7 +5770,7 @@ impl App {
         // held, and so the next Ctrl/⌘+V comes through (issue #197). A browser sends that key
         // press whatever its clipboard holds.
         if std::mem::take(&mut self.copied) && !platform::WEB {
-            ctx.copy_text(tr!("Copied from AniCraft").to_string());
+            ctx.copy_text(tr!("Copied from AnimateStrike").to_string());
         }
 
         // An edit late in this frame (after the stage drew) must be shown without waiting for

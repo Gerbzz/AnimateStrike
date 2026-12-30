@@ -900,7 +900,12 @@ fn preview(app: &mut App, ui: &mut egui::Ui) {
         LibraryItem::Sound(id) => {
             waveform(app, ui, inner, id);
             let play = Rect::from_min_size(pos2(r.right() - TARGET - 4.0, r.top() + 4.0), vec2(TARGET, TARGET));
-            let resp = ui.put(play, egui::Button::new("▶").min_size(vec2(TARGET, TARGET)));
+            let resp = ui.interact(play, ui.scope_id().with(("lib_play_sound", id.0)), Sense::click());
+            let hot = resp.hovered() || resp.has_focus();
+            ui.painter().rect_filled(play, T.rc(), if hot { T.hover } else { T.header });
+            ui.painter().rect_stroke(play, T.rc(), Stroke::new(1.0, if hot { T.control_edge } else { T.border }), StrokeKind::Inside);
+            icons::paint(ui.painter(), Rect::from_center_size(play.center(), vec2(14.0, 14.0)), Icon::Play, if hot { T.icon_hot } else { T.icon });
+            a11y::focus_ring(ui, &resp);
             a11y::control(ui, &resp, Role::Button, tr!("Play the sound"), None);
             if resp.on_hover_text(tr!("Plays the sound on its own")).clicked()
                 && let Some(dec) = app.s.doc.sound(id).and_then(|x| x.decoded())

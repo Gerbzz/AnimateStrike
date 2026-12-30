@@ -206,7 +206,7 @@ fn fail(id: &Value, error: impl Into<String>) -> Value {
 }
 
 /// The message when a tool call never got its turn.
-pub const BUSY: &str = "AniCraft was busy for 60 s (an edit in progress in the window, such as a drag, typing or a plug-in dialog), so this call was not run. Try again.";
+pub const BUSY: &str = "AnimateStrike was busy for 60 s (an edit in progress in the window, such as a drag, typing or a plug-in dialog), so this call was not run. Try again.";
 
 /// Where a tool call's answer goes: the control port's connection, or an agent's (`agents`).
 pub type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;

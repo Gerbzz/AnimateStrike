@@ -532,6 +532,63 @@ fn checked(app: &App, id: &str) -> Option<bool> {
     }
 }
 
+/// Shared menu item renderer with a crisp vector `Icon::Check` gutter for check items (never
+/// raw Unicode `"✔ "` or proportional-space padding), right-aligned shortcut label, and clean
+/// AccessKit role/state metadata.
+fn menu_button(ui: &mut egui::Ui, label: &str, shortcut: &str, checked: Option<bool>, enabled: bool) -> egui::Response {
+    use crate::theme::{T, TARGET, font};
+    use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+
+    let p = ui.painter();
+    let label_color = if enabled { T.text } else { T.text_faint };
+    let key_color = T.text_faint;
+    let label_g = p.layout_no_wrap(label.to_string(), font(Type::Body), label_color);
+    let key_g = if shortcut.is_empty() {
+        None
+    } else {
+        Some(p.layout_no_wrap(shortcut.to_string(), font(Type::Key), key_color))
+    };
+    let left_pad = if checked.is_some() { 26.0 } else { 10.0 };
+    let right_pad = 10.0;
+    let gap = if key_g.is_some() { 18.0 } else { 0.0 };
+    let needed_w = left_pad + label_g.rect.width() + gap + key_g.as_ref().map_or(0.0, |g| g.rect.width()) + right_pad;
+    let w = ui.available_width().max(needed_w);
+    let (rect, resp) = ui.add_enabled_ui(enabled, |ui| ui.allocate_exact_size(vec2(w, TARGET), Sense::click())).inner;
+    let hot = enabled && (resp.hovered() || resp.has_focus());
+    let p = ui.painter();
+    if hot {
+        p.rect_filled(rect, T.rc(), T.hover);
+    }
+    if resp.has_focus() {
+        p.rect_stroke(rect.shrink(1.0), T.rc(), Stroke::new(2.0, T.accent), StrokeKind::Inside);
+    }
+    if checked == Some(true) {
+        let icon_r = Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), vec2(13.0, 13.0));
+        crate::icons::paint(p, icon_r, crate::icons::Icon::Check, if enabled { T.accent_text } else { T.text_faint });
+    }
+    p.galley(pos2(rect.left() + left_pad, rect.center().y - label_g.rect.height() * 0.5), label_g, label_color);
+    if let Some(kg) = key_g {
+        p.galley(pos2(rect.right() - right_pad - kg.rect.width(), rect.center().y - kg.rect.height() * 0.5), kg, key_color);
+    }
+    ui.ctx().accesskit_node_builder(resp.id, |node| {
+        use egui::accesskit::{Role, Toggled};
+        match checked {
+            Some(on) => {
+                node.set_role(Role::MenuItemCheckBox);
+                node.set_toggled(if on { Toggled::True } else { Toggled::False });
+            }
+            None => {
+                node.set_role(Role::MenuItem);
+            }
+        }
+        node.set_label(label.to_string());
+        if !shortcut.is_empty() {
+            node.set_keyboard_shortcut(shortcut.to_string());
+        }
+    });
+    resp
+}
+
 fn item(app: &mut App, ui: &mut egui::Ui, spec: &CommandSpec) {
     let label = match spec.id {
         "edit.undo" if app.s.array_preview_active() => tr!("Undo Array edit").to_string(),
@@ -539,31 +596,10 @@ fn item(app: &mut App, ui: &mut egui::Ui, spec: &CommandSpec) {
         "edit.undo" => app.s.undo_label().map_or_else(|| crate::i18n::t_cmd(spec.id, spec.label).to_string(), |l| tr!("Undo {action}", action = crate::i18n::t_dyn(l))),
         _ => crate::i18n::t_cmd(spec.id, spec.label).to_string(),
     };
-    // Settings show whether they are on, as check items do.
     let on = checked(app, spec.id);
-    let name = label.clone();
-    let label = match on {
-        Some(true) => format!("✔ {label}"),
-        Some(false) => format!("   {label}"),
-        None => label,
-    };
-    let button = egui::Button::new(label).shortcut_text(text(Type::Key, platform::shortcut_label(app.keymap.primary(spec.id).unwrap_or(""))));
-    // What this build can't do stays in its usual place, dimmed, saying why (the web build).
+    let shortcut = platform::shortcut_label(app.keymap.primary(spec.id).unwrap_or(""));
     let missing = platform::unavailable(spec.id);
-    let r = ui.add_enabled(enabled(app, spec.id) && missing.is_none(), button);
-    // A setting is a check item to a screen reader too: its name without the tick drawn for
-    // the eye, and whether it is on (every toggling command, not one of them).
-    if let Some(on) = on {
-        use egui::accesskit::{Role, Toggled};
-        ui.ctx().accesskit_node_builder(r.id, |node| {
-            node.set_role(Role::MenuItemCheckBox);
-            node.set_label(name);
-            node.set_toggled(if on { Toggled::True } else { Toggled::False });
-            if let Some(key) = app.keymap.primary(spec.id) {
-                node.set_keyboard_shortcut(platform::shortcut_label(key));
-            }
-        });
-    }
+    let r = menu_button(ui, &label, &shortcut, on, enabled(app, spec.id) && missing.is_none());
     let r = match missing {
         Some(why) => r.on_disabled_hover_text(crate::i18n::t(why)),
         None => r,
@@ -595,8 +631,7 @@ pub fn cmd_item(app: &mut App, ui: &mut egui::Ui, id: &str) {
 /// A check item for state that is not a registry command's own (context menus). `label` is
 /// already in the interface language (`tr!`).
 pub fn check_item(ui: &mut egui::Ui, label: &str, checked: bool, enabled: bool) -> bool {
-    let label = if checked { format!("✔ {label}") } else { format!("   {label}") };
-    let clicked = ui.add_enabled(enabled, egui::Button::new(label)).clicked();
+    let clicked = menu_button(ui, label, "", Some(checked), enabled).clicked();
     if clicked {
         pressed(ui);
         ui.close();
@@ -606,12 +641,8 @@ pub fn check_item(ui: &mut egui::Ui, label: &str, checked: bool, enabled: bool) 
 
 /// A view item (not a registry command); `label` is already translated.
 fn ui_item(ui: &mut egui::Ui, label: &str, shortcut: &str, checked: Option<bool>) -> bool {
-    let label_text = match checked {
-        Some(true) => format!("✔ {label}"),
-        Some(false) => format!("   {label}"),
-        None => label.to_string(),
-    };
-    let clicked = ui.add(egui::Button::new(label_text).shortcut_text(text(Type::Key, platform::shortcut_label(shortcut)))).clicked();
+    let key = platform::shortcut_label(shortcut);
+    let clicked = menu_button(ui, label, &key, checked, true).clicked();
     if clicked {
         pressed(ui);
         ui.close();
@@ -758,6 +789,12 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui, top: &str, cmds: &
                     }
                 }
             });
+            if ui_item(ui, tr!("Performance Diagnostics"), "", Some(app.prefs.show_diagnostics)) {
+                let mut p = app.prefs.clone();
+                p.show_diagnostics = !p.show_diagnostics;
+                let ctx = ui.ctx().clone();
+                app.set_prefs(&ctx, p);
+            }
             ui.separator();
             registry_items(app, ui, top, cmds);
         }
@@ -854,16 +891,12 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui, top: &str, cmds: &
                 app.open_guide_search();
             }
             ui.separator();
-            #[cfg(not(target_arch = "wasm32"))]
-            if !crate::brand::disable_updates() && ui_item(ui, tr!("Check for Updates…"), "", None) {
-                app.updates.check(ui.ctx());
-            }
             if ui_item(ui, tr!("Command Palette…"), "Ctrl+K", None) {
                 app.palette = Some(crate::dialogs::Palette::default());
             }
             ui.separator();
             // (The web build has no folders to show.)
-            if !platform::WEB && ui_item(ui, tr!("Project Files & Docs…"), "", None) {
+            if !platform::WEB && ui_item(ui, tr!("App Folders & Files…"), "", None) {
                 app.show_files = true;
             }
             if ui_item(ui, tr!("Licenses & Notices"), "", None) {

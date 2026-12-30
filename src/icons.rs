@@ -95,6 +95,9 @@ pub enum Icon {
     Spiral,
     Flip,
     Plus,
+    Minus,
+    Check,
+    Close,
     Trash,
     Copy,
     Ellipsis,
@@ -110,7 +113,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 92] = [
+    pub const ALL: [Icon; 95] = [
         Icon::PanelFramePicker,
         Icon::Lasso,
         Icon::PolygonLasso,
@@ -128,6 +131,9 @@ impl Icon {
         Icon::PanelActions,
         Icon::Warp,
         Icon::Plus,
+        Icon::Minus,
+        Icon::Check,
+        Icon::Close,
         Icon::Trash,
         Icon::Copy,
         Icon::Ellipsis,
@@ -331,6 +337,9 @@ impl Icon {
             Icon::ClipStage => ("anicraft-clip-stage", false),
             // New layer, Delete, Duplicate and a panel's options menu.
             Icon::Plus => ("plus", false),
+            Icon::Minus => ("minus", false),
+            Icon::Check => ("check", false),
+            Icon::Close => ("x", false),
             Icon::Trash => ("trash", false),
             Icon::Copy => ("copy", false),
             Icon::Ellipsis => ("ellipsis", false),
@@ -433,6 +442,9 @@ static FILES: &[(&str, &str)] = &[
     ("folder", include_str!("../assets/icons/folder.svg")),
     ("folder-open", include_str!("../assets/icons/folder-open.svg")),
     ("plus", include_str!("../assets/icons/plus.svg")),
+    ("minus", include_str!("../assets/icons/minus.svg")),
+    ("check", include_str!("../assets/icons/check.svg")),
+    ("x", include_str!("../assets/icons/x.svg")),
     ("trash", include_str!("../assets/icons/trash.svg")),
     ("copy", include_str!("../assets/icons/copy.svg")),
     ("ellipsis", include_str!("../assets/icons/ellipsis.svg")),

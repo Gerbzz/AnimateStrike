@@ -83,7 +83,7 @@ pub fn tools(app: &mut App, ui: &mut egui::Ui, flow: ToolFlow) {
 
 pub(crate) fn tools_aligned(app: &mut App, ui: &mut egui::Ui, flow: ToolFlow, align: egui::RectAlign) {
     let area = ui.max_rect();
-    let hidden = egui::scroll_area::ScrollBarVisibility::AlwaysHidden;
+    let visible = egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded;
     let gap = ui.spacing().item_spacing;
     // The magnet and colour wells sit outside the scrolling region.
     let items = |app: &mut App, ui: &mut egui::Ui| {
@@ -101,16 +101,84 @@ pub(crate) fn tools_aligned(app: &mut App, ui: &mut egui::Ui, flow: ToolFlow, al
     };
     match flow {
         ToolFlow::Column => {
-            let height = (ui.available_height() - 2.0 * (TOOL_BUTTON + gap.y) - 4.0).max(0.0);
-            egui::ScrollArea::vertical().id_salt("tools").max_height(height).scroll_bar_visibility(hidden).show(ui, |ui| {
+            let overflow_id = ui.make_persistent_id("tools_col_overflow");
+            let pending_id = overflow_id.with("pending_off");
+            let (mut can_up, mut can_down): (bool, bool) = ui.ctx().data(|d| d.get_temp(overflow_id).unwrap_or((false, false)));
+            let pending_off: Option<f32> = ui.ctx().data_mut(|d| d.remove_temp(pending_id));
+            let arrow_h = 18.0f32;
+            let footer_h = 2.0 * (TOOL_BUTTON + gap.y) + 6.0;
+            let room_for_arrows = ui.available_height() >= footer_h + TOOL_BUTTON + (arrow_h + gap.y) + 10.0;
+            // Place the compact up/down overflow bar below the scroll area (never above it) so
+            // scrolling off the top never shifts tool buttons under the user's pointer.
+            let show_bar = room_for_arrows && (can_up || can_down);
+            let bar_h = if show_bar { arrow_h + gap.y } else { 0.0 };
+            let height = (ui.available_height() - footer_h - bar_h).max(0.0);
+            let mut sa = egui::ScrollArea::vertical()
+                .id_salt("tools")
+                .max_height(height)
+                .scroll_bar_visibility(visible);
+            if let Some(target_off) = pending_off {
+                sa = sa.vertical_scroll_offset(target_off);
+            }
+            let out = sa.show(ui, |ui| {
                 egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 0)).show(ui, |ui| ui.vertical_centered(|ui| items(app, ui)));
             });
+            let max_off = (out.content_size.y - out.inner_rect.height()).max(0.0);
+            let off = out.state.clamped_offset().y.clamp(0.0, max_off);
+            can_up = off > 1.0;
+            can_down = max_off > 1.0 && off < max_off - 1.0;
+            if show_bar {
+                let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), arrow_h), Sense::hover());
+                let half = (strip.width() * 0.5).floor();
+                let up_r = Rect::from_min_max(strip.left_top(), pos2(strip.left() + half, strip.bottom()));
+                let dn_r = Rect::from_min_max(pos2(strip.left() + half, strip.top()), strip.right_bottom());
+                let up_resp = ui.interact(up_r, overflow_id.with("up"), if can_up { Sense::click() } else { Sense::hover() });
+                if can_up && up_resp.hovered() {
+                    ui.painter().rect_filled(up_r, T.rc(), T.hover);
+                }
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(up_r.center(), vec2(11.0, 11.0)),
+                    Icon::ChevronUp,
+                    if !can_up { T.text_faint } else if up_resp.hovered() { T.icon_hot } else { T.icon },
+                );
+                a11y::control(ui, &up_resp, Role::Button, tr!("Scroll tools up"), None);
+                if up_resp.on_hover_text(tr!("Scroll tools up")).clicked() && can_up {
+                    let next = (off - (TOOL_BUTTON + gap.y) * 3.0).max(0.0);
+                    ui.ctx().data_mut(|d| d.insert_temp(pending_id, next));
+                    ui.ctx().request_repaint();
+                }
+                let dn_resp = ui.interact(dn_r, overflow_id.with("dn"), if can_down { Sense::click() } else { Sense::hover() });
+                if can_down && dn_resp.hovered() {
+                    ui.painter().rect_filled(dn_r, T.rc(), T.hover);
+                }
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(dn_r.center(), vec2(11.0, 11.0)),
+                    Icon::ChevronDown,
+                    if !can_down { T.text_faint } else if dn_resp.hovered() { T.icon_hot } else { T.icon },
+                );
+                a11y::control(ui, &dn_resp, Role::Button, tr!("Scroll tools down"), None);
+                if dn_resp.on_hover_text(tr!("More tools below — click or scroll down")).clicked() && can_down {
+                    let next = (off + (TOOL_BUTTON + gap.y) * 3.0).min(max_off);
+                    ui.ctx().data_mut(|d| d.insert_temp(pending_id, next));
+                    ui.ctx().request_repaint();
+                }
+            }
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(overflow_id, (can_up, can_down));
+            });
+            ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0, T.separator));
             egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 0)).show(ui, |ui| ui.vertical_centered(|ui| tool_footer(app, ui)));
         }
         ToolFlow::Row => {
             let width = (ui.available_width() - 2.0 * (TOOL_BUTTON + gap.x) - 4.0).max(0.0);
-            egui::ScrollArea::horizontal().id_salt("tools_row").max_width(width).scroll_bar_visibility(hidden).show(ui, |ui| {
-                egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 6)).show(ui, |ui| ui.horizontal(|ui| items(app, ui)));
+            crate::theme::toolbar_scroll_bars(ui);
+            egui::ScrollArea::horizontal().id_salt("tools_row").max_width(width).scroll_bar_visibility(visible).show(ui, |ui| {
+                egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 6)).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    ui.horizontal(|ui| items(app, ui));
+                });
             });
             egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 6)).show(ui, |ui| ui.horizontal(|ui| tool_footer(app, ui)));
         }
@@ -496,19 +564,25 @@ pub fn status_bar(app: &mut App, ui: &mut egui::Ui) {
         // the render and cache diagnostics before the message.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let wide = ui.available_width() >= 1000.0;
+            let diag = app.prefs.show_diagnostics;
             let small = |t: String| text(Type::Data, t).color(T.text_faint);
-            ui.label(small(tr!("undo {steps} · {size} MB", steps = app.s.history().undo_len(), size = format!("{:.1}", app.s.history().bytes() as f32 / (1024.0 * 1024.0)))));
-            ui.add_space(12.0);
+            let undo_steps = app.s.history().undo_len();
+            if diag {
+                ui.label(small(tr!("undo {steps} · {size} MB", steps = undo_steps, size = format!("{:.1}", app.s.history().bytes() as f32 / (1024.0 * 1024.0)))));
+                ui.add_space(12.0);
+            } else if undo_steps > 0 {
+                ui.label(small(trn!("{n} undo step", "{n} undo steps", undo_steps)));
+                ui.add_space(12.0);
+            }
             // An assistant can edit this window (ADR 0104): always in view while that is so.
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(port) = crate::remote::port(app) {
                 ui.label(text(Type::Label, tr!("Remote control on (port {port})", port = port)).color(T.text_faint))
-                    .on_hover_text(tr!("An assistant can edit this document through a control port on this computer. Its edits appear here at once and undo like your own. Started with --control; close AniCraft to turn it off."));
+                    .on_hover_text(tr!("An assistant can edit this document through a control port on this computer. Its edits appear here at once and undo like your own. Started with --control; close AnimateStrike to turn it off."));
                 ui.add_space(12.0);
             }
-            // Agents in the open window (Let AI agents use this window, or the launcher's switch with the
-            // AI-MCP flag): in view while they can edit it, and when they can't although they are
-            // allowed, with why.
+            // Agents in the open window: in view while they can edit it, and when they can't
+            // although they are allowed, with why.
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(status) = crate::remote::agents_status(app) {
                 if let Some(problem) = status.problem.as_ref().filter(|p| !matches!(p, craft_automation::agents::LinkProblem::NotAllowed)) {
@@ -516,15 +590,15 @@ pub fn status_bar(app: &mut App, ui: &mut egui::Ui) {
                     ui.add_space(12.0);
                 } else if status.port.is_some() {
                     ui.label(text(Type::Label, tr!("AI agents on")).color(T.text_faint))
-                        .on_hover_text(tr!("AI agents can edit this document while you let them (Preferences › Agents, or the PWDS Strike Launcher's Settings › AI agents with the suite's AI-MCP flag). Their edits appear here at once and undo like your own. Only programs on this computer can connect."));
+                        .on_hover_text(tr!("AI agents can edit this document while enabled in Preferences › Agents. Their edits appear here at once and undo like your own. Only local programs can connect."));
                     ui.add_space(12.0);
                 }
             }
             if let Some(a) = crate::autosave::status(app, now) {
-                ui.label(small(a)).on_hover_text(tr!("A recovery copy of your unsaved work. If AniCraft closes unexpectedly, the next start offers it back."));
+                ui.label(small(a)).on_hover_text(tr!("A recovery copy of your unsaved work. If AnimateStrike closes unexpectedly, the next start offers it back."));
                 ui.add_space(12.0);
             }
-            if wide {
+            if diag && wide {
                 if let Some((n, mb, hit)) = app.stage_cache.stats() {
                     ui.label(small(tr!("cache {frames} fr · {size} MB · {hit}% hit", frames = n, size = format!("{mb:.0}"), hit = format!("{hit:.0}"))));
                     ui.add_space(12.0);
@@ -536,6 +610,7 @@ pub fn status_bar(app: &mut App, ui: &mut egui::Ui) {
                     None => tr!("render {ms} ms · tiles {ready}/{needed}", ms = ms, ready = ready, needed = needed),
                 };
                 ui.label(small(line));
+                ui.add_space(12.0);
             }
             if let Some(p) = app.cursor_stage {
                 ui.label(small(format!("x {:.0}  y {:.0}", p.x, p.y)));
@@ -3266,14 +3341,14 @@ fn frame_props(app: &mut App, ui: &mut egui::Ui, layer: &anicraft_engine::doc::L
                             match pins.iter().find(|q| q.frame == offset) {
                                 Some(&q) if q != first && q != last => {
                                     let tip = tr!("Point {anchor} shapes the path only again; the X and Y keyframes of frame {frame} go", anchor = q.anchor, frame = frame + 1);
-                                    if ui.small_button(tr!("Unpin")).on_hover_text(tip).named(tr!("Unpin the motion path point at this frame")).clicked() {
+                                    if ui.add(egui::Button::new(tr!("Unpin")).min_size(vec2(0.0, TARGET))).on_hover_text(tip).named(tr!("Unpin the motion path point at this frame")).clicked() {
                                         app.run("motion.unpin_point", json!({"frame": frame}));
                                     }
                                 }
                                 Some(_) => {}
                                 None if first.frame < offset && offset < last.frame => {
                                     let tip = tr!("Add a point where the object is on frame {frame}, pinned to it: nothing moves now, and the object passes the point then however the path is edited", frame = frame + 1);
-                                    if ui.small_button(tr!("Pin Here")).on_hover_text(tip).named(tr!("Pin the motion path at this frame")).clicked() {
+                                    if ui.add(egui::Button::new(tr!("Pin Here")).min_size(vec2(0.0, TARGET))).on_hover_text(tip).named(tr!("Pin the motion path at this frame")).clicked() {
                                         app.run("motion.pin_point", json!({"frame": frame}));
                                     }
                                 }
@@ -3310,7 +3385,7 @@ fn frame_props(app: &mut App, ui: &mut egui::Ui, layer: &anicraft_engine::doc::L
                                 Some(crate::ease_editor::Picked::Edit) => crate::ease_editor::open_here(app),
                                 None => {}
                             }
-                            if ui.button("✎").on_hover_text(tr!("Edit Ease…")).named(tr!("Edit Ease…")).clicked() {
+                            if crate::timeline::icon_button(ui, tr!("Edit Ease…"), None, Icon::Pencil).clicked() {
                                 crate::ease_editor::open_here(app);
                             }
                         });
