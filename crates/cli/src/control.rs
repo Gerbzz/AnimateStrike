@@ -423,11 +423,11 @@ fn answer(line: &str, token: &str, tx: &Sender<Request>, wake: &Wake) -> (Value,
     };
     if !token_matches(req.token.as_deref(), token) {
         let why = if req.token.is_none() { "missing token" } else { "wrong token" };
-        return (fail(&req.id, format!("{why}: send the \"token\" from {CONTROL_FILE} in AniCraft's settings folder (or {TOKEN_ENV})")), false);
+        return (fail(&req.id, format!("{why}: send the \"token\" from {CONTROL_FILE} in AnimateStrike's settings folder (or {TOKEN_ENV})")), false);
     }
     let id = &req.id;
     match req.method.as_str() {
-        "hello" => (ok(id, json!({"app": "AniCraft", "version": env!("CARGO_PKG_VERSION"), "protocol": PROTOCOL})), true),
+        "hello" => (ok(id, json!({"app": "AnimateStrike", "version": env!("CARGO_PKG_VERSION"), "protocol": PROTOCOL})), true),
         "tools.list" => (ok(id, mcp::tools()), true),
         "tools.call" => {
             let Some(name) = req.params.get("name").and_then(Value::as_str) else { return (fail(id, "tools.call needs a tool \"name\" in params"), true) };
@@ -442,14 +442,14 @@ fn answer(line: &str, token: &str, tx: &Sender<Request>, wake: &Wake) -> (Value,
             });
             let request = Request::new(name.to_string(), arguments, roots, Instant::now() + REQUEST_TIMEOUT, reply);
             if tx.send(request).is_err() {
-                return (fail(id, "AniCraft is closing"), false);
+                return (fail(id, "AnimateStrike is closing"), false);
             }
             wake();
             match rx.recv_timeout(REQUEST_TIMEOUT + GRACE) {
                 Ok(Ok(result)) => (ok(id, result), true),
                 Ok(Err(e)) => (fail(id, e), true),
-                Err(RecvTimeoutError::Timeout) => (fail(id, "AniCraft didn't answer in time; the call may still have run. Check with anicraft_document before trying again."), true),
-                Err(RecvTimeoutError::Disconnected) => (fail(id, "AniCraft closed before answering"), false),
+                Err(RecvTimeoutError::Timeout) => (fail(id, "AnimateStrike didn't answer in time; the call may still have run. Check with anicraft_document before trying again."), true),
+                Err(RecvTimeoutError::Disconnected) => (fail(id, "AnimateStrike closed before answering"), false),
             }
         }
         other => (fail(id, format!("unknown method '{other}' (hello, tools.list, tools.call)")), true),
@@ -488,7 +488,7 @@ pub fn find_token(env: Option<String>, file: Option<&Path>) -> Result<String, St
 fn not_running(port: Option<u16>) -> String {
     let port = port.unwrap_or(DEFAULT_PORT);
     format!(
-        "AniCraft isn't open with remote control on. Start it with `anicraft --control {port}` (the \"AniCraft (Claude)\" shortcut), then try again; there is no need to restart the assistant."
+        "AnimateStrike isn't open with remote control on. Start it with `anicraft --control {port}`, then try again; there is no need to restart the assistant."
     )
 }
 
@@ -576,7 +576,7 @@ impl Bridge {
         let sent = writeln!(conn.writer, "{line}").and_then(|()| conn.writer.flush());
         let reply = sent.map_err(|e| e.to_string()).and_then(|()| match read_line(&mut conn.reader, MAX_LINE) {
             Ok(Some(l)) => Ok(l),
-            Ok(None) => Err("AniCraft closed the connection".to_string()),
+            Ok(None) => Err("AnimateStrike closed the connection".to_string()),
             Err(LineError::Io(e)) => Err(e.to_string()),
             Err(_) => Err("unreadable reply".to_string()),
         });
@@ -643,7 +643,7 @@ anicraft_run_script for several in order. Frames in params are 0-based. Commands
 selection, which anicraft_document reports (the person may change them between your calls). Use anicraft_render to see a \
 frame. Commands that would lose work or replace a file refuse until params include \"confirm\": true; ask the person before \
 confirming. Files can be read only inside the automation read root and written only inside the automation write root the \
-person gave this server; an error names them. If AniCraft isn't open with remote control on, the tools say how to start it.";
+person gave this server; an error names them. If AnimateStrike isn't open with remote control on, the tools say how to start it.";
 
 impl mcp::Backend for Bridge {
     fn instructions(&self) -> &'static str {
@@ -656,7 +656,7 @@ impl mcp::Backend for Bridge {
             Err(BridgeError::NotRunning(e)) => Ok(mcp::text_result(&Value::String(e), true)),
             Err(BridgeError::Lost(e)) => {
                 let what = if mcp::tool_changes_document(name) { " It may have been made: check with anicraft_document before trying again." } else { "" };
-                Ok(mcp::text_result(&Value::String(format!("The connection to AniCraft broke ({e}).{what}")), true))
+                Ok(mcp::text_result(&Value::String(format!("The connection to AnimateStrike broke ({e}).{what}")), true))
             }
         }
     }

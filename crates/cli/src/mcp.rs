@@ -31,7 +31,7 @@ const MAX_PICTURE_EDGE: f32 = 2048.0;
 const MAX_STEPS: usize = 10_000;
 
 /// The headless server's instructions (an in-process document no one sees).
-pub const INSTRUCTIONS: &str = "AniCraft is a 2D animation studio. Every edit is a command: call \
+pub const INSTRUCTIONS: &str = "AnimateStrike is a 2D animation studio. Every edit is a command: call \
 anicraft_commands to find one (filter by words such as 'tween' or 'export'), then anicraft_run \
 with its id and params, or anicraft_run_script for several in order. Frames in params are \
 0-based. Commands act on the current scene, layer, frame and selection, which anicraft_document \
@@ -53,7 +53,7 @@ pub fn tools() -> Value {
 fn with_folders_tool(mut tools: Value) -> Value {
     if let Value::Array(list) = &mut tools {
         let mut folders = craft_control::agents::folders_tool();
-        folders["title"] = json!("Where AniCraft opens and saves files");
+        folders["title"] = json!("Where AnimateStrike opens and saves files");
         folders["annotations"] = json!({"readOnlyHint": true, "openWorldHint": false});
         list.push(folders);
     }
@@ -65,14 +65,14 @@ fn own_tools() -> Value {
     json!([
         {
             "name": "anicraft_commands",
-            "title": "List AniCraft commands",
+            "title": "List AnimateStrike commands",
             "description": "Lists the commands anicraft_run accepts: id, label, menu, shortcut, a summary of their params, and whether they change the document. Optionally only those whose id or label contains `filter`.",
             "inputSchema": {"type": "object", "properties": {"filter": {"type": "string", "description": "Words to look for in the id or label, e.g. \"tween\" or \"export\"."}}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {
             "name": "anicraft_run",
-            "title": "Run an AniCraft command",
+            "title": "Run an AnimateStrike command",
             "description": "Runs one command (see anicraft_commands) with its params and returns its result, plus the document revision and current frame. Commands that would lose work or replace a file need \"confirm\": true in params.",
             "inputSchema": {
                 "type": "object",
@@ -86,7 +86,7 @@ fn own_tools() -> Value {
         },
         {
             "name": "anicraft_run_script",
-            "title": "Run several AniCraft commands",
+            "title": "Run several AnimateStrike commands",
             "description": "Runs commands in order and returns each result. Stops at the first error and says which step failed; the steps before it stay done (undo them with edit.undo).",
             "inputSchema": {
                 "type": "object",
@@ -330,7 +330,7 @@ pub fn handle<B: Backend + ?Sized>(s: &mut B, line: &str) -> Option<Value> {
             json!({
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": false}},
-                "serverInfo": {"name": "anicraft", "title": "AniCraft", "version": env!("CARGO_PKG_VERSION")},
+                "serverInfo": {"name": "anicraft", "title": "AnimateStrike", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": s.instructions()
             })
         }

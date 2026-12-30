@@ -1651,7 +1651,7 @@ impl App {
     /// seconds) so the stage shows them. Without ffmpeg the status bar says so.
     #[cfg(not(target_arch = "wasm32"))]
     fn open_reference_video(&mut self) {
-        let clip = std::env::temp_dir().join("anicraft-reference-shot.mkv");
+        let clip = std::env::temp_dir().join("animatestrike-reference-shot.mkv");
         let made = std::process::Command::new(anicraft_engine::video::program(None))
             .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=duration=2:size=640x360:rate=24", "-c:v", "mpeg4", "-q:v", "3"])
             .arg(&clip)
@@ -1698,7 +1698,7 @@ impl App {
                 env * (t * 220.0 * std::f32::consts::TAU).sin()
             })
             .collect();
-        let path = std::env::temp_dir().join("anicraft-beat.wav");
+        let path = std::env::temp_dir().join("demo-beat.wav");
         if std::fs::write(&path, anicraft_audio::wav::encode(rate, 1, &beat, anicraft_audio::wav::Bits::Int16)).is_err() {
             return false;
         }
@@ -1737,7 +1737,7 @@ impl App {
             }
         }
         speech.extend(std::iter::repeat_n(0.0, (rate / 3) as usize));
-        let path = std::env::temp_dir().join("anicraft-hello.wav");
+        let path = std::env::temp_dir().join("demo-hello.wav");
         if std::fs::write(&path, anicraft_audio::wav::encode(rate, 1, &speech, anicraft_audio::wav::Bits::Int16)).is_err() {
             return false;
         }
@@ -1857,7 +1857,7 @@ impl App {
                 // Publish Settings (ADR 0060) on the sample, saved in a temporary folder: the GIF
                 // on and its options showing; or the report of publishing it (the HTML page and
                 // a small GIF, the soundtrack skipped: the sample has no sounds).
-                let dir = std::env::temp_dir().join("anicraft-publish-shot");
+                let dir = std::env::temp_dir().join("animatestrike-publish-shot");
                 let _ = std::fs::create_dir_all(&dir);
                 self.s.path = Some(dir.join("walk.anicraft"));
                 self.run("publish.settings_set", json!({"format": "gif", "enabled": true, "scale": 0.5, "from": 0, "to": 23}));
@@ -1873,7 +1873,7 @@ impl App {
             Some("publishanim") => {
                 // Publish Settings with the animated PNG on (ADR 0063): played three times,
                 // transparent, the WebP on beside it.
-                let dir = std::env::temp_dir().join("anicraft-publish-shot");
+                let dir = std::env::temp_dir().join("animatestrike-publish-shot");
                 let _ = std::fs::create_dir_all(&dir);
                 self.s.path = Some(dir.join("walk.anicraft"));
                 self.run("publish.settings_set", json!({"format": "apng", "enabled": true, "loop": 3}));
@@ -2357,7 +2357,7 @@ impl App {
                 } else if let Some(id) = self.s.visible_elements().iter().find(|e| e.name == "play_btn").map(|e| e.id.0) {
                     self.run("symbol.edit", json!({"id": id}));
                     let tone: Vec<f32> = (0..4410).map(|i| (i as f32 * 0.12).sin() * 0.6 * (-(i as f32) / 900.0).exp()).collect();
-                    let dir = std::env::temp_dir().join("anicraft-demo");
+                    let dir = std::env::temp_dir().join("animatestrike-demo");
                     let wav = dir.join("click.wav");
                     let _ = std::fs::create_dir_all(&dir);
                     if std::fs::write(&wav, anicraft_engine::doc::audio::wav::encode(44_100, 1, &tone, anicraft_engine::doc::audio::wav::Bits::Int16)).is_ok()

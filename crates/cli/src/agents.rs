@@ -31,7 +31,7 @@ use std::sync::Arc;
 /// AniCraft's id in the ArtCraft Launcher's catalog: the launcher's switch names it.
 pub const APP_ID: &str = "anicraft";
 /// AniCraft's name in messages and its default agent folder (`Documents/ArtCraft/Agents/AniCraft`).
-pub const APP_NAME: &str = "AniCraft";
+pub const APP_NAME: &str = "AnimateStrike";
 /// The agent settings in the settings folder: the control port, the folders agents may open
 /// from and save to, and the closed-app choice (`craft_control::agents::AgentSettings`, camelCase).
 pub const SETTINGS_FILE: &str = "agents.json";
@@ -178,18 +178,18 @@ impl WindowLink {
             let fresh = ControlClient::connect_challenged(conn.addr, &conn.token).map_err(|e| e.to_string());
             match fresh {
                 Ok(c) => *client = Some(c),
-                Err(e) => return Ok(mcp::text_result(&Value::String(format!("Couldn't reach the AniCraft window: {e}. Try again.")), true)),
+                Err(e) => return Ok(mcp::text_result(&Value::String(format!("Couldn't reach the AnimateStrike window: {e}. Try again.")), true)),
             }
         }
         let Some(c) = client.as_mut() else {
-            return Ok(mcp::text_result(&Value::String("Couldn't reach the AniCraft window. Try again.".into()), true));
+            return Ok(mcp::text_result(&Value::String("Couldn't reach the AnimateStrike window. Try again.".into()), true));
         };
         match c.call("tools.call", json!({"name": name, "arguments": args})) {
             Ok(result) => Ok(result),
             Err(e) if c.is_broken() => {
                 let what =
                     if mcp::tool_changes_document(name) { " It may have been made: check with anicraft_document before trying again." } else { "" };
-                Ok(mcp::text_result(&Value::String(format!("The connection to AniCraft broke ({e}).{what}")), true))
+                Ok(mcp::text_result(&Value::String(format!("The connection to AnimateStrike broke ({e}).{what}")), true))
             }
             Err(e) => Err(e),
         }
@@ -236,8 +236,8 @@ impl LiveBackend {
 
 /// The live server's instructions: the open window while agents may use it, otherwise a session
 /// of its own.
-pub const LIVE_INSTRUCTIONS: &str = "AniCraft is a 2D animation studio. While the person lets AI agents use AniCraft, \
-these tools act on the AniCraft window the person has open: every edit appears there immediately \
+pub const LIVE_INSTRUCTIONS: &str = "AnimateStrike is a 2D animation studio. While the person lets AI agents use AnimateStrike, \
+these tools act on the AnimateStrike window the person has open: every edit appears there immediately \
 and can be undone with Ctrl+Z (or edit.undo). Otherwise they act on a document of their own, without a window. Every edit \
 is a command: call anicraft_commands to find one (filter by words such as 'tween' or 'export'), then anicraft_run with its \
 id and params, or anicraft_run_script for several in order. Frames in params are 0-based. Commands act on the current \

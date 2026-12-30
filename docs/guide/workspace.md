@@ -1,22 +1,22 @@
 # The workspace
 
-This chapter is a tour of the AniCraft window: what each panel is for, how to find any
+This chapter is a tour of the AnimateStrike window: what each panel is for, how to find any
 command, how to move around the stage, and how to work with scenes. If you know Animate,
 most of it will be where you expect.
 
 Shortcuts are written the Windows and Linux way. On macOS, use ⌘ (Command) for Ctrl and ⌥
 (Option) for Alt: **Ctrl+K** is **⌘K**.
 
-![The AniCraft window with the sample animation open](images/workspace.png)
+![The AnimateStrike window with the sample animation open](images/workspace.png)
 
 ## The window layout
 
-AniCraft opens with the **Essentials** workspace: the panels docked as below. You can move
+AnimateStrike opens with the **Essentials** workspace: the panels docked as below. You can move
 every panel (see [Arranging panels and workspaces](#arranging-panels-and-workspaces)).
 
 | Area | Where | What it's for |
 |---|---|---|
-| Menu bar | top | Every command, grouped as in Animate: File, Edit, View, Insert, Modify, Commands, Control, Window, Help. On macOS there's also the AniCraft menu, with About, Settings… and Quit. |
+| Menu bar | top | Every command, grouped as in Animate: File, Edit, View, Insert, Modify, Commands, Control, Window, Help. On macOS there's also the AnimateStrike menu, with About, Settings… and Quit. |
 | Document tabs | below the menu bar | One tab for each open document. See [Document tabs](#document-tabs). |
 | Edit bar | above the stage | The scene menu, the path to the symbol you're editing, the active layer, the stage size, an **Onion skin** switch, the **Clip content outside the stage** button and the zoom menu. |
 | Tools | left | The drawing and editing tools, the **Snap to Objects** magnet, and the current fill and stroke colours. Drag the dotted grip at the top to move them. |
@@ -52,7 +52,7 @@ Shift+F10 opens its choices. Use Up and Down to move between tools, Enter to cho
 and Escape to close the menu.
 
 Each group remembers the last tool you chose, including tools chosen by shortcut.
-Its choice stays when you restart AniCraft. The active group always shows the tool
+Its choice stays when you restart AnimateStrike. The active group always shows the tool
 you are using. Snap to Objects and the fill and stroke
 swatches stay available while the tool buttons scroll.
 
@@ -83,11 +83,11 @@ Explorer, History, Layer Depth, Frame Picker, Timeline, Motion Editor, Actions a
 * **Floating windows** have their own window on the desktop, which you can put on another
   screen. They can hold **several panels as tabs**: drag a tab onto a floating window, or use
   **Stack With**. Drag a tab out of the window to move just that panel; drag the window's
-  dotted grip (or, inside the AniCraft window, its title bar) to move **the whole window back
+  dotted grip (or, inside the AnimateStrike window, its title bar) to move **the whole window back
   into a dock**, with the same blue drop areas. **Dock** puts its panels back where they came
   from. Your shortcuts with Ctrl or Alt (Undo, Save, Test Movie…) still work there. Where a
   system can't open another window (the web version), a floating window floats inside the
-  AniCraft window instead.
+  AnimateStrike window instead.
 * **Collapse a dock to icons** with the » button on its first group's header (or **Collapse
   the Dock to Icons** in the panel menu). The dock shrinks to a strip of panel icons, so the
   stage gets the room; hold the pointer over an icon for the panel's name. Click an icon to
@@ -121,7 +121,7 @@ Each workspace remembers how you changed it, until you choose **Window › Works
 the others, and Reset brings it back as you saved it. **Manage Workspaces…** lists them all:
 rename or delete your own (delete asks with a second click, as it can't be undone), and reset
 any that changed. The built-in ones can be reset but not renamed or deleted. Your workspaces
-and where every panel is are kept in your preferences, so AniCraft opens the way you left it.
+and where every panel is are kept in your preferences, so AnimateStrike opens the way you left it.
 
 ### Properties
 
@@ -190,15 +190,15 @@ you find it as you left it. Your tools, colours and panel layout stay the same f
 document to the next.
 
 **File › New**, **File › Open**, a recent file and a file dropped on the window each open in
-a new tab. If the file is already open, AniCraft shows its tab instead. The sample animation
-that AniCraft starts with makes way for the first document you open, as long as you haven't
+a new tab. If the file is already open, AnimateStrike shows its tab instead. The sample animation
+that AnimateStrike starts with makes way for the first document you open, as long as you haven't
 changed it.
 
 To move artwork between documents, copy it in one (**Ctrl+C**), show the other and paste
 (**Ctrl+V**). Symbols, images and sounds the artwork uses come along into the other
 document's Library. See [Symbols and the Library](symbols-and-library.md#copying-between-documents).
 
-When you close a tab that has unsaved changes, AniCraft asks whether to save them. When you
+When you close a tab that has unsaved changes, AnimateStrike asks whether to save them. When you
 quit, it asks once and lists every document with unsaved changes. Closing the last document
 leaves an empty one and shows the start screen.
 
@@ -290,11 +290,11 @@ Arrow keys nudge the selection by one screen pixel, or ten with **Shift**.
 
 ### Graphics card or CPU
 
-AniCraft draws the stage on your graphics card by default, which is much faster on big stages
+AnimateStrike draws the stage on your graphics card by default, which is much faster on big stages
 and busy scenes. The same menu, and **Preferences › Stage › Renderer**, offers:
 
 * **Graphics card (GPU)**: the default.
-* **CPU (reference)**: AniCraft's reference renderer. It's slower on large stages.
+* **CPU (reference)**: AnimateStrike's reference renderer. It's slower on large stages.
 
 The picture is the same either way. If there's no graphics card that can do the job, or a
 frame needs something the card can't draw, the CPU takes over for that moment. The status bar
@@ -337,7 +337,7 @@ searches as you type. You can search for:
 
 Choose whether to search this scene and the symbols in it, or the whole document. Click a
 result, or press **Find Next** (**F3**) or **Find Previous** (**Shift+F3**), to go there:
-AniCraft switches to the scene and frame, opens the symbol if needed, and selects the item.
+AnimateStrike switches to the scene and frame, opens the symbol if needed, and selects the item.
 
 **Replace** replaces the current result and moves on to the next one. **Replace All** is a
 single undo step, and asks first if it would change more than 100 places.

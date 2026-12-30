@@ -122,7 +122,7 @@ fn the_nightly_launch_protocol_is_refused() {
     for argv in [vec!["--launch-profile", "nightly-v1", "info", "--sample"], vec!["info", "--sample", "--profile-root=/x"]] {
         let got = invoke(argv.iter().copied());
         assert_eq!((got.code, got.out.as_str()), (2, ""), "{argv:?}");
-        assert!(got.err.contains("belong to the AniCraft Nightly window"), "{}", got.err);
+        assert!(got.err.contains("belong to the AnimateStrike Nightly window"), "{}", got.err);
     }
 }
 

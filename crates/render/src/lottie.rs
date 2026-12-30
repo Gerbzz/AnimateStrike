@@ -859,7 +859,7 @@ pub fn to_lottie_keyed(doc: &Document, name: &str, from: u32, to: u32, backgroun
         "ddd": 0,
         "assets": assets.list,
         "layers": layers,
-        "meta": {"g": format!("AniCraft {}", env!("CARGO_PKG_VERSION"))}
+        "meta": {"g": format!("AnimateStrike {}", env!("CARGO_PKG_VERSION"))}
     });
     let report = notes.into_iter().map(|(k, v)| (k.to_string(), v.len())).collect();
     LottieExport { json: root.to_string(), layers: artwork_layers, report }

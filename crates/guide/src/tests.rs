@@ -306,3 +306,24 @@ fn shared_html_escape_preserves_all_unicode_scalars() {
         assert_eq!(super::escape(text), previous_html_escape(text));
     }
 }
+
+#[test]
+fn rendered_guide_has_zero_upstream_brand_leaks_and_uses_spotify_strike_theme() {
+    for f in site() {
+        if f.path.ends_with(".html") || f.path == STYLESHEET || f.path == SEARCH_INDEX {
+            let text = String::from_utf8_lossy(&f.bytes);
+            assert!(!text.contains("AniCraft"), "{} leaked 'AniCraft'", f.path);
+            assert!(!text.contains("ArtCraft"), "{} leaked 'ArtCraft'", f.path);
+            assert!(!text.to_ascii_lowercase().contains("storytold"), "{} leaked 'storytold'", f.path);
+        }
+    }
+    let redirect = redirect_page("index.html");
+    assert!(redirect.contains("AnimateStrike User Guide") && !redirect.contains("AniCraft"));
+    let css = STYLE.to_ascii_lowercase();
+    for expected in ["#121212", "#181818", "#242424", "#333333", "#f97316", "#fb923c", "#c2410c"] {
+        assert!(css.contains(expected), "guide stylesheet missing expected Spotify/Strike token {expected}");
+    }
+    for forbidden in ["#1b1b1f", "#222227", "#2a2a31", "#34343c", "#2e66f0", "#6f97ff"] {
+        assert!(!css.contains(forbidden), "guide stylesheet still contains legacy blue-slate/cobalt token {forbidden}");
+    }
+}

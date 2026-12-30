@@ -8,7 +8,7 @@ use anicraft_engine::EngineError;
 
 /// The message of a refused Nightly launch: what the Nightly window's launcher passes, which this
 /// headless tool has no use for.
-pub(crate) const NIGHTLY_PROTOCOL: &str = "--launch-profile and --profile-root belong to the AniCraft Nightly window";
+pub(crate) const NIGHTLY_PROTOCOL: &str = "--launch-profile and --profile-root belong to the AnimateStrike Nightly window";
 
 #[derive(Debug, thiserror::Error)]
 pub enum CliError {
@@ -71,7 +71,7 @@ pub enum CliError {
     Json(#[from] serde_json::Error),
     #[error("over budget: {0}")]
     OverBudget(String),
-    #[error("--screenshot needs the AniCraft desktop app (`anicraft`) next to anicraft-cli; build it with `cargo build`")]
+    #[error("--screenshot needs the AnimateStrike desktop app (`anicraft`) next to anicraft-cli; build it with `cargo build`")]
     NoDesktopApp,
     #[error("could not start {}: {source}", path.display())]
     StartDesktop { path: PathBuf, source: std::io::Error },

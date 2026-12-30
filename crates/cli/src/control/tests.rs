@@ -171,7 +171,7 @@ fn a_call_through_the_port_matches_the_headless_server() {
     let app = App::start(Session::default());
     let mut c = app.connect();
     let hello = send(&mut c, &json!({"id": 1, "token": TOKEN, "method": "hello"}).to_string());
-    assert_eq!(hello, json!({"id": 1, "ok": true, "result": {"app": "AniCraft", "version": env!("CARGO_PKG_VERSION"), "protocol": PROTOCOL}}));
+    assert_eq!(hello, json!({"id": 1, "ok": true, "result": {"app": "AnimateStrike", "version": env!("CARGO_PKG_VERSION"), "protocol": PROTOCOL}}));
     let list = send(&mut c, &json!({"id": 2, "token": TOKEN, "method": "tools.list"}).to_string());
     assert_eq!(list["result"], mcp::tools());
     let args = json!({"command": "draw.rect", "params": {"x": 10, "y": 10, "w": 50, "h": 40, "fill": "#ff0000"}});

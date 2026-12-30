@@ -353,7 +353,7 @@ fn manager(app: &mut App, ctx: &egui::Context) {
                 action = Some(("plugin.reload", String::new()));
             }
             if let Some(f) = &folder
-                && ui.add_enabled(f.exists(), egui::Button::new(tr!("Show Folder"))).clicked()
+                && ui.button(tr!("Show Folder")).on_hover_text(tr!("Opens the plug-ins folder (created automatically if it does not exist yet)")).clicked()
             {
                 action = Some(("show", f.display().to_string()));
             }
@@ -368,10 +368,16 @@ fn manager(app: &mut App, ctx: &egui::Context) {
         Some(("plugin.remove", id)) => app.request("plugin.remove", json!({"id": id})),
         Some(("plugin.install", _)) => app.invoke("plugin.install"),
         Some(("plugin.reload", _)) => app.invoke("plugin.reload"),
-        Some(("show", f)) => match crate::app::open_in_system(std::path::Path::new(&f)) {
-            Ok(()) => app.status_ok(tr!("Opened the plug-ins folder")),
-            Err(e) => app.status_err(e),
-        },
+        Some(("show", f)) => {
+            let dir = std::path::Path::new(&f);
+            let res = std::fs::create_dir_all(dir)
+                .map_err(|e| e.to_string())
+                .and_then(|()| crate::app::open_in_system(dir));
+            match res {
+                Ok(()) => app.status_ok(tr!("Opened the plug-ins folder")),
+                Err(e) => app.status_err(e),
+            }
+        }
         _ => {}
     }
 }

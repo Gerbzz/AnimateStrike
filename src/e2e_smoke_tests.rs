@@ -143,12 +143,28 @@ fn brand_integrity_and_zero_dead_controls_across_surfaces() {
         "Preferences > About & Storage should provide live Open Guide button"
     );
 
-    // 7. Offline HTML User Guide uses AnimateStrike branding everywhere.
+    // 7. Commands › Manage Plug-ins: 'Show Folder' must stay enabled on fresh installs even when
+    //    the plug-ins folder does not yet exist on disk (auto-created on click).
+    app.show_prefs = false;
+    let missing_plugins_dir = std::env::temp_dir().join(format!("animatestrike-missing-plugins-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&missing_plugins_dir);
+    assert!(!missing_plugins_dir.exists());
+    app.s.plugins.set_folder(Some(missing_plugins_dir));
+    app.show_plugins = true;
+    let plugin_nodes = step_frames(&ctx, &mut app, vec2(1600.0, 940.0), 3);
+    let show_folder_btn = plugin_nodes
+        .iter()
+        .find(|n| n.role() == Role::Button && n.label() == Some("Show Folder"))
+        .expect("Commands > Manage Plug-ins should expose Show Folder button");
+    assert!(!show_folder_btn.is_disabled(), "Show Folder button in Manage Plug-ins must not be disabled when folder is missing");
+    app.show_plugins = false;
+
+    // 8. Offline HTML User Guide uses AnimateStrike branding everywhere.
     let guide_html = anicraft_guide::render_page(anicraft_guide::PAGES, 0);
     assert!(guide_html.contains("AnimateStrike User Guide"), "offline guide HTML missing AnimateStrike title");
-    assert!(!guide_html.contains("AniCraft User Guide"), "offline guide HTML leaked AniCraft User Guide");
+    assert!(!guide_html.contains("AniCraft"), "offline guide HTML leaked AniCraft");
     let redirect_html = anicraft_guide::redirect_page("index.html");
-    assert!(redirect_html.contains("AnimateStrike User Guide") && !redirect_html.contains("AniCraft User Guide"));
+    assert!(redirect_html.contains("AnimateStrike User Guide") && !redirect_html.contains("AniCraft"));
 }
 
 #[test]

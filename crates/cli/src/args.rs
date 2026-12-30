@@ -590,7 +590,7 @@ pub(crate) fn parse(args: &[OsString]) -> Result<Cli, clap::Error> {
             if let Some(target) = &mcp.bridge {
                 // The variable alone doesn't conflict: only the flag says this run wants plug-ins.
                 if plugins_given {
-                    return Err(usage_error("mcp", "--bridge acts on the open AniCraft window: it takes no --plugins"));
+                    return Err(usage_error("mcp", "--bridge acts on the open AnimateStrike window: it takes no --plugins"));
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 crate::control::parse_bridge_target(target).map_err(|reason| usage_error("mcp", format!("--bridge {target}: {reason}")))?;

@@ -242,10 +242,10 @@ pub fn apply(app: &mut App, act: Act) {
 
 /// A made-up AppImage in the temporary folder, for screenshots of the offer and of About.
 pub fn sample(tag: &str) -> Option<Desktop> {
-    let root = std::env::temp_dir().join(format!("anicraft-shot-desktop-{tag}"));
+    let root = std::env::temp_dir().join(format!("animatestrike-shot-desktop-{tag}"));
     let apps = root.join("My Apps"); // i18n-exempt: a sample folder name
     std::fs::create_dir_all(&apps).ok()?;
-    let appimage = apps.join(format!("AniCraft-{}-x86_64.AppImage", env!("CARGO_PKG_VERSION")));
+    let appimage = apps.join(format!("AnimateStrike-{}-x86_64.AppImage", env!("CARGO_PKG_VERSION")));
     std::fs::write(&appimage, b"").ok()?;
     Some(Desktop { appimage, data_home: root.join("share"), ..Default::default() })
 }
@@ -289,7 +289,7 @@ mod tests {
         let mut app = headless();
         let d = sample("moved-test").unwrap();
         let _ = std::fs::remove_dir_all(&d.data_home);
-        let old = d.appimage.with_file_name("AniCraft-old.AppImage");
+        let old = d.appimage.with_file_name("AnimateStrike-old.AppImage");
         std::fs::write(&old, b"").unwrap();
         app.s.execute("desktop.integrate", &json!({"appimage": old.display().to_string(), "data_home": d.data_home.display().to_string(), "refresh": false})).unwrap();
         // The old one is still there: the user chooses.
@@ -364,7 +364,7 @@ mod tests {
         apply(&mut app, Act::Add);
         assert_eq!(app.desktop.as_ref().map(|d| d.entry.clone()), Some(Entry::ThisCopy));
         frames(&ctx, &mut app, 2, vec![]);
-        let other = d.appimage.with_file_name("AniCraft-other.AppImage");
+        let other = d.appimage.with_file_name("AnimateStrike-other.AppImage");
         std::fs::write(&other, b"").unwrap();
         app.s.execute("desktop.integrate", &json!({"appimage": other.display().to_string(), "data_home": d.data_home.display().to_string(), "refresh": false})).unwrap();
         start_with(&mut app, d.clone(), false);

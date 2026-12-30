@@ -33,8 +33,8 @@ pub fn specs() -> Vec<CommandSpec> {
             "{appimage: absolute path to the .AppImage, data_home: absolute path (the user's $XDG_DATA_HOME, e.g. ~/.local/share), refresh? (default true: run update-mime-database and update-desktop-database, and bring an existing icon cache up to date)} writes the launcher, icons and file types there; again only rewrites what changed",
             integrate as crate::RunFn,
         ),
-        c("desktop.remove", "Remove from Applications Menu", "{data_home, refresh? (default true)} deletes the launcher, icons and file types desktop.integrate wrote; nothing when the entry there isn't AniCraft's", remove),
-        c("desktop.status", "Applications Menu Status", "{data_home, appimage? (to say whether the entry starts this copy)} whether AniCraft is in the applications menu, and which AppImage it starts", status),
+        c("desktop.remove", "Remove from Applications Menu", "{data_home, refresh? (default true)} deletes the launcher, icons and file types desktop.integrate wrote; nothing when the entry there isn't AnimateStrike's", remove),
+        c("desktop.status", "Applications Menu Status", "{data_home, appimage? (to say whether the entry starts this copy)} whether AnimateStrike is in the applications menu, and which AppImage it starts", status),
     ]
 }
 
@@ -132,7 +132,7 @@ pub fn exec_argument(path: &str) -> String {
 /// `TryExec` (so the entry hides itself if the file is moved or deleted) and the marker key.
 pub fn desktop_entry(appimage: &Path) -> Result<String> {
     let text = entry_text(appimage, "AppImage")?;
-    let mut out = String::from("# Added by AniCraft for the AppImage named in X-AniCraft-AppImage.\n# AniCraft's Preferences › About › Remove takes it away again.\n");
+    let mut out = String::from("# Added by AnimateStrike for the AppImage named in X-AniCraft-AppImage.\n# AnimateStrike's Preferences › About › Remove takes it away again.\n");
     for line in DESKTOP_TEMPLATE.lines() {
         let line = line.trim_end_matches('\r');
         if line.starts_with("Exec=") {
@@ -160,7 +160,7 @@ fn check_data_home(data_home: &Path) -> Result<()> {
     let text = entry_text(data_home, "data folder")?;
     let norm = text.trim_end_matches('/');
     if norm.is_empty() || SYSTEM.iter().any(|s| norm == *s || norm.starts_with(&format!("{s}/"))) {
-        return Err(EngineError::Param(format!("{text} is a system folder; AniCraft adds itself only to your own data folder (~/.local/share)")));
+        return Err(EngineError::Param(format!("{text} is a system folder; AnimateStrike adds itself only to your own data folder (~/.local/share)")));
     }
     Ok(())
 }
@@ -224,7 +224,7 @@ pub fn install(appimage: &Path, data_home: &Path) -> Result<Report> {
     if let Ok(old) = std::fs::read_to_string(&entry)
         && entry_appimage(&old).is_none()
     {
-        return Err(EngineError::State(format!("{} was not written by AniCraft, so it is left as it is", entry.display())));
+        return Err(EngineError::State(format!("{} was not written by AnimateStrike, so it is left as it is", entry.display())));
     }
     let mut r = Report::default();
     for (rel, data) in planned(appimage)? {
@@ -242,7 +242,7 @@ pub fn uninstall(data_home: &Path) -> Result<Vec<PathBuf>> {
     if let Ok(old) = std::fs::read_to_string(&entry)
         && entry_appimage(&old).is_none()
     {
-        return Err(EngineError::State(format!("{} was not written by AniCraft, so it is left as it is", entry.display())));
+        return Err(EngineError::State(format!("{} was not written by AnimateStrike, so it is left as it is", entry.display())));
     }
     let mut removed = Vec::new();
     for rel in owned_files() {

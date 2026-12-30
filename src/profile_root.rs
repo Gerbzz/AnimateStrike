@@ -8,8 +8,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// Directory names used by the stable AniCraft build under OS config/data/cache directories.
-pub const STABLE_DIR_NAMES: &[&str] = &["anicraft", "AniCraft"];
+/// Directory names used by the stable AnimateStrike build under OS config/data/cache directories.
+pub const STABLE_DIR_NAMES: &[&str] = &["animatestrike", "AnimateStrike", "anicraft"]; // i18n-exempt: fixed brand folder names
 
 /// Environment variables that would redirect one of AniCraft's profile folders outside the
 /// isolated nightly profile root.
@@ -27,7 +27,7 @@ pub const FOLDER_ONLY_ENTRIES: &[&str] = &["Recovery", "Logs", "plugins", "Templ
 pub fn app_profile_spec() -> craft_nightly::AppProfileSpec {
     craft_nightly::AppProfileSpec {
         app_id: "anicraft",
-        display_name: "AniCraft",
+        display_name: "AnimateStrike", // i18n-exempt: brand name
         stable_dir_names: STABLE_DIR_NAMES,
         stable_package_id: crate::platform::APP_ID,
         nightly_package_id: crate::platform::APP_ID_NIGHTLY_PACKAGE,
@@ -55,15 +55,16 @@ fn extra_forbidden_roots(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf>
     #[cfg(target_os = "windows")]
     {
         let mut roots = Vec::new();
-        // The MSI's default folder (packaging/windows/anicraft.wxs): ProgramFiles64\ArtCraft\
-        // AniCraft, which a per-user install makes %LOCALAPPDATA%\Programs\ArtCraft\AniCraft.
+        // The default install folders: ProgramFiles\PWDS\AnimateStrike and per-user %LOCALAPPDATA%\Programs\PWDS\AnimateStrike.
         if let Some(local) = non_empty_abs(&env, "LOCALAPPDATA") {
-            roots.push(local.join("Programs").join("ArtCraft").join("AniCraft")); // i18n-exempt: a path component
+            roots.push(local.join("Programs").join("PWDS").join("AnimateStrike")); // i18n-exempt: a path component
+            roots.push(local.join("Programs").join("AnimateStrike")); // i18n-exempt: a path component
         }
         // i18n-exempt: these are Windows environment variable names.
         for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
             if let Some(base) = non_empty_abs(&env, key) {
-                roots.push(base.join("ArtCraft").join("AniCraft")); // i18n-exempt: a path component
+                roots.push(base.join("PWDS").join("AnimateStrike")); // i18n-exempt: a path component
+                roots.push(base.join("AnimateStrike")); // i18n-exempt: a path component
             }
         }
         roots
@@ -80,12 +81,12 @@ fn extra_forbidden_roots(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf>
 
     #[cfg(target_os = "macos")]
     {
-        let mut roots = vec![PathBuf::from("/Applications").join("AniCraft.app")];
+        let mut roots = vec![PathBuf::from("/Applications").join("AnimateStrike.app")];
         if let Some(home) = non_empty_abs(&env, "HOME") {
             let library = home.join("Library"); // i18n-exempt: a path component
-            roots.push(library.join("Preferences").join("ai.storyteller.anicraft.plist")); // i18n-exempt: a path component
-            roots.push(library.join("Saved Application State").join("ai.storyteller.anicraft.savedState")); // i18n-exempt: a path component
-            roots.push(home.join("Applications").join("AniCraft.app")); // i18n-exempt: a path component
+            roots.push(library.join("Preferences").join("com.pwds.animatestrike.plist")); // i18n-exempt: a path component
+            roots.push(library.join("Saved Application State").join("com.pwds.animatestrike.savedState")); // i18n-exempt: a path component
+            roots.push(home.join("Applications").join("AnimateStrike.app")); // i18n-exempt: a path component
         }
         roots
     }
@@ -137,7 +138,7 @@ mod tests {
     fn app_profile_spec_matches_anicraft_contract() {
         let spec = app_profile_spec();
         assert_eq!(spec.app_id, "anicraft");
-        assert_eq!(spec.display_name, "AniCraft");
+        assert_eq!(spec.display_name, "AnimateStrike");
         assert_eq!(spec.stable_dir_names, STABLE_DIR_NAMES);
         assert_eq!(spec.stable_package_id, crate::platform::APP_ID);
         assert_eq!(spec.nightly_package_id, crate::platform::APP_ID_NIGHTLY_PACKAGE);

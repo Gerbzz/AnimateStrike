@@ -44,7 +44,7 @@ impl Agents {
     /// `switch` with `settings`.
     pub fn new(settings_dir: Option<PathBuf>, switch: AgentSwitch, settings: AgentSettings) -> Self {
         // i18n-exempt: the version string in the connection file, read by programs
-        let app = format!("AniCraft {}", env!("CARGO_PKG_VERSION"));
+        let app = format!("AnimateStrike {}", env!("CARGO_PKG_VERSION"));
         Self {
             link: AgentLink::new(settings_dir.clone(), app),
             switch,
@@ -156,7 +156,7 @@ impl Agents {
             match req.method.as_str() {
                 "hello" => {
                     let _ =
-                        reply.send(result_reply(Ok(json!({"app": "AniCraft", "version": env!("CARGO_PKG_VERSION"), "protocol": control::PROTOCOL}))));
+                        reply.send(result_reply(Ok(json!({"app": "AnimateStrike", "version": env!("CARGO_PKG_VERSION"), "protocol": control::PROTOCOL}))));
                 }
                 "tools.list" => {
                     let _ = reply.send(result_reply(Ok(mcp::tools())));

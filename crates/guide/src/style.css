@@ -1,21 +1,21 @@
-/* AniCraft User Guide (ADR 0069). The editor's graphite palette when the system is dark, a
-   light reading page otherwise; Inter for prose and JetBrains Mono for keys, ids and code, as in
-   the app (docs/ui-guidelines.md), with the system's fonts when they aren't installed. */
+/* AnimateStrike User Guide (ADR 0069). Spotify pure neutral matte charcoal + PWDS Strike Orange
+   when the system is dark, clean neutral light paper + high-contrast Strike Orange otherwise;
+   Inter for prose and JetBrains Mono for keys, ids and code, as in the app. */
 :root {
-  --bg: #fbfbfc; --panel: #f1f1f4; --text: #1b1b1f; --muted: #55555e; --line: #d8d8de;
-  --accent: #2e66f0; --code-bg: #ececf1;
+  --bg: #f8f8f8; --panel: #f0f0f0; --text: #121212; --muted: #4a4a4a; --line: #d4d4d4;
+  --accent: #c2410c; --accent-solid: #c2410c; --code-bg: #e8e8e8;
   --prose: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #1b1b1f; --panel: #222227; --text: #eeeef0; --muted: #a8a8b2; --line: #34343c;
-          --accent: #6f97ff; --code-bg: #2a2a31; }
+  :root { --bg: #121212; --panel: #181818; --text: #ffffff; --muted: #b3b3b3; --line: #333333;
+          --accent: #fb923c; --accent-solid: #f97316; --code-bg: #242424; }
 }
 * { box-sizing: border-box; }
 html { font-size: 16px; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--prose); line-height: 1.6; }
 a { color: var(--accent); }
-a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 8px; top: 8px; background: var(--panel); padding: 4px 8px; }
 header.top { padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); font-weight: 600; }
@@ -41,7 +41,7 @@ table { border-collapse: collapse; margin: 1em 0; display: block; overflow-x: au
 th, td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
 th { background: var(--panel); }
 img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; }
-blockquote { margin: 1em 0; padding: 4px 16px; border-left: 3px solid var(--accent); background: var(--panel); }
+blockquote { margin: 1em 0; padding: 4px 16px; border-left: 3px solid var(--accent-solid); background: var(--panel); }
 nav.pager { display: flex; justify-content: space-between; gap: 16px; margin-top: 3em; padding-top: 12px; border-top: 1px solid var(--line); }
 nav.pager a[rel="next"] { margin-left: auto; text-align: right; }
 footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 20px; border-top: 1px solid var(--line); }
@@ -51,7 +51,7 @@ form.search { margin-left: auto; display: flex; align-items: center; gap: 8px; f
 form.search label { color: var(--muted); font-size: 0.9rem; }
 form.search input { font: inherit; font-size: 0.95rem; width: 18rem; max-width: 60vw; padding: 4px 10px; color: var(--text);
   background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
-form.search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+form.search input:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 1px; }
 ol.results { list-style: none; padding: 0; margin: 1em 0; }
 ol.results li { margin: 0 0 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
 ol.results a { display: block; text-decoration: none; }

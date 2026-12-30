@@ -11,7 +11,7 @@ the panels, tools and shortcuts you know to AnimateStrike's, and lists what work
 
 ## Start here
 
-1. [Getting started](getting-started.md): install AniCraft, make your first animation and save it.
+1. [Getting started](getting-started.md): install AnimateStrike, make your first animation and save it.
 2. [The workspace](workspace.md): the panels, the stage, the command palette and finding your way around.
 
 ## Making animation
@@ -29,9 +29,9 @@ the panels, tools and shortcuts you know to AnimateStrike's, and lists what work
 ## Sharing your work
 
 12. [Exporting and Publish](exporting-and-publish.md): pictures, GIFs, animated PNG and WebP, video, HTML and Publish Settings.
-13. [Opening Animate files](opening-animate-files.md): what comes across from `.fla`, XFL and Lottie files, and what AniCraft tells you about the rest.
+13. [Opening Animate files](opening-animate-files.md): what comes across from `.fla`, XFL and Lottie files, and what AnimateStrike tells you about the rest.
 
-## Making AniCraft yours
+## Making AnimateStrike yours
 
 14. [Preferences, shortcuts, accessibility and languages](preferences-shortcuts-accessibility.md).
 15. [Plug-ins](plugins.md): add commands safely.

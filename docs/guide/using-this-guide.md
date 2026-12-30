@@ -1,8 +1,8 @@
 # Using this guide
 
-This guide comes with AniCraft and matches the version you have. It opens in your web browser and
+This guide comes with AnimateStrike and matches the version you have. It opens in your web browser and
 works without an internet connection. This chapter shows how to find things in it quickly: by
-searching, and by asking AniCraft for help on whatever you are working on.
+searching, and by asking AnimateStrike for help on whatever you are working on.
 
 On macOS, read **⌘** wherever this chapter says **Ctrl**.
 
@@ -46,7 +46,7 @@ Screen readers announce how many results there are as you type.
 
 ## Help for what you're working on
 
-Press **F1** in AniCraft and the guide opens at the section for what you are working on. AniCraft
+Press **F1** in AnimateStrike and the guide opens at the section for what you are working on. AnimateStrike
 decides what that is in this order:
 
 | What | Opens |
@@ -99,7 +99,7 @@ of the printout.
 
 ## In the web version
 
-In AniCraft in a web browser, the guide is served next to the editor and opens in a new tab.
+In AnimateStrike in a web browser, the guide is served next to the editor and opens in a new tab.
 Search and **Help › Help for This** work there too. **F1** does as well, but some browsers also
 open their own help page when you press it; use the menu item if yours does.
 

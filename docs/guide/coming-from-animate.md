@@ -1,22 +1,22 @@
 # Coming from Animate
 
-If you already know Adobe Animate (or Flash before it), most of AniCraft will feel familiar. This
-chapter maps what you know to where it is in AniCraft, lists the keys that work the same, and is
+If you already know Adobe Animate (or Flash before it), most of AnimateStrike will feel familiar. This
+chapter maps what you know to where it is in AnimateStrike, lists the keys that work the same, and is
 honest about what differs and what isn't there yet.
 
-AniCraft is an independent, open-source project, and is not affiliated with or endorsed by Adobe.
+AnimateStrike is an independent, open-source project, and is not affiliated with or endorsed by Adobe.
 
 On macOS, press ⌘ where this guide says Ctrl, and ⌥ where it says Alt.
 
 ## Panels
 
-AniCraft opens with its panels docked as in Animate's Essentials: tools on the left, the stage
+AnimateStrike opens with its panels docked as in Animate's Essentials: tools on the left, the stage
 in the middle, Properties and the Library on the right, and the timeline at the bottom. As in
 Animate, you drag a panel's tab to dock it elsewhere (the timeline above the stage, for
 example), stack it with other panels or float it, and **Window › Workspace** has Essentials,
 Animator and Designer, plus your own saved workspaces and Reset.
 
-| In Animate | In AniCraft |
+| In Animate | In AnimateStrike |
 |---|---|
 | Tools | The tools column on the left. A drawing tool's options show at the top of Properties while it is active. |
 | Timeline | The timeline at the bottom (**Window › Timeline**). |
@@ -36,7 +36,7 @@ Animator and Designer, plus your own saved workspaces and Reset.
 | Find and Replace | **Edit › Find and Replace** (**Ctrl+F**). |
 | Publish Settings | **File › Publish Settings…** (**Ctrl+Shift+F12**). |
 
-The Tools panel moves like the others: drag the dotted grip at its top. Not in AniCraft yet:
+The Tools panel moves like the others: drag the dotted grip at its top. Not in AnimateStrike yet:
 Components, Code Snippets and the Assets panel.
 See [The workspace](workspace.md) for a tour.
 
@@ -73,13 +73,13 @@ Most tools have the key you already know.
 | Zoom | **Z** | |
 | Object Drawing | **J** | Toggles between merge drawing and drawing objects. |
 
-Not in AniCraft yet: the Polygon and Magic Wand tools, the 3D tools, the Fluid Brush,
+Not in AnimateStrike yet: the Polygon and Magic Wand tools, the 3D tools, the Fluid Brush,
 Deco and the Spray Brush. More on the tools in [Drawing](drawing.md); Asset Warp is in
 [Masks, guides, camera and bones](masks-guides-camera-bones.md#asset-warp).
 
 ## Keys that work as in Animate
 
-| Action | Key | Menu in AniCraft |
+| Action | Key | Menu in AnimateStrike |
 |---|---|---|
 | Insert frame | **F5** | Insert › Timeline › Frame |
 | Remove frame | **Shift+F5** | Insert › Timeline › Remove Frame |
@@ -126,15 +126,15 @@ Deco and the Spray Brush. More on the tools in [Drawing](drawing.md); Asset Warp
 | Help | **F1** | Help › Help for This (the guide at the section for what you are pointing at) |
 | Keyboard Shortcuts | **Ctrl+Alt+Shift+K** | Edit › Keyboard Shortcuts |
 
-AniCraft also has **Home** and **End** (and **Shift+,** and **Shift+.**) for the first and last
+AnimateStrike also has **Home** and **End** (and **Shift+,** and **Shift+.**) for the first and last
 frame, and **Shift+PageUp** and **Shift+PageDown** for the previous and next scene.
 
 ### Keys that differ
 
-* **Ctrl+K** opens AniCraft's command palette, which finds any command by name. The Align panel
+* **Ctrl+K** opens AnimateStrike's command palette, which finds any command by name. The Align panel
   has no key by default; aligning is on **Ctrl+Alt+1** to **6**.
 * **Ctrl+G** and **Ctrl+Shift+G** group and ungroup, as in Animate. A drawing object that
-  mixes colours, such as the result of a Union, is a group in AniCraft: double-click it to edit
+  mixes colours, such as the result of a Union, is a group in AnimateStrike: double-click it to edit
   inside.
 * **Ctrl+F8** (New Symbol): not there yet. Draw something and convert it with **F8**.
 * **Ctrl+0** fits the stage in the window and **Ctrl+1** shows it at 100 %.
@@ -185,7 +185,7 @@ dragging items from another document's Library. See [Symbols and the Library](sy
 
 ### ActionScript
 
-AniCraft runs a subset of ActionScript 3.0 in frame scripts: timeline control (`stop()`,
+AnimateStrike runs a subset of ActionScript 3.0 in frame scripts: timeline control (`stop()`,
 `gotoAndPlay` and friends, on named instances too), mouse and keyboard listeners, `trace`,
 setting and reading instance properties, variables, `if`, loops and functions. Scripts in an
 Animate document are always kept with it. One that uses more than the subset doesn't run at all
@@ -197,7 +197,7 @@ ActionScript 1.0 and 2.0, and scripts placed on instances. See [Interactivity](i
 
 ### Files, Test Movie and publishing
 
-* AniCraft saves `.anicraft` documents, an open, documented format. It **opens** `.fla`, `.xfl`
+* AnimateStrike saves `.anicraft` documents, an open, documented format. It **opens** `.fla`, `.xfl`
   and XFL folders, as new documents named after the file, but can't save back to them. See
   [Opening Animate files](opening-animate-files.md).
 * There is **no SWF** export. For the web, **Export HTML Canvas** writes one page that plays the
@@ -208,7 +208,7 @@ ActionScript 1.0 and 2.0, and scripts placed on instances. See [Interactivity](i
 
 ## More that works as in Animate
 
-| In Animate | In AniCraft |
+| In Animate | In AnimateStrike |
 |---|---|
 | Several documents in tabs | A tab for each open document, below the menu bar. See [Document tabs](workspace.md#document-tabs). |
 | Saved workspaces | **Window › Workspace › Save Workspace…** and **Manage Workspaces…**. See [Workspaces](workspace.md#workspaces). |
@@ -218,7 +218,7 @@ ActionScript 1.0 and 2.0, and scripts placed on instances. See [Interactivity](i
 | Styles on single characters | Select characters with the Text tool and style them. See [Styling words and characters](text.md#styling-words-and-characters). |
 | Text on a path | **Modify › Text › Attach Text to Path**. See [Text on a path](text.md#text-on-a-path). |
 
-## Not in AniCraft yet
+## Not in AnimateStrike yet
 
 Besides the tools and keys above, these are still to come:
 

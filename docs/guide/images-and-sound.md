@@ -1,11 +1,11 @@
 # Images and sound
 
-This chapter covers bringing pictures, SVG drawings and sounds into AniCraft, and putting sound
+This chapter covers bringing pictures, SVG drawings and sounds into AnimateStrike, and putting sound
 to work on the timeline: sync, loops, fades, volume and sounds inside symbols and buttons.
 
 On a Mac, read **⌘** wherever this chapter says **Ctrl**, and **⌥** for **Alt**.
 
-## What AniCraft can bring in
+## What AnimateStrike can bring in
 
 | Kind | Files | Comes in as |
 |---|---|---|
@@ -14,7 +14,7 @@ On a Mac, read **⌘** wherever this chapter says **Ctrl**, and **⌥** for **Al
 | Sounds | WAV, Ogg Vorbis, MP3 | A sound in the Library, played from a keyframe |
 | Video | MP4, MOV, WebM, MKV, AVI and whatever else your ffmpeg reads | Frames on a layer, or a reference layer to trace over |
 
-Anything else is turned away with one line in the status bar that says what AniCraft takes.
+Anything else is turned away with one line in the status bar that says what AnimateStrike takes.
 
 ## Importing images
 
@@ -119,7 +119,7 @@ SVG files from illustration tools come in as artwork you can keep editing, not a
 
 ### What doesn't come across yet
 
-AniCraft lists these in the status bar after the import, instead of guessing:
+AnimateStrike lists these in the status bar after the import, instead of guessing:
 
 * images embedded in the SVG, filters, style sheets (inline styles are read) and pattern fills;
 * gradient strokes (drawn in one colour).
@@ -132,7 +132,7 @@ every copy changes. See [Symbols and the Library](symbols-and-library.md).
 
 ## Dropping files from your desktop
 
-You can drag files straight from your file manager onto AniCraft's window. Each drop is one
+You can drag files straight from your file manager onto AnimateStrike's window. Each drop is one
 undo step, however many files it brings, and a highlight shows where they will land.
 
 | Drop it on | What happens |
@@ -145,13 +145,13 @@ A drawing whose clipping needs several layers can't sit on one layer, so dropped
 it arrives as a graphic symbol instead. Locked layers, folders and the camera layer say why
 they won't take a drop.
 
-On the desktop, AniCraft learns exactly where you dropped once you move the pointer again; if
+On the desktop, AnimateStrike learns exactly where you dropped once you move the pointer again; if
 you don't, the drop lands in the middle of the view. Dropping `.anicraft`, `.fla` or `.xfl`
 files opens them instead (see [Opening Animate files](opening-animate-files.md)).
 
 ## Importing sounds
 
-AniCraft reads WAV, Ogg Vorbis and MP3 files.
+AnimateStrike reads WAV, Ogg Vorbis and MP3 files.
 
 * **File › Import › Import to Stage…** (**Ctrl+R**) with a sound puts it on a new layer, named
   after the file, starting at the playhead. The layer's frames run as long as the sound, so you
@@ -169,7 +169,7 @@ keyframes use asks first, and you can undo it.
 Use video as reference: trace over film (rotoscoping), or keep footage under your drawing to
 match its timing.
 
-AniCraft reads video with **ffmpeg**, a free program you install yourself. AniCraft has no video
+AnimateStrike reads video with **ffmpeg**, a free program you install yourself. AnimateStrike has no video
 decoder of its own, so nothing happens to your files that ffmpeg doesn't do. It is the same
 ffmpeg that **Export Video** uses. If it isn't installed, the Import Video window says so: get it
 from ffmpeg.org or your system's package manager so it is on your `PATH`, or set the environment
@@ -385,7 +385,7 @@ does. It is a first pass: expect to fix some mouths by hand afterwards.
 2. Put the dialogue on another layer, with **Stream** sync.
 3. Select the mouth and press **Lip Sync…** in **Properties** (beside Looping), or choose
    **Modify › Timeline › Auto Lip-Sync…**.
-4. Check the **Mouths**. AniCraft tells five mouth shapes apart and needs a frame of your
+4. Check the **Mouths**. AnimateStrike tells five mouth shapes apart and needs a frame of your
    symbol for each:
 
    | Mouth | Sounds | Frame label it looks for |

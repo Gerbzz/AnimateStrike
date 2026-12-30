@@ -294,7 +294,7 @@ pub fn to_json(doc: &Document) -> Result<String, EngineError> {
     let repaired = repaired_for_save(doc);
     let doc = repaired.as_ref().unwrap_or(doc);
     let paths = path_table::build_table(doc);
-    let generator = format!("AniCraft {}", env!("CARGO_PKG_VERSION"));
+    let generator = format!("AnimateStrike {}", env!("CARGO_PKG_VERSION"));
     let version = version_for(doc);
     path_table::write_with_paths(&paths, || craft_anicraft_format::write_version(version, &generator, &paths, &Val(doc))).map_err(|e| EngineError::Format(e.to_string()))
 }

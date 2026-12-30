@@ -1,6 +1,6 @@
 # Working headless
 
-Everything you do in AniCraft is a named command, and the same commands run without a window.
+Everything you do in AnimateStrike is a named command, and the same commands run without a window.
 This chapter is for technical artists and pipeline TDs: rendering from the command line, batch
 jobs, scripting edits as JSON, and connecting AI assistants.
 
@@ -8,11 +8,11 @@ On macOS, press ⌘ where this guide says Ctrl, and ⌥ where it says Alt.
 
 ## The command-line tool
 
-`anicraft-cli` comes with AniCraft:
+`anicraft-cli` comes with AnimateStrike:
 
 * **Windows**: `anicraft-cli.exe` sits next to `anicraft.exe` in the install folder. It isn't
   added to your `PATH`, so call it by its full path or add the folder yourself.
-* **macOS**: it is inside the app at `AniCraft.app/Contents/MacOS/anicraft-cli`, and also a
+* **macOS**: it is inside the app at `AnimateStrike.app/Contents/MacOS/anicraft-cli`, and also a
   separate download, `anicraft-cli-<version>-macos-universal.zip`, on the
   [releases page](https://github.com/Gerbzz/AnimateStrike/releases).
 * **Linux**: the deb and rpm packages install it as `/usr/bin/anicraft-cli`; the tarball has it
@@ -46,18 +46,15 @@ These rules hold everywhere:
   flag is not given (a blank variable counts as unset), loads WebAssembly plug-ins first. No
   other environment variable sets an option, and none can turn on a flag that overwrites.
 
-### RFC-0018
+### Command-line conventions
 
-The command-line tool follows
-[RFC-0018, command-line conventions](https://github.com/storytold/craft-contrib/blob/main/rfcs/0018-cli-conventions.md).
-Its help is the reference for every flag, as the rule asks; this page is the guide. What it
-does not meet yet:
+The command-line tool follows consistent, script-friendly CLI conventions: its `--help` output is
+the reference for every flag, exit code `2` reports usage errors before touching files, and exit
+code `1` reports runtime failures. Notes on current behaviour:
 
 * `serve`, `mcp` and the control channel report an error to the assistant as text inside their
   protocol, not as a typed error.
-* The ast-grep rules and the `AGENTS.md` line that asks agents to run them wait for the shared
-  workflow in craft-common-actions.
-* macOS and Windows have no man pages or completions (the RFC leaves them out).
+* macOS and Windows ship without shell man pages or tab-completion scripts.
 
 ## Rendering
 
@@ -139,7 +136,7 @@ anicraft-cli exec shot010.anicraft file.export_html '{"path":"web/shot010.html"}
 anicraft-cli exec shot010.anicraft file.export_video '{"path":"shot010.mp4"}'
 ```
 
-Video export streams frames to your own copy of ffmpeg. AniCraft looks for it in the `ffmpeg`
+Video export streams frames to your own copy of ffmpeg. AnimateStrike looks for it in the `ffmpeg`
 param, then the `ANICRAFT_FFMPEG` environment variable, then your `PATH`.
 
 On Windows PowerShell, quoting JSON on the command line is awkward. Put the steps in a script
@@ -195,7 +192,7 @@ app shows: what each format wrote, skipped or why it failed.
 
 ## Batch jobs for pipelines
 
-Because each call is a plain process with JSON in and out, AniCraft fits into any build system,
+Because each call is a plain process with JSON in and out, AnimateStrike fits into any build system,
 render farm or shell loop. Exit status is 0 on success and 1 on any error, with the message on
 standard error, so a failed step stops your pipeline.
 
@@ -250,7 +247,7 @@ See [Plug-ins](plugins.md).
 ## A live session: serve
 
 `anicraft-cli serve [file|--sample]` keeps one document open and reads one JSON request per
-line on standard input, answering one line each on standard output. Tools that drive AniCraft
+line on standard input, answering one line each on standard output. Tools that drive AnimateStrike
 interactively (a game engine exporter, a custom panel in another app) use it.
 
 ```text
@@ -343,12 +340,12 @@ Things to know:
   write root, the assistant can't save over it: it saves a copy inside the write root
   (`file.save_as`).
 * The server works on its own copy of the document, not on the window you have open. Save from
-  the assistant, then open the file in AniCraft. To have the assistant work in the window
+  the assistant, then open the file in AnimateStrike. To have the assistant work in the window
   instead, see the next section.
 
 ### An assistant in the window you have open
 
-Start AniCraft with `anicraft --control 9878`, and give the assistant
+Start AnimateStrike with `anicraft --control 9878`, and give the assistant
 `anicraft-cli mcp --bridge 9878` (with the same two `--automation-…-root` flags) as its server
 instead. The same five
 tools then act on the document in front of you: each edit shows at once and undoes with
@@ -356,14 +353,14 @@ tools then act on the document in front of you: each edit shows at once and undo
 9878)**.
 
 * Only programs on this computer, running as you, can connect: the port is not open to the
-  network, and each run has its own secret token, kept in the settings folder until AniCraft
+  network, and each run has its own secret token, kept in the settings folder until AnimateStrike
   closes.
 * An edit from the assistant waits while you are in the middle of a drag, so your undo steps
   and its own never mix.
 * Commands that would lose work still need `"confirm": true`, as above.
 * The two folders apply here too, to the assistant's commands only: your own work in the window
   is not limited.
-* Without `--control` nothing listens: remote control is off unless you start AniCraft this way.
+* Without `--control` nothing listens: remote control is off unless you start AnimateStrike this way.
 
 The full details are in
 [the MCP notes on GitHub](https://github.com/Gerbzz/AnimateStrike/blob/main/docs/mcp.md).
@@ -392,4 +389,4 @@ first match. See [Using this guide](using-this-guide.md).
 
 `anicraft-cli bench` builds a large generated document and times editing, undo, rendering,
 saving and autosave on your machine. Run it on a release build; `bench --check yes` compares the
-default scenario with AniCraft's published budgets and fails if one is missed.
+default scenario with AnimateStrike's published budgets and fails if one is missed.

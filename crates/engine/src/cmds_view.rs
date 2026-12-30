@@ -49,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Marquee Takes Touched Objects",
             "",
             None,
-            "{on?: bool} (default: toggle) the marquee takes the objects it only touches (on, as AniCraft starts) or only the objects wholly inside it; kept with the preferences",
+            "{on?: bool} (default: toggle) the marquee takes the objects it only touches (on, as AnimateStrike starts) or only the objects wholly inside it; kept with the preferences",
             false,
             |s, p| toggle(s, p, |a| &mut a.select_touching),
         ),

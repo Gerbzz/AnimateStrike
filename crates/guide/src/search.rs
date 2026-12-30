@@ -314,5 +314,5 @@ pub fn index_json(pages: &[Page], sections: &[Section]) -> String {
 
 /// `search-index.js`: the index as a script the search page loads.
 pub fn index_js(pages: &[Page]) -> String {
-    format!("// AniCraft User Guide search index, generated with the book. Do not edit.\nwindow.ANICRAFT_GUIDE_INDEX = {};\n", index_json(pages, &sections(pages)))
+    format!("// AnimateStrike User Guide search index, generated with the book. Do not edit.\nwindow.ANICRAFT_GUIDE_INDEX = {};\n", index_json(pages, &sections(pages)))
 }

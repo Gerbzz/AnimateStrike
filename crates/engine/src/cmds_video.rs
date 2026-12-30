@@ -296,7 +296,7 @@ fn set_video(s: &mut Session, p: &Value) -> Result<Value> {
         }
         v.offset = offset;
     }
-    let v = v.sanitized().ok_or_else(|| EngineError::Param("that is not a video AniCraft can refer to".into()))?;
+    let v = v.sanitized().ok_or_else(|| EngineError::Param("that is not a video AnimateStrike can refer to".into()))?;
     let layer = s.layer_mut(Some(id))?;
     layer.video = Some(Arc::new(v));
     Ok(json!({"layer": id.0, "video": video_json(layer)}))

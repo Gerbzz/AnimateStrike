@@ -4,7 +4,7 @@ The timeline is where your animation happens: layers stack your artwork from fro
 and frames lay it out in time. This chapter covers layers, frames and keyframes, playback,
 onion skin and Edit Multiple Frames.
 
-A note on keys: AniCraft uses **Ctrl** on Windows and Linux and **⌘** (Command) on macOS, and
+A note on keys: AnimateStrike uses **Ctrl** on Windows and Linux and **⌘** (Command) on macOS, and
 **Alt** is **⌥** (Option) on macOS. So **Ctrl+Alt+C** is **⌥⌘C** on a Mac. Every shortcut
 here is a default you can change in the shortcut editor (**Ctrl+Alt+Shift+K**); see
 [Preferences, shortcuts and accessibility](preferences-shortcuts-accessibility.md).
@@ -91,7 +91,7 @@ as you pick another layer (with the arrow keys or the stage). The other layers s
 and their settings are untouched. Click the button again to see every row.
 
 To give the frames more room, drag the line between the layer names and the frames to the left
-(or to the right for long layer names). Double-click the line to put it back. AniCraft remembers
+(or to the right for long layer names). Double-click the line to put it back. AnimateStrike remembers
 the width.
 
 ### Layer colours
@@ -176,7 +176,7 @@ Folders keep big timelines tidy.
 3. Click the folder's chevron to open or close it.
 
 Hiding or locking a folder hides or locks everything inside it. Folders can nest, and a folder
-moves with its contents. Deleting a folder deletes what's in it: AniCraft asks first, and undo
+moves with its contents. Deleting a folder deletes what's in it: AnimateStrike asks first, and undo
 brings it all back.
 
 ### Layer parenting
@@ -311,7 +311,7 @@ Each drag is one undo step.
 
 After you click in the timeline, plain **Ctrl+X**, **Ctrl+C** and **Ctrl+V** work on frames
 too. Pasting inserts the frames, as in Animate. Frames copied from several layers paste onto
-the layers below the one you paste into, and AniCraft creates any layers that are missing.
+the layers below the one you paste into, and AnimateStrike creates any layers that are missing.
 Symbols travel with the frames, even into another document.
 
 ### Reverse Frames
@@ -322,7 +322,7 @@ backwards. Select the frames to reverse; with no frames selected, the whole laye
 * Drawings change places and keep the time each was held. If you select only the first frame
   of a long last hold, that hold stays at the end: three drawings followed by a long pause
   become the three drawings in reverse order, followed by the same pause. Select the whole
-  hold to move it to the front. This is where AniCraft differs from Animate on purpose.
+  hold to move it to the front. This is where AnimateStrike differs from Animate on purpose.
 * Tweens run the other way, with their eases played backwards, so the motion is the same film
   run in reverse. A selection that cuts a tween part-way grows to the keyframes at its ends.
 * An ordinary motion tween is reversed inside its own span, including its curves, path and
@@ -412,7 +412,7 @@ Open the options from the arrow next to the onion buttons, a right-click on the 
 | **Fade by Distance** | Makes farther frames fainter. |
 | **Before** / **After** colour | Pick your own tints; **Reset** goes back to the theme's. |
 
-AniCraft remembers your choices. As in Animate, locked layers are left out of onion skin.
+AnimateStrike remembers your choices. As in Animate, locked layers are left out of onion skin.
 
 ### Onion skin per layer
 
@@ -470,7 +470,7 @@ You can drag files from your desktop straight onto a frame:
   needed.
 
 A highlight shows the cell it will land in, and the drop is one undo step. Locked layers,
-folders and the camera layer won't take a drop, and AniCraft tells you why. See
+folders and the camera layer won't take a drop, and AnimateStrike tells you why. See
 [Images and sound](images-and-sound.md) for more.
 
 ## Next steps

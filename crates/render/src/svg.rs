@@ -121,7 +121,7 @@ pub fn to_svg(dl: &DisplayList, stage: &Stage) -> String {
 
     let mut out = craft_svg::write::SvgWriter::fragment();
     out.root().attr("width", w).attr("height", h).attr("viewBox", format_args!("0 0 {w} {h}")).open();
-    out.raw(&format!("<!-- AniCraft {} -->", env!("CARGO_PKG_VERSION")));
+    out.raw(&format!("<!-- AnimateStrike {} -->", env!("CARGO_PKG_VERSION")));
     if !defs.is_empty() {
         out.tag("defs").open();
         out.raw(&defs);

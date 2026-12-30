@@ -514,7 +514,7 @@ fn mcp_command(a: &McpArgs, out: &mut &mut dyn Write, err: &mut dyn Write) -> Re
     };
     #[cfg(not(target_arch = "wasm32"))]
     if a.live() {
-        let dir = control::settings_dir().ok_or_else(|| CliError::Bridge("can't find AniCraft's settings folder (no home folder)".into()))?;
+        let dir = control::settings_dir().ok_or_else(|| CliError::Bridge("can't find AnimateStrike's settings folder (no home folder)".into()))?;
         let when_closed = a.when_closed.as_deref().and_then(craft_control::agents::WhenAppClosed::parse);
         let read = roots.as_ref().map(|r| r.read().to_vec()).unwrap_or_default();
         let write = roots.as_ref().and_then(|r| r.write().map(Path::to_path_buf));
@@ -803,7 +803,7 @@ pub fn serve<R: BufRead, W: Write>(s: &mut Session, input: R, out: &mut W) -> st
 
 /// [`serve`], inside automation roots when given.
 pub fn serve_in<R: BufRead, W: Write>(s: &mut Session, roots: Option<&Arc<Roots>>, input: R, out: &mut W) -> std::io::Result<()> {
-    writeln!(out, "{}", json!({"ready": true, "app": "AniCraft", "version": env!("CARGO_PKG_VERSION")}))?;
+    writeln!(out, "{}", json!({"ready": true, "app": "AnimateStrike", "version": env!("CARGO_PKG_VERSION")}))?;
     out.flush()?;
     let mut input = input;
     loop {
