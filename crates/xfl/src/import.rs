@@ -67,10 +67,10 @@ pub enum XflError {
 fn ani_zip_error(error: &crate::zip::ZipError) -> String {
     match error {
         crate::zip::ZipError::UnsupportedArchive(feature) => {
-            format!("the archive uses a zip feature AniCraft can't read ({feature})")
+            format!("the archive uses a zip feature AnimateStrike can't read ({feature})")
         }
         crate::zip::ZipError::Unsupported(name, feature) => {
-            format!("'{name}' uses a zip feature AniCraft can't read ({feature})")
+            format!("'{name}' uses a zip feature AnimateStrike can't read ({feature})")
         }
         other => other.to_string(),
     }
@@ -258,7 +258,7 @@ fn sound_format(data: &[u8], from_bin: bool, err: &anicraft_doc::audio::AudioErr
                 format!("WAV in {name}")
             }
             AudioError::Unsupported(what) => format!("{kind} with {what}"),
-            AudioError::TooLong => format!("{kind} longer than AniCraft plays"),
+            AudioError::TooLong => format!("{kind} longer than AnimateStrike plays"),
             AudioError::Empty => format!("{kind} holding no audio"),
             _ => format!("a damaged {kind} file"),
         };
@@ -418,7 +418,7 @@ fn paint(def: &X, bitmaps: &HashMap<String, BitmapId>, report: &mut Report) -> O
         // A paint AniCraft has no reading of: nothing says what colour it is, so the region is
         // left empty and said (ADR 0133).
         craft_xfl::shape::FillKind::Other => {
-            report.skip("fills of a kind AniCraft doesn't know (left out)");
+            report.skip("fills of a kind AnimateStrike doesn't know (left out)");
             None
         }
     }
@@ -451,7 +451,7 @@ pub(crate) fn stroke(def: &X, bitmaps: &HashMap<String, BitmapId>, report: &mut 
         NativeStroke::Dotted => Dash::dotted(native.dot_space().unwrap_or(3.0)),
         NativeStroke::Solid => None,
         NativeStroke::Other => {
-            report.skip("strokes of a kind AniCraft doesn't know (drawn solid)");
+            report.skip("strokes of a kind AnimateStrike doesn't know (drawn solid)");
             None
         }
         _ => {
@@ -521,7 +521,7 @@ impl<'a> Builder<'a> {
             unread = unread.saturating_add(parsed.unread);
             Edge { fill_left: edge.fill_style0().unwrap_or(0), fill_right: edge.fill_style1().unwrap_or(0), stroke: edge.stroke_style().unwrap_or(0), segs: parsed.segs }
         }).collect();
-        self.report.skip_many("outline parts AniCraft couldn't read (left out)", unread);
+        self.report.skip_many("outline parts AnimateStrike couldn't read (left out)", unread);
         let drawn = |e: &&Edge| !e.segs.is_empty();
         // Every index the shape declares counts as defined, usable or not: an edge naming a style
         // whose only definition was unusable is not a style the shape doesn't have.
@@ -597,7 +597,7 @@ impl<'a> Builder<'a> {
         let still = el.attr("libraryItemName").and_then(|n| self.videos.get(n)).copied();
         let found = still.flatten().and_then(|id| self.doc.bitmap(id).map(|b| (id, b.width as f32, b.height as f32)));
         let Some((bitmap, w, h)) = found else {
-            self.report.skip(if still.is_some() { "instances of videos AniCraft can't play" } else { "instances of missing videos" });
+            self.report.skip(if still.is_some() { "instances of videos AnimateStrike can't play" } else { "instances of missing videos" });
             return;
         };
         let size = |k: &str, natural: f32| el.f32(k).map(|t| t / TWIPS).filter(|v| v.is_finite() && *v > 0.0 && *v <= 100_000.0).unwrap_or(natural);
@@ -1160,8 +1160,8 @@ impl<'a> Builder<'a> {
                 None if let Some((w, h)) = over_budget => {
                     self.report.skip_named("bitmaps past the import pixel budget", format!("{shown}: {w} × {h} px"))
                 }
-                None if let Some(why) = why => self.report.skip_named("bitmaps in Animate's own format AniCraft can't decode", format!("{shown}: {why}")),
-                None if found_data => self.report.skip("bitmaps in formats AniCraft can't read"),
+                None if let Some(why) = why => self.report.skip_named("bitmaps in Animate's own format AnimateStrike can't decode", format!("{shown}: {why}")),
+                None if found_data => self.report.skip("bitmaps in formats AnimateStrike can't read"),
                 None if unreadable => self.report.skip("bitmaps whose files couldn't be read"),
                 None => self.report.skip("missing bitmap files"),
             }
@@ -1255,7 +1255,7 @@ impl<'a> Builder<'a> {
                     self.sounds.insert(name.to_string(), s.id);
                     self.doc.sounds.push(Arc::new(s));
                 }
-                (None, Some(why)) => self.report.skip_named("sounds in formats AniCraft can't decode", format!("{shown}: {why}")),
+                (None, Some(why)) => self.report.skip_named("sounds in formats AnimateStrike can't decode", format!("{shown}: {why}")),
                 (None, None) if unreadable => self.report.skip_named("sounds whose files couldn't be read", shown),
                 (None, None) => self.report.skip_named("missing sound files", shown),
             }
@@ -1340,7 +1340,7 @@ impl<'a> Builder<'a> {
                         (None, true) => "its file couldn't be read".into(),
                         (None, false) => "its file is missing".into(),
                     };
-                    self.report.skip_named("videos AniCraft can't play", format!("{shown}: {why}{length}"));
+                    self.report.skip_named("videos AnimateStrike can't play", format!("{shown}: {why}{length}"));
                     None
                 }
             };
@@ -1691,7 +1691,7 @@ fn fla_from(data: &[u8], fonts: Option<&Fonts>) -> Result<(Document, Report), Xf
     }
     if data.starts_with(&OLE_MAGIC) {
         return Err(XflError::NotXfl(
-            "this .fla was saved by Flash CS4 or earlier, in a format AniCraft can't read: open it in Animate and save it again".into(),
+            "this .fla was saved by Flash CS4 or earlier, in a format AnimateStrike can't read: open it in Animate and save it again".into(),
         ));
     }
     // Flash and Animate write end records that overstate the directory's size (#356): the

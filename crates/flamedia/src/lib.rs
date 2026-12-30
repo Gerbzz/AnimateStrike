@@ -82,13 +82,13 @@ pub enum DatError {
     #[error("the data is cut short")]
     Truncated,
     /// A variant that hasn't been observed, so isn't guessed at.
-    #[error("{0}, which AniCraft doesn't read yet")]
+    #[error("{0}, which AnimateStrike doesn't read yet")]
     Unsupported(String),
     /// A width or height of 0, or over [`MAX_EDGE`]; or rows narrower than their pixels.
     #[error("the image is empty, larger than 8192 px a side, or its rows are too short")]
     BadSize,
     /// Over [`MAX_SOUND_SAMPLES`].
-    #[error("longer than AniCraft plays")]
+    #[error("longer than AnimateStrike plays")]
     TooLong,
     /// Inconsistent with itself.
     #[error("damaged data: {0}")]

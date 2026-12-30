@@ -232,6 +232,6 @@ fn a_sound_of_the_wrong_length_or_shape_is_refused() {
 
 #[test]
 fn errors_read_as_sentences() {
-    assert_eq!(DatError::Unsupported("8-bit sound data".into()).to_string(), "8-bit sound data, which AniCraft doesn't read yet");
+    assert_eq!(DatError::Unsupported("8-bit sound data".into()).to_string(), "8-bit sound data, which AnimateStrike doesn't read yet");
     assert_eq!(DatError::Truncated.to_string(), "the data is cut short");
 }

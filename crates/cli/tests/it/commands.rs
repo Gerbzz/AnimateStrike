@@ -261,7 +261,7 @@ fn fla_dump_refuses_files_over_the_cap_and_other_formats() {
         let f = std::fs::File::create(&big).unwrap();
         std::io::Write::write_all(&mut &f, &anicraft_fla::MAGIC).unwrap();
         f.set_len(anicraft_fla::cfb::MAX_FILE + 1).unwrap();
-        assert!(failed(&["fla-dump", big.to_str().unwrap()]).contains("larger than AniCraft reads"));
+        assert!(failed(&["fla-dump", big.to_str().unwrap()]).contains("larger than AnimateStrike reads"));
     }
 }
 

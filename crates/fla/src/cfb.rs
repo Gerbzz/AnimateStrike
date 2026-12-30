@@ -29,14 +29,14 @@ const MAX_PATH_BYTES: usize = 64 << 20;
 pub enum Error {
     #[error("not a legacy Flash document: its first bytes are not the compound binary signature")]
     NotCompound,
-    #[error("this legacy Flash document is larger than AniCraft reads (over 1 GiB)")]
+    #[error("this legacy Flash document is larger than AnimateStrike reads (over 1 GiB)")]
     TooLarge,
     /// The container's structure is broken: why, as `craft-cfb` words it.
     #[error("this legacy Flash document is damaged: {0}")]
     Damaged(String),
     #[error("this legacy Flash document claims a stream far larger than the file could hold")]
     StreamTooLarge,
-    #[error("this legacy Flash document asks for more than AniCraft reads: {0}")]
+    #[error("this legacy Flash document asks for more than AnimateStrike reads: {0}")]
     OverLimit(String),
     #[error("no stream named {0:?} in this legacy Flash document")]
     NotFound(String),
@@ -126,7 +126,7 @@ impl<'a> Compound<'a> {
             let len = if parent_len == 0 { e.name.len() } else { parent_len + 1 + e.name.len() };
             path_bytes = path_bytes.saturating_add(len);
             if path_bytes > max_path_bytes {
-                return Err(Error::OverLimit("its entries' names add up to more than AniCraft reads".to_string()));
+                return Err(Error::OverLimit("its entries' names add up to more than AnimateStrike reads".to_string()));
             }
             if kind == Kind::Storage {
                 reached.insert(id, (depth, len));

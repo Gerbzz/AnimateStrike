@@ -7,9 +7,9 @@ use std::collections::HashMap;
 #[test]
 fn shared_zip_errors_keep_anicraft_import_wording() {
     let entry = XflError::from(crate::zip::ZipError::Unsupported("a.xml".into(), "encryption"));
-    assert_eq!(entry.to_string(), "'a.xml' uses a zip feature AniCraft can't read (encryption)");
+    assert_eq!(entry.to_string(), "'a.xml' uses a zip feature AnimateStrike can't read (encryption)");
     let archive = XflError::from(crate::zip::ZipError::UnsupportedArchive("split across several files"));
-    assert_eq!(archive.to_string(), "the archive uses a zip feature AniCraft can't read (split across several files)");
+    assert_eq!(archive.to_string(), "the archive uses a zip feature AnimateStrike can't read (split across several files)");
 }
 
 const DOC: &str = r##"<DOMDocument xmlns="http://ns.adobe.com/xfl/2008/" width="640" height="360" frameRate="30" backgroundColor="#336699">
@@ -316,7 +316,7 @@ fn a_shape_with_many_fill_styles_imports_each_region_in_one_pass() {
     assert!((left.min.x - 20.0).abs() < 0.01 && (left.max.x - 30.0).abs() < 0.01, "{left:?}");
     assert_eq!(report.skipped.get("fills in a style their shape doesn't have (left out)"), Some(&1));
     assert_eq!(report.skipped.get("fills with a gap in their outline (closed straight across)"), Some(&1));
-    assert_eq!(report.skipped.get("fills of a kind AniCraft doesn't know (left out)"), Some(&1));
+    assert_eq!(report.skipped.get("fills of a kind AnimateStrike doesn't know (left out)"), Some(&1));
 }
 
 /// A DOMShape that lists one style index twice. The first definition decides, and the bucket
@@ -375,7 +375,7 @@ fn a_duplicate_unsupported_definition_adds_no_skip() {
     let els = &doc.timeline(0).layers[0].keyframes[0].elements;
     let ElementKind::Shape(fill) = &els[0].kind else { panic!() };
     assert_eq!(fill.fill, Some(Paint::Solid(Rgba::hex(0xff0000))), "the first definition wins");
-    assert!(!report.skipped.contains_key("fills of a kind AniCraft doesn't know (left out)"), "{:?}", report.skipped);
+    assert!(!report.skipped.contains_key("fills of a kind AnimateStrike doesn't know (left out)"), "{:?}", report.skipped);
 
     let solid = r##"<StrokeStyle index="1"><SolidStroke weight="3"><fill><SolidColor color="#112233"/></fill></SolidStroke></StrokeStyle>"##;
     let ragged = r#"<StrokeStyle index="1"><RaggedStroke weight="2"/></StrokeStyle>"#;
@@ -400,11 +400,11 @@ fn a_repeated_fill_index_keeps_the_first_usable_definition_in_either_order() {
 
     let (doc, report) = import_one_shape(&format!(r#"<DOMShape><fills>{pattern}{red}</fills><edges><Edge fillStyle1="1" edges="{closed}"/></edges></DOMShape>"#));
     assert_eq!(fill_shapes(&doc), vec![Some(Paint::Solid(Rgba::hex(0xff0000)))], "unusable first, renderable later: the later one is kept, once");
-    assert_eq!(report.skipped.get("fills of a kind AniCraft doesn't know (left out)"), Some(&1), "the unusable one is still reported");
+    assert_eq!(report.skipped.get("fills of a kind AnimateStrike doesn't know (left out)"), Some(&1), "the unusable one is still reported");
 
     let (doc, report) = import_one_shape(&format!(r#"<DOMShape><fills>{red}{pattern}</fills><edges><Edge fillStyle1="1" edges="{closed}"/></edges></DOMShape>"#));
     assert_eq!(fill_shapes(&doc), vec![Some(Paint::Solid(Rgba::hex(0xff0000)))], "renderable first, unusable later: the first is kept, once");
-    assert!(!report.skipped.contains_key("fills of a kind AniCraft doesn't know (left out)"), "{:?}", report.skipped);
+    assert!(!report.skipped.contains_key("fills of a kind AnimateStrike doesn't know (left out)"), "{:?}", report.skipped);
 }
 
 /// A stroke index with no definition element doesn't consume the index either: a later stroke
@@ -566,7 +566,7 @@ fn bitmaps_come_across_when_their_image_is_png_or_jpeg() {
     let read = |p: &str| -> Result<Option<Vec<u8>>, XflError> { Ok(files.get(p).cloned()) };
     let (doc, report) = import_with(&read).unwrap();
     assert_eq!(doc.bitmaps.iter().map(|b| (b.name.as_str(), b.width, b.height)).collect::<Vec<_>>(), [("photo.png", 2, 1), ("packed.png", 2, 1)]);
-    assert_eq!(report.names.get("bitmaps in Animate's own format AniCraft can't decode"), Some(&vec!["private.jpg: bitmap pixel format 3, which AniCraft doesn't read yet".to_string()]));
+    assert_eq!(report.names.get("bitmaps in Animate's own format AnimateStrike can't decode"), Some(&vec!["private.jpg: bitmap pixel format 3, which AnimateStrike doesn't read yet".to_string()]));
     assert_eq!(report.skipped.get("missing bitmap files"), Some(&1));
     assert_eq!(report.skipped.get("instances of missing bitmaps"), Some(&1));
     assert_eq!(report.skipped.get("bitmap fills of missing bitmaps"), Some(&1));
@@ -944,7 +944,7 @@ fn sounds_in_the_package_come_across_on_frames_and_buttons_states() {
     assert_eq!(on(3), None);
     assert_eq!(on(2).map(|s| s.effect), Some(anicraft_doc::sound::SoundEffect::FadeIn), "the effect comes across (ADR 0086)");
     // Sounds that don't come across are named, with their format (ADR 0086).
-    assert_eq!(report.names.get("sounds in formats AniCraft can't decode"), Some(&vec!["private.mp3: Animate's own sound data".to_string()]));
+    assert_eq!(report.names.get("sounds in formats AnimateStrike can't decode"), Some(&vec!["private.mp3: Animate's own sound data".to_string()]));
     assert_eq!(report.names.get("missing sound files"), Some(&vec!["gone.wav".to_string()]));
     assert_eq!(report.skipped.get("frame sounds whose sound isn't in the package"), Some(&1));
     assert!(report.summary().contains("1 missing sound files (gone.wav)"), "{}", report.summary());
@@ -1001,7 +1001,7 @@ fn hostile_sound_files_are_bounded_and_named() {
     wide[32..34].copy_from_slice(&64u16.to_le_bytes());
     wide.truncate(44 + 10);
     let (d, r) = open(wide);
-    assert!(d.sounds.is_empty() && r.skipped.get("sounds in formats AniCraft can't decode") == Some(&1), "{r:?}");
+    assert!(d.sounds.is_empty() && r.skipped.get("sounds in formats AnimateStrike can't decode") == Some(&1), "{r:?}");
 }
 
 /// ADR 0086: the report names what didn't come across, a few per kind in the summary line.
@@ -1237,7 +1237,7 @@ fn bitmaps_and_sounds_in_animates_own_data_layout_come_across() {
     let path = doc.entry_path(anicraft_doc::LibraryEntry::Item(anicraft_doc::LibraryItem::Bitmap(doc.bitmaps[0].id)));
     assert_eq!(path, "Copyright/badge.png");
     assert_eq!(doc.timeline(0).layers[1].keyframes[0].elements.len(), 1, "its instance is placed");
-    assert_eq!(report.names.get("bitmaps in Animate's own format AniCraft can't decode"), Some(&vec!["cut.png: the data is cut short".to_string()]));
+    assert_eq!(report.names.get("bitmaps in Animate's own format AnimateStrike can't decode"), Some(&vec!["cut.png: the data is cut short".to_string()]));
 
     let sounds: Vec<_> = doc.sounds.iter().map(|s| (s.name.as_str(), s.format, s.rate, s.channels, s.frames)).collect();
     use anicraft_doc::SoundFormat::Wav;
@@ -1246,8 +1246,8 @@ fn bitmaps_and_sounds_in_animates_own_data_layout_come_across() {
     assert_eq!(blip.pcm.samples, [0.0, 0.5, -0.5, 0.0, 32_767.0 / 32_768.0, -1.0], "left, right interleaved, bit for bit");
     assert_eq!(doc.timeline(0).layers[0].keyframes[0].sound.as_ref().map(|s| s.sound), Some(doc.sounds[0].id));
     assert_eq!(
-        report.names.get("sounds in formats AniCraft can't decode"),
-        Some(&vec!["Audio/eight: Animate's own sound data (8-bit sound data, which AniCraft doesn't read yet)".to_string(), "Audio/other: Animate's own sound data".to_string()])
+        report.names.get("sounds in formats AnimateStrike can't decode"),
+        Some(&vec!["Audio/eight: Animate's own sound data (8-bit sound data, which AnimateStrike doesn't read yet)".to_string(), "Audio/other: Animate's own sound data".to_string()])
     );
 }
 
@@ -1276,7 +1276,7 @@ fn bitmaps_in_animates_own_data_share_one_pixel_budget() {
     ]);
     let read = |p: &str| -> Result<Option<Vec<u8>>, XflError> { Ok(files.get(p).cloned()) };
     const OVER: &str = "bitmaps past the import pixel budget";
-    const BAD: &str = "bitmaps in Animate's own format AniCraft can't decode";
+    const BAD: &str = "bitmaps in Animate's own format AnimateStrike can't decode";
 
     // Room for one 2 x 2 image (4 pixels) and one 1 x 1. The cut one fails and costs
     // nothing; the second square and the junk are refused from their headers, never inflated;

@@ -287,7 +287,7 @@ impl Cx<'_> {
                 Vec::new()
             }
             LayerContent::Other(_) => {
-                self.report.note("layers of a kind AniCraft doesn't know");
+                self.report.note("layers of a kind AnimateStrike doesn't know");
                 Vec::new()
             }
         };

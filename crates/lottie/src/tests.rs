@@ -197,7 +197,7 @@ fn shapes_strokes_and_gradients_paint_the_paths_before_them() {
         "dashed strokes (drawn solid)",
         "rounded star and polygon points (drawn sharp)",
         "animated shapes and colours (held at their first frame)",
-        "shape items AniCraft doesn't know",
+        "shape items AnimateStrike doesn't know",
     ] {
         assert!(report.notes.contains_key(what), "{what}: {:?}", report.notes);
     }
@@ -268,7 +268,7 @@ fn parents_precompositions_holds_and_what_is_left_out() {
         "a precomposition that is missing or nested too deep",
         "image layers",
         "text layers",
-        "layers of a kind AniCraft doesn't know",
+        "layers of a kind AnimateStrike doesn't know",
         "track mattes (the matte layer is hidden, the layer it shapes shows whole)",
         "layer effects",
         "layer masks",

@@ -40,14 +40,18 @@ fn help_and_the_version_go_to_stdout_with_exit_0() {
     let help = invoke(["--help"]).out;
     assert!(help.contains("Exit status:") && help.contains("128 + the signal number"), "{help}");
     assert!(help.contains("1-based") && help.contains("0-based"), "the frame numbering is explained: {help}");
+    assert!(help.contains("AnimateStrike") && !help.contains("AniCraft") && !help.contains("ArtCraft"), "top-level --help uses AnimateStrike branding: {help}");
     for sub in SUBCOMMANDS.iter().chain(&["mcp"]) {
         for flag in ["--help", "-h"] {
             let got = invoke([sub, &flag]);
             assert_eq!((got.code, got.err.as_str()), (0, ""), "{sub} {flag}");
             assert!(got.out.contains(&format!("Usage: anicraft-cli {sub}")), "{sub}: {}", got.out);
+            assert!(!got.out.contains("AniCraft") && !got.out.contains("ArtCraft"), "{sub} {flag} leaked upstream branding: {}", got.out);
         }
         assert_eq!(invoke(["help", sub]).out, invoke([sub, "--help"]).out, "{sub}");
     }
+    let mcp_help = invoke(["mcp", "--help"]).out;
+    assert!(mcp_help.contains("AnimateStrike"), "mcp --help names AnimateStrike: {mcp_help}");
 }
 
 #[test]
@@ -299,7 +303,7 @@ mod desktop {
         let (_dir, cli) = installed("no-desktop", None);
         let got = output(Command::new(cli).args(["--screenshot", "x.png"]));
         assert_eq!(got.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&got.stderr).contains("needs the AniCraft desktop app"), "{}", String::from_utf8_lossy(&got.stderr));
+        assert!(String::from_utf8_lossy(&got.stderr).contains("needs the AnimateStrike desktop app"), "{}", String::from_utf8_lossy(&got.stderr));
     }
 
     #[test]

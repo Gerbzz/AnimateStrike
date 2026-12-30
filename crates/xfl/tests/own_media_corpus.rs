@@ -96,7 +96,7 @@ fn the_movie_templates_raw_pcm_sounds_come_across() {
     let Some(dir) = corpus() else { return };
     let (doc, report) = anicraft_xfl::import_path(&dir.join("movietemplate-animate.fla")).expect("imports");
     let summary = report.summary();
-    assert!(!summary.contains("sounds in formats AniCraft can't decode"), "{summary}");
+    assert!(!summary.contains("sounds in formats AnimateStrike can't decode"), "{summary}");
     let mut sounds: Vec<_> = doc.sounds.iter().map(|s| (s.name.clone(), s.rate, s.channels, s.frames)).collect();
     sounds.sort();
     assert_eq!(

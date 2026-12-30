@@ -20,7 +20,7 @@ const FRAMES_NOTE: &str = "Frame flags on the command line (--frame, --from, --t
 
 const ROOTS_NOTE: &str = "Commands read files only inside the read roots and write only inside the write root: links and `..` are followed first, and a refusal names the root. --automation-read-root may be given several times (docs/mcp.md).";
 
-/// AniCraft without a window: headless animation engine, MCP server and the app's control channel
+/// AnimateStrike without a window: headless animation engine, MCP server and the app's control channel
 #[derive(Parser, Debug)]
 #[command(name = "anicraft-cli", version, propagate_version = true, arg_required_else_help = true, after_help = EXIT_STATUS, after_long_help = format!("{FRAMES_NOTE}\n\n{EXIT_STATUS}"))]
 pub(crate) struct Cli {
@@ -89,9 +89,9 @@ pub(crate) enum Command {
     Serve(ServeArgs),
     /// Serve the Model Context Protocol on stdin and stdout, for AI assistants (docs/mcp.md)
     ///
-    /// While you let AI agents use AniCraft (Preferences › Agents › Let AI agents use this window;
-    /// with the suite's AI-MCP flag, the ArtCraft Launcher's Settings › AI agents), the tools act on
-    /// the AniCraft window you have open and keep to its agent folders; while AniCraft is closed,
+    /// While you let AI agents use AnimateStrike (Preferences › Agents › Let AI agents use this window;
+    /// or via the local AI-MCP suite policy), the tools act on
+    /// the AnimateStrike window you have open and keep to its agent folders; while AnimateStrike is closed,
     /// --when-closed (or its agent settings) decides. Otherwise, and with --headless, a
     /// document, --sample or --plugins, they act on a document of their own: both roots are then
     /// required, and an assistant's commands read files only inside the read roots and write only
@@ -432,38 +432,38 @@ pub(crate) struct McpArgs {
     pub(crate) document: OptionalDocument,
     #[command(flatten)]
     pub(crate) plugins: Plugins,
-    /// Deprecated: act live on the AniCraft window listening on this port (or host:port); plain
+    /// Deprecated: act live on the AnimateStrike window listening on this port (or host:port); plain
     /// mcp finds the open window by itself
     #[arg(long, value_name = "PORT", conflicts_with_all = ["file", "sample", "headless"])]
     pub(crate) bridge: Option<String>,
     /// Always work on a document of its own, without the open window
     #[arg(long, conflicts_with = "when_closed")]
     pub(crate) headless: bool,
-    /// While agents may use AniCraft but it is closed: start it, work headless, or say so
+    /// While agents may use AnimateStrike but it is closed: start it, work headless, or say so
     /// (default: the agent settings, else launch)
     #[arg(long, value_name = "WHEN", value_parser = ["launch", "headless", "error"], conflicts_with = "bridge")]
     pub(crate) when_closed: Option<String>,
     /// A folder the assistant's commands may read from (repeatable); required unless agents are
-    /// on in AniCraft
+    /// on in AnimateStrike
     #[arg(long = "automation-read-root", value_name = "FOLDER", value_parser = non_empty_path)]
     pub(crate) read_root: Vec<PathBuf>,
     /// The one folder the assistant's commands may write to (it may be a read root too); required
-    /// unless agents are on in AniCraft
+    /// unless agents are on in AnimateStrike
     #[arg(long = "automation-write-root", value_name = "FOLDER", value_parser = non_empty_path)]
     pub(crate) write_root: Option<PathBuf>,
     /// --plugins was given on the command line (not only ANICRAFT_PLUGINS): set by `parse`.
     #[arg(skip)]
     pub(crate) plugins_given: bool,
-    /// Agents may be on for AniCraft when this run started (the AI-MCP flag, or "Let AI
+    /// Agents may be on for AnimateStrike when this run started (the AI-MCP flag, or "Let AI
     /// agents use this window" saved on): set by `parse`.
     #[arg(skip)]
     pub(crate) agents_on: bool,
 }
 
 impl McpArgs {
-    /// Whether this run serves the open window while agents may use AniCraft (the shared live
+    /// Whether this run serves the open window while agents may use AnimateStrike (the shared live
     /// client): agents may be on (the suite's AI-MCP flag, or Let AI agents use this window saved on in
-    /// AniCraft) and nothing asks for a document of its own.
+    /// AnimateStrike) and nothing asks for a document of its own.
     pub(crate) fn live(&self) -> bool {
         let own_document = self.headless || self.bridge.is_some() || self.document.file.is_some() || self.document.sample || self.plugins_given;
         #[cfg(not(target_arch = "wasm32"))]

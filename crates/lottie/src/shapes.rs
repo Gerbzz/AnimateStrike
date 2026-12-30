@@ -194,7 +194,7 @@ fn group(cx: &mut Cx, items: &[craft_lottie::Shape], parent: &Affine, out: &mut 
             ShapeKind::PuckerBloat(_) | ShapeKind::Twist(_) | ShapeKind::ZigZag(_) | ShapeKind::OffsetPath(_) => {
                 cx.report.note("path modifiers (pucker, twist, zig-zag, offset)")
             }
-            _ => cx.report.note("shape items AniCraft doesn't know"),
+            _ => cx.report.note("shape items AnimateStrike doesn't know"),
         }
         *count += 1;
         if *count > MAX_PATHS {

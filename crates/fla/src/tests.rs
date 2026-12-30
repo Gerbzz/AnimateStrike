@@ -1620,9 +1620,9 @@ fn media_that_does_not_decode_is_reported_by_name_and_its_uses_are_counted() {
     let (doc, report) = super::doc::import(&bytes).expect("opens");
     assert!(doc.bitmaps.is_empty() && doc.sounds.is_empty());
     let named = |k: &str| report.names.get(k).cloned().unwrap_or_default();
-    assert_eq!(named("bitmaps in Animate's own format AniCraft can't decode").len(), 1, "{:?}", report.names);
-    assert!(named("bitmaps in Animate's own format AniCraft can't decode")[0].starts_with("badge.png: "));
-    assert!(named("sounds in formats AniCraft can't decode")[0].starts_with("beep: "), "{:?}", report.names);
+    assert_eq!(named("bitmaps in Animate's own format AnimateStrike can't decode").len(), 1, "{:?}", report.names);
+    assert!(named("bitmaps in Animate's own format AnimateStrike can't decode")[0].starts_with("badge.png: "));
+    assert!(named("sounds in formats AnimateStrike can't decode")[0].starts_with("beep: "), "{:?}", report.names);
     assert_eq!(report.skipped.get("instances of missing bitmaps"), Some(&1));
     assert_eq!(report.skipped.get("frame sounds whose sound isn't in the file"), Some(&1));
 }
